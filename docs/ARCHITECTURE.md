@@ -1,0 +1,169 @@
+# BP architecture
+
+This document describes how BP's code is organized and how data moves through it. The stack itself, and why it was chosen, is recorded in [ADR 0001](adr/0001-tech-stack.md).
+
+> **Status:** only `docs/` exists so far. The packages below are created by the monorepo scaffold (#3); interfaces here are sketches that #3 and later issues turn into code. Change this document through a PR when the design changes.
+
+## Package layout
+
+```
+apps/desktop      Tauri 2 app (src-tauri + frontend entry)
+apps/web          optional PWA entry (same UI); the Playwright E2E target
+packages/model    scene graph types, schema, migrations
+packages/commands command bus, undo/redo
+packages/render   CanvasKit renderer, hit testing
+packages/ui       React chrome: panels, inspector, toolbar, menus
+packages/io       .bp read/write, import/export
+packages/platform abstraction over Tauri vs browser APIs (fs, menus, fonts, clipboard)
+```
+
+| Package | Owns | May depend on |
+|---|---|---|
+| `model` | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions. | nothing (no React, CanvasKit, DOM or platform code) |
+| `commands` | Command definitions, command bus, the Zustand + Immer document store, undo/redo stack, dirty tracking. | `model` |
+| `render` | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths). | `model` |
+| `io` | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access. | `model` |
+| `platform` | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus). | `model` (types only) |
+| `ui` | React chrome, tools, keymap and menu specs, wiring user input to commands. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
+| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer. | everything |
+
+Rules (enforced by lint import boundaries once #3/#4 land):
+- Dependencies only point down the table; no cycles. `model` imports nothing from the workspace.
+- `commands`, `render` and `io` never import each other. They communicate only through the model and the store.
+- No `@tauri-apps/*` import and no feature-detection of browser-only APIs outside `packages/platform`.
+- `ui` depends on the `platform` **interface**; the concrete Tauri or browser implementation is injected by the app.
+
+```mermaid
+graph TD
+  desktop[apps/desktop] --> ui
+  web[apps/web] --> ui
+  desktop --> platform
+  web --> platform
+  ui --> commands
+  ui --> render
+  ui --> io
+  ui --> platform
+  commands --> model
+  render --> model
+  io --> model
+  platform -. types .-> model
+```
+
+## Document model
+
+- The document is a plain JSON-serializable object: no classes, functions or cyclic references. This keeps it trivially serializable (`io`), patchable (Immer) and inspectable in tests (`window.__bpTest`).
+- Nodes are stored **normalized**: a flat map `nodes: Record<NodeId, Node>` plus `children: NodeId[]` on containers, and a root list of artboards per page. Small, local patches follow from this.
+- Every document carries a `schemaVersion`. `packages/model` owns forward migrations; loading an older file runs them in order. Each schema change ships with a migration and a test.
+- Transient UI state (selection, hover, active tool, viewport) lives in a separate store slice and is **not** part of the document, not undoable and not saved.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  input[Pointer / keyboard / menu] --> tool[Active tool or shortcut handler<br/>packages/ui]
+  tool --> cmd[Command<br/>packages/commands]
+  cmd -->|Immer produceWithPatches| store[(Zustand document store)]
+  store -->|patches + inverse patches| undo[Undo stack]
+  store -->|patches| dirty[Dirty flag]
+  store -->|debounced| autosave[Autosave via io + platform.fs]
+  store -->|changed node ids| render[Renderer invalidation<br/>packages/render]
+  store --> panels[React panels re-render via selectors]
+```
+
+1. **Input.** A pointer event, key press or menu item reaches `ui`. The keymap and menu specs map it to a command id; tools translate pointer gestures (in document coordinates) into commands.
+2. **Command.** A command is a named, serializable intent (`{ type: 'node.move', ids, dx, dy }`). The command bus validates it and runs its reducer inside Immer's `produceWithPatches` against the document.
+3. **Patches.** The store commits the new document and receives `patches` and `inversePatches`.
+   - **Undo/redo:** the pair is pushed to the undo stack. Continuous gestures (dragging, typing in a field) coalesce into one undo entry by a transaction id. Undo applies the inverse patches; redo reapplies the forward ones.
+   - **Dirty tracking:** the document is dirty when the undo pointer differs from the pointer at the last save.
+   - **Autosave:** patches mark the document as needing a save; a debounced job serializes it with `io` and writes a recovery copy through `platform.fs`.
+4. **Render invalidation.** The set of node ids touched by the patches is sent to the renderer, which marks their cached geometry/pictures and screen bounds dirty and schedules a frame.
+5. **Chrome.** React panels subscribe to the store with selectors and re-render only when their slice changes.
+
+Commands are the single path for document changes, including those from import, plugins (#53) and tests. `window.__bpTest` records the last dispatched command.
+
+## Render loop
+
+- **Scheduling.** Rendering is on demand: a frame is requested with `requestAnimationFrame` only when something is invalid (document patch, viewport change, selection or hover change, resource load). Multiple invalidations before the next frame collapse into one draw. No continuous loop while idle, except during prototype playback and animations.
+- **Surface.** One CanvasKit WebGL2 surface sized to the canvas element × `devicePixelRatio`. On WebGL context loss the surface and GPU resources are recreated from the scene graph.
+- **Viewport transform.** The view holds `zoom` and `pan`; the document→screen matrix is `scale(dpr) · translate(pan) · scale(zoom)`. All model geometry is in **document coordinates**; only the renderer and pointer handling know about screen space.
+- **Draw.** Each frame:
+  1. compute the damaged region: the union of old and new screen bounds of invalidated nodes, or the full viewport after a pan/zoom/resize;
+  2. clip to the damaged region (dirty-rect), or clear everything when the region is large; start with full redraws and add dirty-rects once #55 benchmarks justify it;
+  3. walk pages → artboards → nodes in z-order, culling nodes whose bounds miss the clip, and emit CanvasKit calls: paths, fills/strokes/gradients via `Paint`/`Shader`, effects via `ImageFilter`/`MaskFilter`, blend modes, text via the Paragraph API, booleans via PathOps (cached per node);
+  4. draw overlays in screen space on top: selection boxes, handles, guides, smart-guide measurements, hover outlines;
+  5. flush.
+- **Caching.** Per-node caches (built paths, paragraphs, optionally recorded `SkPicture`s for complex groups) are keyed by node id and invalidated from patches.
+- **Hit testing.** The pointer position is converted to document coordinates with the inverse view matrix. Candidate nodes come from a spatial index of document-space bounds (rebuilt incrementally from patches), then are tested precisely (path contains, stroke width, text bounds) top-down in z-order. Handle and overlay hits are tested first, in screen space, so handle size is independent of zoom.
+- **Headless.** The same draw code runs against a CPU CanvasKit surface in Node for golden-image tests (#62) and for raster export.
+
+## Platform abstraction
+
+`packages/platform` exports one interface; `apps/desktop` injects the Tauri implementation and `apps/web` the browser one. Sketch (names will be finalized in #3):
+
+```ts
+export interface Platform {
+  kind: 'tauri' | 'web';
+  fs: {
+    openFile(opts: { accept: string[] }): Promise<FileHandle | null>; // native dialog / showOpenFilePicker / <input type=file>
+    saveFile(handle: FileHandle | null, data: Uint8Array, opts: { suggestedName: string }): Promise<FileHandle | null>; // null handle = Save As
+    readFile(handle: FileHandle): Promise<Uint8Array>;
+    recent(): Promise<FileHandle[]>;
+    autosave: { write(docId: string, data: Uint8Array): Promise<void>; list(): Promise<string[]>; read(docId: string): Promise<Uint8Array> };
+  };
+  dialogs: {
+    confirm(opts: { title: string; message: string; buttons: string[] }): Promise<number>;
+  };
+  menus: {
+    // The menu spec (#11) is data; Tauri builds a native menu bar, the web build renders it in DOM.
+    install(spec: MenuSpec, onCommand: (commandId: string) => void): void;
+    setEnabled(commandId: string, enabled: boolean): void;
+  };
+  fonts: {
+    list(): Promise<FontFamily[]>;              // system fonts (Tauri) or bundled + Local Font Access (web)
+    load(face: FontFaceRef): Promise<Uint8Array>; // bytes handed to CanvasKit
+  };
+  clipboard: {
+    read(): Promise<ClipboardPayload>;          // BP nodes, SVG, PNG, plain text
+    write(payload: ClipboardPayload): Promise<void>;
+  };
+}
+```
+
+| Capability | Tauri (desktop) | Browser (web build) |
+|---|---|---|
+| Open / save | Native dialogs + Rust fs commands, restricted by Tauri capabilities | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
+| Autosave / recovery | App data directory | Origin private file system or IndexedDB |
+| Menus | Native menu bar | DOM menu bar rendered from the same spec |
+| Fonts | System font enumeration via Rust | Bundled fonts, user-added font files, Local Font Access where available |
+| Clipboard | Tauri clipboard plugin (multiple formats) | Async Clipboard API (format support varies) |
+
+Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
+
+## Test hook: `window.__bpTest`
+
+Test builds (and only test builds; compiled out of release bundles by a build-time flag) expose a small object so Playwright tests can assert on the model rather than pixels (#62):
+
+```ts
+interface BpTestHook {
+  getDocument(): Document;          // current JSON document
+  getSelection(): NodeId[];
+  getActiveTool(): ToolId;
+  getViewport(): { zoom: number; pan: { x: number; y: number } };
+  getLastCommand(): Command | null;
+  loadFixture(doc: Document): Promise<void>;
+  docToScreen(p: Point): Point;     // used by canvas helpers such as canvas.toScreen()
+}
+```
+
+It is installed by the app composition root, reads from the same stores the UI uses and dispatches through the normal command bus, so tests cannot bypass the real data flow.
+
+## Related issues
+- #1 stack decision (this document and ADR 0001)
+- #3 monorepo scaffold that creates these packages
+- #5 document model / scene graph schema
+- #6 command system, undo/redo, selection model
+- #7 CanvasKit renderer: viewport, render loop, hit testing
+- #8 native `.bp` file format and local Open/Save/Save As
+- #55 performance budgets
+- #58 web build (E2E target)
+- #62 testing strategy and `window.__bpTest`
