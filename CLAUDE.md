@@ -14,6 +14,7 @@ BP is a cross-platform reimplementation of Adobe XD. It matches XD's look and fe
 - Work on a branch named `<persona>/<issue-number>-<slug>` and land it through a PR that says "Closes #N".
 - Never push directly to `main`, force-push to `main`, rewrite published history or change repository settings.
 - Merge policy: **agents never merge PRs.** Lance merges. When a PR has green CI (or, before #4 exists, a passing local lint/typecheck/test run pasted into the PR) and all required persona reviews (see #63) approve, the EM adds the `ready-to-merge` label and moves on to other work.
+- PR comments are never ignored: the engineer fixes them in code, replies with what changed (and the commit SHA), then resolves the conversation. See `.claude/agents/engineer.md`.
 - Keep PRs small and focused on one issue (split large issues into several PRs; tick the issue's checkboxes as you go).
 - Never commit secrets, credentials or signing keys.
 - Anything that needs a human decision (scope change, legal or branding question, paid service, account or secret): label the issue `needs-human`, explain what's needed in a comment, and move on to other work.

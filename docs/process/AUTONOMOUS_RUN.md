@@ -10,7 +10,7 @@ Use the GitHub **REST** API through `gh api` (GraphQL is not available in these 
 
 ## 2. Finish before starting
 Priority order:
-1. **An open PR from an earlier run that isn't labeled `ready-to-merge`:** fix CI failures, address review comments, get the missing reviews, then label it `ready-to-merge`. PRs already labeled `ready-to-merge` are waiting for Lance. Leave them alone, unless Lance commented with change requests; in that case address them, then re-apply the label.
+1. **An open PR from an earlier run that isn't labeled `ready-to-merge`:** fix CI failures, have the `engineer` address every comment (code change → reply → resolve; see "Addressing PR comments" in `.claude/agents/engineer.md`), get the missing reviews, then label it `ready-to-merge`. PRs already labeled `ready-to-merge` are waiting for Lance. Leave them alone unless Lance has left new comments or review threads. In that case remove the label, have the `engineer` address every comment (code change → reply → resolve), re-run the required reviews, then re-apply the label.
 2. **A claimed issue whose claim is older than 6 hours** (the earlier run stopped): take it over, noting this in a comment.
 3. Only then pick new work.
 
@@ -42,7 +42,7 @@ Branch: `<persona>/<issue>-<slug>`. Open the PR early as a draft. The body says 
 ## 5. Review and merge
 - Each required reviewer posts a PR comment titled `## <Persona> review: APPROVE` or `## <Persona> review: CHANGES REQUESTED` with its checklist (see `.github/pull_request_template.md`).
 - **QA review is always required.** Other reviews follow the table above.
-- **Agents never merge.** When CI is green (until #4 is merged: run `pnpm lint && pnpm typecheck && pnpm test`, and `pnpm e2e` once it exists, locally and paste the summary into the PR) and all required reviews say APPROVE with nothing unaddressed: mark the PR ready for review (not draft), add the `ready-to-merge` label, and set the issue to `status:in-review`.
+- **Agents never merge.** When CI is green (until #4 is merged: run `pnpm lint && pnpm typecheck && pnpm test`, and `pnpm e2e` once it exists, locally and paste the summary into the PR) all required reviews say APPROVE, and **every review thread is resolved** (or deliberately left open with a reply and `needs-human`): mark the PR ready for review (not draft), add the `ready-to-merge` label, and set the issue to `status:in-review`.
 - Lance merges. After that the issue closes through `Closes #N`; the next run ticks it in #60.
 
 ## 6. Report
