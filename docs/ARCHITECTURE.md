@@ -17,17 +17,18 @@ packages/io       .bp read/write, import/export
 packages/platform abstraction over Tauri vs browser APIs (fs, menus, fonts, clipboard)
 ```
 
-| Package | Owns | May depend on |
-|---|---|---|
-| `model` | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions. | nothing (no React, CanvasKit, DOM or platform code) |
-| `commands` | Command definitions, command bus, the Zustand + Immer document store, undo/redo stack, dirty tracking. | `model` |
-| `render` | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths). | `model` |
-| `io` | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access. | `model` |
-| `platform` | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus). | `model` (types only) |
-| `ui` | React chrome, tools, keymap and menu specs; turns user input into commands and subscribes `render` and autosave (via `io` + `platform.fs`) to the store. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
-| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer. | everything |
+| Package                    | Owns                                                                                                                                                     | May depend on                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `model`                    | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions.                                           | nothing (no React, CanvasKit, DOM or platform code)          |
+| `commands`                 | Command definitions, command bus, the Zustand + Immer document store, undo/redo stack, dirty tracking.                                                   | `model`                                                      |
+| `render`                   | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths).                                                | `model`                                                      |
+| `io`                       | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access.                               | `model`                                                      |
+| `platform`                 | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus).                             | `model` (types only)                                         |
+| `ui`                       | React chrome, tools, keymap and menu specs; turns user input into commands and subscribes `render` and autosave (via `io` + `platform.fs`) to the store. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
+| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer.                                                                     | everything                                                   |
 
 Rules (enforced by lint import boundaries once #3/#4 land):
+
 - A package may depend only on packages listed above it in the table (apps → `ui` → `commands`/`render`/`io`/`platform` → `model`); no cycles. `model` imports nothing from the workspace.
 - `commands`, `render` and `io` never import each other. They communicate only through the model and the store.
 - No `@tauri-apps/*` import and no feature-detection of browser-only APIs outside `packages/platform`.
@@ -111,7 +112,11 @@ export interface Platform {
     saveFile(handle: FileHandle | null, data: Uint8Array, opts: { suggestedName: string }): Promise<FileHandle | null>; // null handle = Save As
     readFile(handle: FileHandle): Promise<Uint8Array>;
     recent(): Promise<FileHandle[]>;
-    autosave: { write(docId: string, data: Uint8Array): Promise<void>; list(): Promise<string[]>; read(docId: string): Promise<Uint8Array> };
+    autosave: {
+      write(docId: string, data: Uint8Array): Promise<void>;
+      list(): Promise<string[]>;
+      read(docId: string): Promise<Uint8Array>;
+    };
   };
   dialogs: {
     confirm(opts: { title: string; message: string; buttons: string[] }): Promise<number>;
@@ -122,23 +127,23 @@ export interface Platform {
     setEnabled(commandId: string, enabled: boolean): void;
   };
   fonts: {
-    list(): Promise<FontFamily[]>;              // system fonts (Tauri) or bundled + Local Font Access (web)
+    list(): Promise<FontFamily[]>; // system fonts (Tauri) or bundled + Local Font Access (web)
     load(face: FontFaceRef): Promise<Uint8Array>; // bytes handed to CanvasKit
   };
   clipboard: {
-    read(): Promise<ClipboardPayload>;          // BP nodes, SVG, PNG, plain text
+    read(): Promise<ClipboardPayload>; // BP nodes, SVG, PNG, plain text
     write(payload: ClipboardPayload): Promise<void>;
   };
 }
 ```
 
-| Capability | Tauri (desktop) | Browser (web build) |
-|---|---|---|
-| Open / save | Native dialogs + Rust fs commands, restricted by Tauri capabilities | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
-| Autosave / recovery | App data directory | Origin private file system (OPFS), falling back to IndexedDB |
-| Menus | Native menu bar | DOM menu bar rendered from the same spec |
-| Fonts | System font enumeration via Rust | Bundled fonts, user-added font files, Local Font Access where available |
-| Clipboard | Tauri clipboard plugin (multiple formats) | Async Clipboard API (format support varies) |
+| Capability          | Tauri (desktop)                                                     | Browser (web build)                                                                    |
+| ------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Open / save         | Native dialogs + Rust fs commands, restricted by Tauri capabilities | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
+| Autosave / recovery | App data directory                                                  | Origin private file system (OPFS), falling back to IndexedDB                           |
+| Menus               | Native menu bar                                                     | DOM menu bar rendered from the same spec                                               |
+| Fonts               | System font enumeration via Rust                                    | Bundled fonts, user-added font files, Local Font Access where available                |
+| Clipboard           | Tauri clipboard plugin (multiple formats)                           | Async Clipboard API (format support varies)                                            |
 
 Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
 
@@ -150,14 +155,14 @@ Test builds expose a small object so Playwright tests can assert on the model ra
 
 ```ts
 interface BpTestHook {
-  getDocument(): Document;          // current JSON document
+  getDocument(): Document; // current JSON document
   getSelection(): NodeId[];
   getActiveTool(): ToolId;
   getViewport(): { zoom: number; pan: { x: number; y: number } };
   getLastCommand(): Command | null;
   loadFixture(doc: Document): Promise<void>; // dispatches the document-load command
-  whenRenderIdle(): Promise<void>;  // resolves once no frame is pending, so screenshot tests need no sleeps
-  docToScreen(p: Point): Point;     // used by canvas helpers such as canvas.toScreen()
+  whenRenderIdle(): Promise<void>; // resolves once no frame is pending, so screenshot tests need no sleeps
+  docToScreen(p: Point): Point; // used by canvas helpers such as canvas.toScreen()
 }
 ```
 
@@ -166,6 +171,7 @@ It is installed by the app composition root, reads from the same stores the UI u
 The hook is enabled only when the app is built with `BP_TEST_HOOKS=1`, which Vite exposes as the compile-time constant `__BP_TEST_HOOKS__`; the hook module is imported behind that constant so it is tree-shaken otherwise. **Release bundles must not contain the hook**; the release build (#4, #57) should fail if the string `__bpTest` appears in its output.
 
 ## Related issues
+
 - #1 stack decision (this document and ADR 0001)
 - #3 monorepo scaffold that creates these packages
 - #5 document model / scene graph schema
