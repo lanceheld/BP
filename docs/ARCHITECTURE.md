@@ -8,7 +8,7 @@ This document describes how BP's code is organized and how data moves through it
 
 ```
 apps/desktop      Tauri 2 app (src-tauri + frontend entry)
-apps/web          optional PWA entry (same UI); the Playwright E2E target
+apps/web          web build / PWA entry (same UI); required as the E2E target, deployment optional
 packages/model    scene graph types, schema, migrations
 packages/commands command bus, undo/redo
 packages/render   CanvasKit renderer, hit testing
@@ -24,11 +24,11 @@ packages/platform abstraction over Tauri vs browser APIs (fs, menus, fonts, clip
 | `render` | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths). | `model` |
 | `io` | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access. | `model` |
 | `platform` | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus). | `model` (types only) |
-| `ui` | React chrome, tools, keymap and menu specs, wiring user input to commands. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
+| `ui` | React chrome, tools, keymap and menu specs; turns user input into commands and subscribes `render` and autosave (via `io` + `platform.fs`) to the store. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
 | `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer. | everything |
 
 Rules (enforced by lint import boundaries once #3/#4 land):
-- Dependencies only point down the table; no cycles. `model` imports nothing from the workspace.
+- A package may depend only on packages listed above it in the table (apps → `ui` → `commands`/`render`/`io`/`platform` → `model`); no cycles. `model` imports nothing from the workspace.
 - `commands`, `render` and `io` never import each other. They communicate only through the model and the store.
 - No `@tauri-apps/*` import and no feature-detection of browser-only APIs outside `packages/platform`.
 - `ui` depends on the `platform` **interface**; the concrete Tauri or browser implementation is injected by the app.
@@ -43,6 +43,7 @@ graph TD
   ui --> render
   ui --> io
   ui --> platform
+  ui --> model
   commands --> model
   render --> model
   io --> model
@@ -79,6 +80,8 @@ flowchart LR
 4. **Render invalidation.** The set of node ids touched by the patches is sent to the renderer, which marks their cached geometry/pictures and screen bounds dirty and schedules a frame.
 5. **Chrome.** React panels subscribe to the store with selectors and re-render only when their slice changes.
 
+`render` and `io` never import `commands`. The wiring in steps 3 and 4 (store subscription → autosave job, store subscription → renderer invalidation) lives in `ui` / the app composition root, which passes patches or changed ids to `render` and documents to `io`.
+
 Commands are the single path for document changes, including those from import, plugins (#53) and tests. `window.__bpTest` records the last dispatched command.
 
 ## Render loop
@@ -94,7 +97,7 @@ Commands are the single path for document changes, including those from import, 
   5. flush.
 - **Caching.** Per-node caches (built paths, paragraphs, optionally recorded `SkPicture`s for complex groups) are keyed by node id and invalidated from patches.
 - **Hit testing.** The pointer position is converted to document coordinates with the inverse view matrix. Candidate nodes come from a spatial index of document-space bounds (rebuilt incrementally from patches), then are tested precisely (path contains, stroke width, text bounds) top-down in z-order. Handle and overlay hits are tested first, in screen space, so handle size is independent of zoom.
-- **Headless.** The same draw code runs against a CPU CanvasKit surface in Node for golden-image tests (#62) and for raster export.
+- **Headless.** The same draw code runs against a CPU CanvasKit surface in Node for golden-image tests (#62) and for raster export. Golden images are generated only on pinned Linux CI; on-screen output across webviews is expected to be visually consistent, not bit-exact.
 
 ## Platform abstraction
 
@@ -132,16 +135,18 @@ export interface Platform {
 | Capability | Tauri (desktop) | Browser (web build) |
 |---|---|---|
 | Open / save | Native dialogs + Rust fs commands, restricted by Tauri capabilities | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
-| Autosave / recovery | App data directory | Origin private file system or IndexedDB |
+| Autosave / recovery | App data directory | Origin private file system (OPFS), falling back to IndexedDB |
 | Menus | Native menu bar | DOM menu bar rendered from the same spec |
 | Fonts | System font enumeration via Rust | Bundled fonts, user-added font files, Local Font Access where available |
 | Clipboard | Tauri clipboard plugin (multiple formats) | Async Clipboard API (format support varies) |
 
 Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
 
+Test builds of the web app may inject a **test platform** that replaces `fs` (in-memory files, scripted open/save results) and `clipboard`, because Playwright cannot drive native or browser file pickers. Real dialogs and disk I/O are covered by the tauri-driver smoke suite.
+
 ## Test hook: `window.__bpTest`
 
-Test builds (and only test builds; compiled out of release bundles by a build-time flag) expose a small object so Playwright tests can assert on the model rather than pixels (#62):
+Test builds expose a small object so Playwright tests can assert on the model rather than pixels (#62):
 
 ```ts
 interface BpTestHook {
@@ -150,12 +155,15 @@ interface BpTestHook {
   getActiveTool(): ToolId;
   getViewport(): { zoom: number; pan: { x: number; y: number } };
   getLastCommand(): Command | null;
-  loadFixture(doc: Document): Promise<void>;
+  loadFixture(doc: Document): Promise<void>; // dispatches the document-load command
+  whenRenderIdle(): Promise<void>;  // resolves once no frame is pending, so screenshot tests need no sleeps
   docToScreen(p: Point): Point;     // used by canvas helpers such as canvas.toScreen()
 }
 ```
 
-It is installed by the app composition root, reads from the same stores the UI uses and dispatches through the normal command bus, so tests cannot bypass the real data flow.
+It is installed by the app composition root, reads from the same stores the UI uses and dispatches through the normal command bus (`loadFixture` goes through the same document-load command as File > Open), so tests cannot bypass the real data flow.
+
+The hook is enabled only when the app is built with `BP_TEST_HOOKS=1`, which Vite exposes as the compile-time constant `__BP_TEST_HOOKS__`; the hook module is imported behind that constant so it is tree-shaken otherwise. **Release bundles must not contain the hook**; the release build (#4, #57) should fail if the string `__bpTest` appears in its output.
 
 ## Related issues
 - #1 stack decision (this document and ADR 0001)
