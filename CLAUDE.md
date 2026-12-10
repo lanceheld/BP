@@ -13,6 +13,8 @@ BP is a cross-platform reimplementation of Adobe XD. It matches XD's look and fe
 
 ## Ground rules
 
+- **Protected files: don't edit `CLAUDE.md` (any of them) or anything in `.claude/agents/` without Lance's explicit permission.** If you think one needs to change, open an issue labeled `needs-human` with the proposed change and move on. A PR that touches these files, or anything under `.github/`, never gets auto-merge; Lance merges it by hand (`.github/workflows/auto-merge.yml`).
+
 - Work on a branch named `<persona>/<issue-number>-<slug>` and land it through a PR that says "Closes #N".
 - Never push directly to `main`, force-push to `main`, rewrite published history or change repository settings.
 - Merge policy: **agents never merge PRs.** Lance merges. When a PR has green CI (the required check `Lint and test`) and all required persona reviews (see #63) approve, the EM adds the `ready-to-merge` label and moves on to other work. For checks CI doesn't run yet (`pnpm typecheck`, `pnpm test` and `pnpm e2e` until #3, #4 and #62 add them to CI), run them locally and paste the summary into the PR.

@@ -86,6 +86,8 @@ At the end of every run:
 
 ## Limits and safety
 
+- **Never** edit `CLAUDE.md` or `.claude/agents/` without Lance's explicit permission (see `CLAUDE.md`). Propose changes in a `needs-human` issue instead. PRs touching those files or `.github/` don't auto-merge; Lance merges them.
+
 - **Scope:** finish at most one issue, or one slice, per run, plus any cleanup from step 2. Stop starting new work after about 3 hours.
 - **Never** merge a PR, push to `main`, force-push, rewrite published history, change repo settings, or delete branches you didn't create.
 - **Never** weaken checks to get green: no skipping or deleting tests, no lowering coverage thresholds, no disabling lint rules or CI jobs. A test that keeps flaking gets the `flaky` label and an issue. Changes to `.github/workflows` require a Security review.
