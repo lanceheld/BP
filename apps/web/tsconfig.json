@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "rootDir": ".",
+    "outDir": "node_modules/.tsc"
+  },
+  "include": ["src", "vite.config.ts"],
+  "references": [{ "path": "../../packages/ui" }, { "path": "../../packages/platform" }]
+}
