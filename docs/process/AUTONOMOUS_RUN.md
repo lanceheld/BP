@@ -64,7 +64,8 @@ Branch: `<persona>/<issue>-<slug>`. Open the PR early as a draft. The body says 
 ## 5. Review and merge
 
 - Each required reviewer posts a PR comment titled `## <Persona> review: APPROVE` or `## <Persona> review: CHANGES REQUESTED` with its checklist (see `.github/pull_request_template.md`).
-- **QA review is always required.** Other reviews follow the table above.
+- **QA review is always required,** and limited to **3 rounds per PR** (see `.claude/agents/qa.md`). Round 3 is final: APPROVE, APPROVE with follow-up issues, or BLOCKED. If it's BLOCKED, the EM labels the PR `needs-human` and moves on; it never asks QA for a fourth round.
+- Other reviews follow the table above.
 - **Agents never run a merge.** GitHub auto-merges (`.github/workflows/auto-merge.yml`). `Lint and test` is the required CI check, so green CI is the bar. Before review, run `pnpm lint && pnpm format:check` locally (plus `pnpm typecheck && pnpm test` once #3 adds them). Only for checks CI doesn't run yet (such as `typecheck`, `test` or `pnpm e2e` before they're added to CI) run them locally and paste the summary into the PR. When CI is green (with any such pasted runs), all required reviews say APPROVE, and **every review thread is resolved** (or deliberately left open with a reply and `needs-human`): mark the PR ready for review (not draft), add the `ready-to-merge` label, and set the issue to `status:in-review`.
 - **Merge gate:** the required check **Ready to merge** (`.github/workflows/ready-to-merge.yml`) only passes while the PR has the `ready-to-merge` label, so nothing can merge before the agents are done. **Because auto-merge is on for every PR into `main`, adding this label is the merge decision.**
   - Add `ready-to-merge` **last**, after every review is posted and every conversation is resolved.
