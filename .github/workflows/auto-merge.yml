@@ -1,0 +1,44 @@
+# .github/workflows/auto-merge.yml
+#
+# Turns on GitHub auto-merge (squash) for every same-repo PR that targets main, as soon
+# as it is opened, marked ready for review, or retargeted to main (stacked PRs).
+#
+# This workflow never merges anything itself. GitHub merges the PR only when the
+# "Main branch protection" ruleset is satisfied:
+#   - "Lint and test" passes
+#   - "Ready to merge" passes (the PR has the ready-to-merge label, added by the EM
+#     persona after every required persona review approves)
+#   - every review conversation is resolved
+#   - the PR is not a draft
+#
+# Note: merges done with GITHUB_TOKEN don't trigger other workflows, so the push to main
+# that a merge creates won't start a new "Tests" run on main. Every PR is still fully
+# checked before it merges.
+
+name: Enable auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable-auto-merge:
+    name: Enable auto-merge
+    # Only PRs into main, from branches in this repo (never forks), and not drafts:
+    # GitHub refuses auto-merge on drafts, and ready_for_review re-runs this later.
+    if: >-
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
+      (github.event.action != 'edited' || github.event.changes.base != null)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable squash auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
