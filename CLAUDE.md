@@ -1,6 +1,6 @@
 # BP — instructions for agents
 
-BP is a cross-platform reimplementation of Adobe XD. It matches XD's look and feel, menus, toolbars and hotkeys as closely as possible, and saves to local disk only (no cloud storage).
+BP (product name **Blank Page**; "BP" is the short name used in code, the repo and docs) is a cross-platform reimplementation of Adobe XD. It matches XD's look and feel, menus, toolbars and hotkeys as closely as possible, and saves to local disk only (no cloud storage).
 
 ## Read first
 
@@ -13,6 +13,7 @@ BP is a cross-platform reimplementation of Adobe XD. It matches XD's look and fe
 
 ## Ground rules
 
+- **Naming:** user-facing text (window titles, the About window, installers, menus such as "About Blank Page", docs for users) uses **Blank Page**. Code, package names, file extension (`.bp`) and internal docs may use **BP**.
 - Work on a branch named `<persona>/<issue-number>-<slug>` and land it through a PR that says "Closes #N".
 - Never push directly to `main`, force-push to `main`, rewrite published history or change repository settings.
 - Merge policy: **agents never merge PRs.** Lance merges. When a PR has green CI (the required check `Lint and test`) and all required persona reviews (see #63) approve, the EM adds the `ready-to-merge` label and moves on to other work. For checks CI doesn't run yet (`pnpm typecheck`, `pnpm test` and `pnpm e2e` until #3, #4 and #62 add them to CI), run them locally and paste the summary into the PR.
