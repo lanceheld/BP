@@ -24,12 +24,26 @@ A claim younger than 6 hours belongs to a run that may still be active. Leave it
 Choose the next issue that:
 
 - is open and not labeled `needs-human`, `status:blocked` or `status:in-progress`;
-- has every issue in its **Depends on** section closed. An issue whose PR is labeled `ready-to-merge` but not yet merged still counts as open, so pick independent work instead of building on unmerged branches;
+- has every issue in its **Depends on** section either closed, or covered by an open PR that can be stacked on (see **Stacked PRs** below);
 - is in the lowest-numbered open milestone (M0 before M1, …), preferring issues on the critical path in #60, then the lowest issue number.
 
 If the issue is too big for one PR, plan slices and do the first slice now. Tick the issue's checkboxes as slices land, and keep the issue open until all are done.
 
 Claim it: add `status:in-progress` and the lead `persona:*` label (see #63), and comment `Claimed by autonomous run <UTC timestamp>`.
+
+### Stacked PRs
+
+Don't wait for Lance to merge before starting dependent work. When the next issue depends on work that is still in an open PR, **stack** on it:
+
+- Branch from the parent PR's branch (not `main`), and open the PR with `base` set to the parent branch.
+- Title prefix `[stack N/M]`. First line of the body: `Stacked on #<parent>. Merge #<parent> first.` Also list the full stack, bottom to top.
+- Keep stacks short (at most 3 PRs above `main`), and stack only on PRs that are `ready-to-merge` or in review. Never stack on a PR with CHANGES REQUESTED or failing CI.
+- Review, resolve conversations and label stacked PRs `ready-to-merge` like any other PR. The gate only blocks merges into `main`; Lance merges only PRs whose base is `main`, bottom of the stack first.
+- **When a parent merges:**
+  1. Retarget the child to `main` (`PATCH /repos/lanceheld/bp/pulls/<n>` with `base=main`).
+  2. Merge `main` into the child branch with a normal merge commit (never rebase or force-push). Squash-merged parents show up as already-applied changes, so the merge is usually clean.
+  3. Update the title and body, then follow the **Syncing with `main`** rule.
+- If a parent PR changes after children were stacked on it, merge the parent branch into each child (merge commit) and re-run the children's reviews only where the change touches their code.
 
 ## 4. Do the work through the personas
 
@@ -54,7 +68,11 @@ Branch: `<persona>/<issue>-<slug>`. Open the PR early as a draft. The body says 
   - Add `ready-to-merge` **last**, after every review is posted and every conversation is resolved.
   - **Remove the label before pushing any new commit** to a labeled PR (e.g. to address Lance's comments), then re-run the required reviews and add it back.
   - Never add the label to work-in-progress to get a check to pass.
-  - If a PR is missing a required check (`Lint and test` or `Ready to merge`) because its branch predates the workflow, merge `main` into the branch (a normal merge commit, never a force-push), then follow the label rule above.
+  - If a PR is missing a required check (`Lint and test` or `Ready to merge`) because its branch predates the workflow, merge `main` into it as described under **Syncing with `main`**.
+- **Syncing with `main`:** the ruleset requires PR branches to be up to date with `main`, so every merge leaves other ready PRs one step behind. To keep that from restarting reviews:
+  - A **clean sync** merges `main` into the branch with a normal merge commit, with no conflicts and no other changes in that commit. It does **not** require removing `ready-to-merge` or re-running reviews. CI re-runs on the new commit, and the PR is mergeable once it's green. Lance may also click **Update branch** himself; that's a clean sync too.
+  - A sync **with conflicts** counts as a new change: remove `ready-to-merge`, resolve the conflicts, re-run the reviews whose areas the resolution touched, then relabel.
+  - At the start of every run, sync each `ready-to-merge` PR that is behind `main`, so Lance can merge it right away.
 - Lance merges, or enables auto-merge. After that the issue closes through `Closes #N`; the next run ticks it in #60.
 
 ## 6. Report
