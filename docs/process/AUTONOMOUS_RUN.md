@@ -50,7 +50,11 @@ Branch: `<persona>/<issue>-<slug>`. Open the PR early as a draft. The body says 
 - Each required reviewer posts a PR comment titled `## <Persona> review: APPROVE` or `## <Persona> review: CHANGES REQUESTED` with its checklist (see `.github/pull_request_template.md`).
 - **QA review is always required.** Other reviews follow the table above.
 - **Agents never merge.** When CI is green (until #4 is merged: run `pnpm lint && pnpm typecheck && pnpm test`, and `pnpm e2e` once it exists, locally and paste the summary into the PR) all required reviews say APPROVE, and **every review thread is resolved** (or deliberately left open with a reply and `needs-human`): mark the PR ready for review (not draft), add the `ready-to-merge` label, and set the issue to `status:in-review`.
-- Lance merges. After that the issue closes through `Closes #N`; the next run ticks it in #60.
+- **Merge gate:** the required check **Ready to merge** (`.github/workflows/ready-to-merge.yml`) only passes while the PR has the `ready-to-merge` label, so nothing can merge (auto-merge included) before the agents are done.
+  - Add `ready-to-merge` **last**, after every review is posted and every conversation is resolved.
+  - **Remove the label before pushing any new commit** to a labeled PR (e.g. to address Lance's comments), then re-run the required reviews and add it back.
+  - Never add the label to work-in-progress to get a check to pass.
+- Lance merges, or enables auto-merge. After that the issue closes through `Closes #N`; the next run ticks it in #60.
 
 ## 6. Report
 

@@ -1,0 +1,29 @@
+name: Merge gate
+
+# Read-only check: passes only when the PR carries the `ready-to-merge` label, which the
+# EM persona adds after every required persona review has approved and all conversations
+# are resolved. "Ready to merge" is a required status check in the Main branch protection
+# ruleset, so auto-merge can't fire before the agents are done.
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+
+jobs:
+  gate:
+    # Required status check name. Do not rename it.
+    name: Ready to merge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the ready-to-merge label
+        env:
+          READY: ${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
+        run: |
+          if [ "$READY" = "true" ]; then
+            echo "PR is labeled ready-to-merge."
+          else
+            echo "::error::Not ready: the EM adds the ready-to-merge label once all persona reviews approve and every conversation is resolved."
+            exit 1
+          fi
