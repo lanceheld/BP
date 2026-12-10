@@ -54,6 +54,7 @@ Branch: `<persona>/<issue>-<slug>`. Open the PR early as a draft. The body says 
   - Add `ready-to-merge` **last**, after every review is posted and every conversation is resolved.
   - **Remove the label before pushing any new commit** to a labeled PR (e.g. to address Lance's comments), then re-run the required reviews and add it back.
   - Never add the label to work-in-progress to get a check to pass.
+  - If a PR is missing a required check (`Lint and test` or `Ready to merge`) because its branch predates the workflow, merge `main` into the branch (a normal merge commit, never a force-push), then follow the label rule above.
 - Lance merges, or enables auto-merge. After that the issue closes through `Closes #N`; the next run ticks it in #60.
 
 ## 6. Report
