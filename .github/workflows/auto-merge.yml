@@ -1,25 +1,27 @@
-# .github/workflows/auto-merge.yml
+# Turns on GitHub auto-merge (squash) for same-repo PRs into main, unless the PR touches
+# protected files. GitHub merges only once the "Main branch protection" ruleset is
+# satisfied: "Lint and test" passes, "Ready to merge" passes (the PR has the
+# ready-to-merge label), every conversation is resolved, and the PR is not a draft.
 #
-# Turns on GitHub auto-merge (squash) for every same-repo PR that targets main, as soon
-# as it is opened, marked ready for review, or retargeted to main (stacked PRs).
+# Protected files (agent configuration and CI), which Lance must merge by hand:
+#   - any CLAUDE.md
+#   - .claude/agents/
+#   - .github/ (workflows, including this one and the merge gate)
+# If a PR touches any of them, this workflow turns auto-merge OFF and leaves it off,
+# re-checking on every push.
 #
-# This workflow never merges anything itself. GitHub merges the PR only when the
-# "Main branch protection" ruleset is satisfied:
-#   - "Lint and test" passes
-#   - "Ready to merge" passes (the PR has the ready-to-merge label, added by the EM
-#     persona after every required persona review approves)
-#   - every review conversation is resolved
-#   - the PR is not a draft
+# Runs on pull_request_target, so the version of this file on main is always the one
+# that runs: a PR can't weaken this guard by editing it. It never checks out or runs
+# PR code; it only reads the PR's file list through the API.
 #
 # Note: merges done with GITHUB_TOKEN don't trigger other workflows, so the push to main
-# that a merge creates won't start a new "Tests" run on main. Every PR is still fully
-# checked before it merges.
+# that a merge creates won't start a new "Tests" run on main.
 
 name: Enable auto-merge
 
 on:
-  pull_request:
-    types: [opened, reopened, ready_for_review, edited]
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
 
 permissions:
   contents: write
@@ -28,8 +30,8 @@ permissions:
 jobs:
   enable-auto-merge:
     name: Enable auto-merge
-    # Only PRs into main, from branches in this repo (never forks), and not drafts:
-    # GitHub refuses auto-merge on drafts, and ready_for_review re-runs this later.
+    # Only PRs into main from branches in this repo (never forks). Drafts are skipped:
+    # GitHub refuses auto-merge on them, and ready_for_review re-runs this later.
     if: >-
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -37,8 +39,20 @@ jobs:
       (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-latest
     steps:
-      - name: Enable squash auto-merge
+      - name: Enable auto-merge unless protected files changed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: |
+          set -euo pipefail
+          protected=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' \
+            | grep -E '(^|/)CLAUDE\.md$|^\.claude/agents/|^\.github/' || true)
+          if [ -n "$protected" ]; then
+            echo "This PR changes protected files, so auto-merge stays off (Lance merges by hand):"
+            echo "$protected"
+            gh pr merge --disable-auto "$PR_URL" || true
+          else
+            gh pr merge --auto --squash "$PR_URL"
+          fi
