@@ -167,8 +167,11 @@ export const PLACEMENT_CHECKS: readonly { code: string; check(node: Node): Place
   {
     code: 'gaps_length_mismatch',
     check: (node) => {
-      const gaps = isContainer(node) ? node.layout?.stack?.gaps : undefined;
-      if (!isContainer(node) || gaps === undefined) {
+      if (!isContainer(node)) {
+        return [];
+      }
+      const gaps = node.layout?.stack?.gaps;
+      if (gaps === undefined) {
         return [];
       }
       const expected = Math.max(0, node.children.length - 1);

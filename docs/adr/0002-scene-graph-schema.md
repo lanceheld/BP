@@ -241,7 +241,7 @@ function migrate(
 
 - **Slice 1 (this run):** ids, all shared props and paint/stroke/effect/interaction/layout types, `Document`, `Page`, `Resource`, node types `artboard`, `group`, `rectangle`, `ellipse`, `polygon`, `line`, `path`, `text`, `image`; validation, references, serialize/deserialize, migration framework, fixtures, arbitraries, tests.
 - **Slice 2 (later PR):** `booleanGroup`, `repeatGrid`, `symbolMaster`, `symbolInstance`, `scrollGroup`, `video`, `lottie`; `assets`, `flows`, `homeArtboardId`, `gridDefaults`, guides, artboard grids.
-- Slice 2 is **purely additive**: new members of the `type` union and new optional fields (absent = empty), so every slice-1 document stays valid and no migration is needed. Placement rules and reference checks are table-driven (`CONTAINER_TYPES`, `REF_FIELDS`) so slice 2 adds rows, not new code paths. Consumers `switch` on `type` with an exhaustive `never` check, so the compiler lists every place a new type must be handled.
+- Slice 2 is **purely additive**: new members of the `type` union and new optional fields (absent = empty), so every slice-1 document stays valid and no migration is needed. Placement rules and reference checks are table-driven (`CONTAINER_TYPES`, `REF_FIELDS`, `RESOURCE_FIELDS`, `PLACEMENT_CHECKS`) so slice 2 adds rows, not new code paths. Consumers `switch` on `type` with an exhaustive `never` check, so the compiler lists every place a new type must be handled.
 
 ### 7. Package layout and API
 
