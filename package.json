@@ -14,7 +14,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "schema:generate": "vitest run --project @bp/model --update src/json-schema.test.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
