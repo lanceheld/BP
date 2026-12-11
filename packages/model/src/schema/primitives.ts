@@ -67,9 +67,10 @@ const BLEND_MODES = [
 ] as const;
 /** Blend modes valid on every node. */
 export const BlendModeSchema = z.enum(BLEND_MODES).meta({ id: 'BlendMode' });
+export type BlendMode = z.infer<typeof BlendModeSchema>;
 /** Groups additionally allow 'passThrough'. */
 export const GroupBlendModeSchema = z.enum([...BLEND_MODES, 'passThrough']).meta({ id: 'GroupBlendMode' });
-export type BlendMode = z.infer<typeof GroupBlendModeSchema>;
+export type GroupBlendMode = z.infer<typeof GroupBlendModeSchema>;
 
 /** Plugin-owned data, keyed by plugin id (reserved for #53). */
 export const PluginDataSchema = z.record(z.string(), z.record(z.string(), z.string())).meta({ id: 'PluginData' });
@@ -81,7 +82,11 @@ export function describe(input: unknown): string {
     return 'nothing';
   }
   if (typeof input === 'string') {
-    return JSON.stringify(input.length > 40 ? `${input.slice(0, 40)}…` : input);
+    // JSON.stringify escapes C0 controls; also escape DEL, C1 and the line/paragraph separators.
+    return JSON.stringify(input.length > 40 ? `${input.slice(0, 40)}…` : input).replace(
+      /[\u007f-\u009f\u2028\u2029]/g,
+      (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+    );
   }
   if (typeof input === 'number' || typeof input === 'boolean' || input === null) {
     return String(input);

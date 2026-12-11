@@ -15,6 +15,7 @@ suite('primitives', () => {
     [null, 'null'],
     [[1], 'an array'],
     [{ a: 1 }, 'a object'],
+    ['a\nb\u0085c\u2028d', '"a\\nb\\u0085c\\u2028d"'],
   ])('describes %j as %s', (input, expected) => {
     expect(describe(input)).toBe(expected);
   });

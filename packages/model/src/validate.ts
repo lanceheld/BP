@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { DocumentSchema, isContainer, type BpDocument, type Node, type NodeType, type Paint } from './schema';
+import { describe, DocumentSchema, isContainer, type BpDocument, type Node, type NodeType, type Paint } from './schema';
 
 /** One problem found while validating a document. `path` is a JSON Pointer (RFC 6901). */
 export interface ValidationIssue {
@@ -16,9 +16,28 @@ export const MAX_ISSUES = 50;
 
 type PathSegment = PropertyKey;
 
-/** Builds an RFC 6901 JSON Pointer from path segments. */
+/** Longest path segment kept in a pointer; real ids are at most 64 chars, so valid paths are unchanged. */
+export const MAX_SEGMENT_LENGTH = 64;
+
+// C0/C1 control characters and the JS line/paragraph separators.
+// oxlint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+
+/**
+ * Builds an RFC 6901 JSON Pointer from path segments. Segments come from untrusted input, so
+ * each is truncated to {@link MAX_SEGMENT_LENGTH} chars (+ `…`) and control characters are
+ * written as `\uXXXX`, keeping issues short and safe to show in dialogs and logs.
+ */
 export function toPointer(path: readonly PathSegment[]): string {
-  return path.map((s) => '/' + String(s).replaceAll('~', '~0').replaceAll('/', '~1')).join('');
+  return path.map((s) => '/' + escapeSegment(String(s))).join('');
+}
+
+function escapeSegment(segment: string): string {
+  const short = segment.length > MAX_SEGMENT_LENGTH ? segment.slice(0, MAX_SEGMENT_LENGTH) + '…' : segment;
+  return short
+    .replaceAll('~', '~0')
+    .replaceAll('/', '~1')
+    .replace(CONTROL_CHARS, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
 /**
@@ -49,7 +68,7 @@ function fromZodIssues(zodIssues: readonly z.core.$ZodIssue[]): ValidationIssue[
   for (const iss of zodIssues) {
     if (iss.code === 'unrecognized_keys') {
       for (const key of iss.keys) {
-        out.push({ path: toPointer([...iss.path, key]), code: iss.code, message: `unknown key "${key}"` });
+        out.push({ path: toPointer([...iss.path, key]), code: iss.code, message: `unknown key ${describe(key)}` });
       }
     } else if (iss.code === 'invalid_key') {
       out.push({

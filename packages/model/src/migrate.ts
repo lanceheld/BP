@@ -1,5 +1,5 @@
 import { MIGRATIONS, type Migration } from './migrations';
-import { SCHEMA_VERSION } from './schema';
+import { describe, SCHEMA_VERSION } from './schema';
 import type { LoadError } from './serialize';
 
 export type { Migration } from './migrations';
@@ -28,7 +28,7 @@ export function migrate(
   if (typeof found !== 'number' || !Number.isInteger(found) || found < 1) {
     return {
       ok: false,
-      error: { kind: 'versionInvalid', message: `schemaVersion must be an integer ≥ 1, got ${JSON.stringify(found)}` },
+      error: { kind: 'versionInvalid', message: `schemaVersion must be an integer ≥ 1, got ${describe(found)}` },
     };
   }
   if (found > target) {

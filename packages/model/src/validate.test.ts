@@ -385,6 +385,52 @@ describe('toPointer', () => {
     expect(toPointer([])).toBe('');
     expect(toPointer(['nodes', 'a/b', 0, 'm~n'])).toBe('/nodes/a~1b/0/m~0n');
   });
+
+  it('truncates long segments and escapes control characters', () => {
+    expect(toPointer(['x'.repeat(64)])).toBe('/' + 'x'.repeat(64));
+    expect(toPointer(['x'.repeat(65)])).toBe('/' + 'x'.repeat(64) + '…');
+    expect(toPointer(['a\nb\u0000c\u0085d\u2028e'])).toBe('/a\\u000ab\\u0000c\\u0085d\\u2028e');
+  });
+});
+
+describe('hostile input (bounded, escaped errors)', () => {
+  const MB = 1024 * 1024;
+  const HUGE = 'k\n\u0000\u2028\u0085'.padEnd(MB, 'x');
+  // oxlint-disable-next-line no-control-regex -- detecting control chars is the point
+  const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+  const LIMIT = 200;
+
+  function withHugeNodeKey(): Raw {
+    const doc: Raw = sampleDocument();
+    doc.nodes[HUGE] = doc.nodes.n7;
+    return doc;
+  }
+
+  it.each([
+    ['a 1 MB schemaVersion string', () => ({ ...sampleDocument(), schemaVersion: HUGE })],
+    ['a 1 MB schemaVersion object', () => ({ ...sampleDocument(), schemaVersion: { [HUGE]: HUGE } })],
+    ['a 1 MB schemaVersion array', () => ({ ...sampleDocument(), schemaVersion: [HUGE] })],
+    ['a 1 MB unknown top-level key', () => ({ ...sampleDocument(), [HUGE]: 1 })],
+    [
+      'a 1 MB unknown node key',
+      () => {
+        const doc: Raw = sampleDocument();
+        doc.nodes.n2[HUGE] = HUGE;
+        return doc;
+      },
+    ],
+    ['a 1 MB nodes record key', withHugeNodeKey],
+  ])('%s yields short paths and messages with control characters escaped', (_name, build) => {
+    const result = deserialize(JSON.stringify(build()));
+    expect(result.ok).toBe(false);
+    const error = (result as { error: LoadError }).error;
+    const texts = 'issues' in error ? error.issues.flatMap((i) => [i.path, i.message]) : [JSON.stringify(error)];
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) {
+      expect(text.length).toBeLessThanOrEqual(LIMIT);
+      expect(text).not.toMatch(CONTROL);
+    }
+  });
 });
 
 describe('scale', () => {
