@@ -37,6 +37,12 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "fills on text": [
     "/nodes/n5/fills: unknown key "fills"",
   ],
+  "gaps longer than children − 1": [
+    "/nodes/n3/layout/stack/gaps: gaps has 5 entries, but 2 children need 1",
+  ],
+  "gaps shorter than children − 1": [
+    "/nodes/n3/layout/stack/gaps: gaps has 0 entries, but 2 children need 1",
+  ],
   "invalid node id key": [
     "/nodes/bad id: invalid key: expected an id matching [A-Za-z0-9_-]{1,64}, got "bad id"",
   ],

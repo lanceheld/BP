@@ -3,13 +3,15 @@ export { randomIds, sequentialIds, type IdGenerator } from './ids';
 export {
   checkReferences,
   MAX_ISSUES,
+  PLACEMENT_CHECKS,
   REF_FIELDS,
+  RESOURCE_FIELDS,
   toPointer,
   validateDocument,
-  type ValidationIssue,
   type ValidationResult,
 } from './validate';
-export { canonicalStringify, deserialize, serialize, type DeserializeResult, type LoadError } from './serialize';
+export type { LoadError, ValidationIssue } from './errors';
+export { canonicalStringify, deserialize, serialize, type DeserializeResult } from './serialize';
 export { migrate, type MigrateResult, type Migration } from './migrate';
 export { MIGRATIONS } from './migrations';
 export {

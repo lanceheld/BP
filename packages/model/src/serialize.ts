@@ -1,13 +1,7 @@
+import type { LoadError } from './errors';
 import { migrate } from './migrate';
 import { SCHEMA_VERSION, type BpDocument } from './schema';
-import { validateDocument, type ValidationIssue } from './validate';
-
-export type LoadError =
-  | { kind: 'json'; message: string }
-  /** "Made with a newer Blank Page". */
-  | { kind: 'versionTooNew'; found: number; supported: number }
-  | { kind: 'versionInvalid' | 'migrationMissing'; message: string }
-  | { kind: 'schema' | 'reference'; issues: ValidationIssue[] };
+import { validateDocument } from './validate';
 
 export type DeserializeResult = { ok: true; doc: BpDocument; migratedFrom?: number } | { ok: false; error: LoadError };
 

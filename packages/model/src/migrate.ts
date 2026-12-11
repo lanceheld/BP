@@ -1,6 +1,6 @@
 import { MIGRATIONS, type Migration } from './migrations';
 import { describe, SCHEMA_VERSION } from './schema';
-import type { LoadError } from './serialize';
+import type { LoadError } from './errors';
 
 export type { Migration } from './migrations';
 
