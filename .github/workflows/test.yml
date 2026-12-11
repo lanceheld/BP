@@ -40,9 +40,50 @@ jobs:
       - name: Check formatting
         run: pnpm run format:check
 
-      # Typecheck and tests start running automatically once #3 adds these scripts.
       - name: Typecheck
-        run: pnpm run --if-present typecheck
+        run: pnpm run typecheck
 
       - name: Run unit tests
-        run: pnpm run --if-present test:coverage
+        run: pnpm run test:coverage
+
+  e2e:
+    name: E2E (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, webkit, firefox]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps ${{ matrix.project }}
+
+      - name: Run E2E tests
+        run: pnpm e2e --project=${{ matrix.project }}
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-${{ matrix.project }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

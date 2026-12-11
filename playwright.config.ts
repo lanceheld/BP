@@ -1,8 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-
-const WEB_PORT = 4173;
-// Desktop's dev server uses Tauri's fixed port 1420; E2E previews the built bundle on its own port.
-const DESKTOP_PORT = 4174;
+import { DESKTOP_PORT, WEB_PORT } from './e2e/ports';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -35,5 +32,4 @@ export default defineConfig({
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
   ],
-  metadata: { webPort: WEB_PORT, desktopPort: DESKTOP_PORT },
 });

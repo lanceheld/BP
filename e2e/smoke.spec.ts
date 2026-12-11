@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { DESKTOP_PORT, WEB_PORT } from './ports';
 
 const entries = [
-  { name: 'web', url: 'http://127.0.0.1:4173/' },
-  { name: 'desktop', url: 'http://127.0.0.1:4174/' },
+  { name: 'web', url: `http://127.0.0.1:${WEB_PORT}/` },
+  { name: 'desktop', url: `http://127.0.0.1:${DESKTOP_PORT}/` },
 ];
 
 for (const { name, url } of entries) {
