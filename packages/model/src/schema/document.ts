@@ -19,11 +19,14 @@ export const PageSchema = z
   .meta({ id: 'Page' });
 export type Page = z.infer<typeof PageSchema>;
 
+export const RESOURCE_KINDS = ['image', 'video', 'lottie', 'font'] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+
 /** Binary metadata; the bytes live in the .bp container (#8), never in the model. */
 export const ResourceSchema = z
   .strictObject({
     id: ResourceIdSchema,
-    kind: z.enum(['image', 'video', 'lottie', 'font']),
+    kind: z.enum(RESOURCE_KINDS),
     mime: z.string(),
     byteLength: z.int().min(0),
     width: NonNegativeSchema.optional(),

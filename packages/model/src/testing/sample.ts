@@ -1,15 +1,24 @@
-import { createDocument, createNode, DEFAULT_CHARACTER_STYLE, solidPaint } from '../factories';
-import { sequentialIds } from '../ids';
+import { createDocument, createNode, createPage, DEFAULT_CHARACTER_STYLE, solidPaint } from '../factories';
+import { sequentialIds, type IdGenerator } from '../ids';
 import type { BpDocument, Node } from '../schema';
+import { materializeInstance } from '../symbols';
 
 export const SAMPLE_RESOURCE_ID = 'a'.repeat(64);
+export const SAMPLE_VIDEO_RESOURCE_ID = 'd'.repeat(64);
+export const SAMPLE_LOTTIE_RESOURCE_ID = 'e'.repeat(64);
 
 /**
- * A small valid document using every slice-1 node type and most optional props. Deterministic
+ * A small valid document using every node type and most optional props. Deterministic
  * (sequential ids), so tests can mutate a fresh copy and assert exact paths.
  *
  * page p1: artboard n1 [rectangle n2, group n3 [ellipse n4 (mask), text n5], image n6], line n7
  *          artboard n8 [polygon n9, path n10]
+ * page p2 (slice 2a): artboard n11 [
+ *            symbolMaster n12 [rectangle n13 (background), text n14]  states s1 (default), s2 "Hover"
+ *            symbolInstance n15 [rectangle n16, text n17]  state s2, text of n17 overridden
+ *            repeatGrid n18 [group n19 [image n20, text n21]]  2 × 1, cell "1,0" overridden
+ *            scrollGroup n22 [booleanGroup n23 [rectangle n24, ellipse n25], video n26, lottie n27]
+ *          ]
  */
 export function sampleDocument(): BpDocument {
   const ids = sequentialIds('n');
@@ -108,5 +117,120 @@ export function sampleDocument(): BpDocument {
   if (artboard2.id !== artboard2Id) {
     throw new Error(`sample ids drifted: ${artboard2.id}`);
   }
+  addSlice2a(doc, ids, add);
   return doc;
+}
+
+/** Page p2 with every slice 2a node type (nodes n11+, so slice-1 paths stay the same). */
+function addSlice2a(doc: BpDocument, ids: IdGenerator, add: (node: Node) => string): void {
+  doc.resources[SAMPLE_VIDEO_RESOURCE_ID] = {
+    id: SAMPLE_VIDEO_RESOURCE_ID,
+    kind: 'video',
+    mime: 'video/mp4',
+    byteLength: 4096,
+    width: 320,
+    height: 180,
+  };
+  doc.resources[SAMPLE_LOTTIE_RESOURCE_ID] = {
+    id: SAMPLE_LOTTIE_RESOURCE_ID,
+    kind: 'lottie',
+    mime: 'application/json',
+    byteLength: 2048,
+  };
+  const page = createPage('Page 2', () => 'p2');
+  doc.pages.push(page);
+
+  const artboard = createNode('artboard', { name: 'Components' }, ids);
+  const master = createNode(
+    'symbolMaster',
+    {
+      name: 'Button',
+      transform: [1, 0, 0, 1, 20, 20],
+      states: [
+        { id: 's1', name: 'Default State', overrides: {} },
+        { id: 's2', name: 'Hover', overrides: {} },
+      ],
+      defaultStateId: 's1',
+    },
+    ids,
+  );
+  const background = createNode(
+    'rectangle',
+    { name: 'Background', width: 120, height: 40, cornerRadius: [8, 8, 8, 8], fills: [solidPaint('#2680ebff')] },
+    ids,
+  );
+  const label = createNode(
+    'text',
+    { name: 'Label', text: 'Button', runs: [{ length: 6, style: DEFAULT_CHARACTER_STYLE }] },
+    ids,
+  );
+  master.children = [add(background), add(label)];
+  const hover = master.states[1];
+  if (hover) {
+    hover.overrides[background.id] = { fills: [solidPaint('#1473e6ff')] };
+  }
+  add(master);
+
+  const instance = createNode(
+    'symbolInstance',
+    { name: 'Button', masterId: master.id, stateId: 's2', transform: [1, 0, 0, 1, 20, 100] },
+    ids,
+  );
+  const copies = materializeInstance(doc, master.id, instance.id, ids);
+  Object.assign(doc.nodes, copies.nodes);
+  instance.children = copies.children;
+  const [bgCopy, labelCopy] = copies.children.map((id) => doc.nodes[id]);
+  if (bgCopy?.type === 'rectangle') {
+    bgCopy.fills = [solidPaint('#1473e6ff')]; // the state's override, applied
+  }
+  if (labelCopy?.type === 'text') {
+    labelCopy.text = 'Sign up';
+    labelCopy.runs = [{ length: 7, style: DEFAULT_CHARACTER_STYLE }];
+    instance.overridden[labelCopy.id] = { text: true };
+  }
+
+  const grid = createNode(
+    'repeatGrid',
+    {
+      transform: [1, 0, 0, 1, 20, 180],
+      children: ['n19'],
+      width: 250,
+      height: 60,
+      columns: 2,
+      rows: 1,
+      colGap: 10,
+      rowGap: 10,
+    },
+    ids,
+  );
+  const cell = createNode('group', { name: 'Card' }, ids);
+  const photo = createNode('image', { resourceId: SAMPLE_RESOURCE_ID, width: 40, height: 40 }, ids);
+  const caption = createNode(
+    'text',
+    { text: 'First', runs: [{ length: 5, style: DEFAULT_CHARACTER_STYLE }], transform: [1, 0, 0, 1, 50, 10] },
+    ids,
+  );
+  cell.children = [add(photo), add(caption)];
+  grid.overrides = { '1,0': { [caption.id]: { text: 'Second' }, [photo.id]: { resourceId: SAMPLE_RESOURCE_ID } } };
+  add(cell);
+
+  const scroll = createNode(
+    'scrollGroup',
+    { transform: [1, 0, 0, 1, 0, 260], axis: 'vertical', viewport: { x: 0, y: 0, width: 375, height: 300 } },
+    ids,
+  );
+  const boolean = createNode('booleanGroup', { op: 'subtract', children: ['n24', 'n25'] }, ids);
+  const operandA = createNode('rectangle', { width: 80, height: 80 }, ids);
+  const operandB = createNode('ellipse', { width: 40, height: 40, transform: [1, 0, 0, 1, 20, 20] }, ids);
+  add(operandA);
+  add(operandB);
+  const video = createNode('video', { resourceId: SAMPLE_VIDEO_RESOURCE_ID, autoplay: true, loop: true }, ids);
+  const lottie = createNode('lottie', { resourceId: SAMPLE_LOTTIE_RESOURCE_ID, loop: true }, ids);
+  scroll.children = [add(boolean), add(video), add(lottie)];
+
+  artboard.children = [master.id, add(instance), add(grid), add(scroll)];
+  page.children = [add(artboard)];
+  if (grid.children[0] !== cell.id || boolean.children.join() !== `${operandA.id},${operandB.id}`) {
+    throw new Error(`sample ids drifted: ${cell.id} ${operandA.id} ${operandB.id}`);
+  }
 }

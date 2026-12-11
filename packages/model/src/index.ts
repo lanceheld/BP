@@ -2,14 +2,25 @@ export * from './schema';
 export { randomIds, sequentialIds, type IdGenerator } from './ids';
 export {
   checkReferences,
+  createCheckContext,
   MAX_ISSUES,
   PLACEMENT_CHECKS,
   REF_FIELDS,
   RESOURCE_FIELDS,
   toPointer,
   validateDocument,
+  type CheckContext,
+  type PathSegment,
+  type PlacementCheck,
+  type PlacementProblem,
+  type Ref,
+  type RefField,
+  type ResourceField,
+  type ResourceRef,
+  type TrackedAncestor,
   type ValidationResult,
 } from './validate';
+export { materializeInstance, type MaterializedInstance } from './symbols';
 export type { LoadError, ValidationIssue } from './errors';
 export { canonicalStringify, deserialize, serialize, type DeserializeResult } from './serialize';
 export { migrate, type MigrateResult, type Migration } from './migrate';

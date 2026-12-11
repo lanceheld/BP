@@ -1,6 +1,20 @@
 import type { z } from 'zod';
 import type { ValidationIssue } from './errors';
-import { describe, DocumentSchema, isContainer, type BpDocument, type Node, type NodeType, type Paint } from './schema';
+import {
+  CELL_KEY_PATTERN,
+  describe,
+  DocumentSchema,
+  isContainer,
+  MAX_GRID_CELLS,
+  NODE_KEYS,
+  type BpDocument,
+  type Node,
+  type NodeOf,
+  type NodeType,
+  type Paint,
+  type ResourceKind,
+  type Stroke,
+} from './schema';
 
 export type { ValidationIssue } from './errors';
 
@@ -10,7 +24,7 @@ export type ValidationResult =
 /** At most this many issues are reported. */
 export const MAX_ISSUES = 50;
 
-type PathSegment = PropertyKey;
+export type PathSegment = PropertyKey;
 
 /** Longest path segment kept in a pointer; real ids are at most 64 chars, so valid paths are unchanged. */
 export const MAX_SEGMENT_LENGTH = 64;
@@ -83,19 +97,30 @@ function fromZodIssues(zodIssues: readonly z.core.$ZodIssue[]): ValidationIssue[
 // Referential checks
 // ---------------------------------------------------------------------------
 
-interface Ref {
+/** A reference from a node field to another node. */
+export interface Ref {
+  /** Path below `/nodes/<id>`. */
   path: PathSegment[];
   id: string;
   /** Node types the reference may point at; undefined = any. */
   allowed?: readonly NodeType[];
 }
 
+/** One row of {@link REF_FIELDS}. */
+export interface RefField {
+  field: string;
+  collect(node: Node): Ref[];
+}
+
+const keyRefs = (record: Record<string, unknown>, path: PathSegment[]): Ref[] =>
+  Object.keys(record).map((id) => ({ path: [...path, id], id }));
+
 /**
- * Node fields that reference other nodes. Table-driven so slice 2 adds rows
- * (`cellId`, `masterId`, …) rather than new code paths. `children` is handled separately
- * because it also defines the tree.
+ * Node fields that reference other nodes; each id must exist (`dangling_ref`) and have an
+ * allowed type (`wrong_ref_type`). `children` is handled separately because it also defines the
+ * tree. Where an override key may point is checked by {@link PLACEMENT_CHECKS}.
  */
-export const REF_FIELDS: readonly { field: string; collect(node: Node): Ref[] }[] = [
+export const REF_FIELDS: readonly RefField[] = [
   {
     field: 'maskId',
     collect: (node) =>
@@ -116,72 +141,410 @@ export const REF_FIELDS: readonly { field: string; collect(node: Node): Ref[] }[
           : [],
       ),
   },
+  {
+    field: 'masterId',
+    collect: (node) =>
+      node.type === 'symbolInstance' ? [{ path: ['masterId'], id: node.masterId, allowed: ['symbolMaster'] }] : [],
+  },
+  {
+    field: 'sourceId',
+    collect: (node) => (node.sourceId !== undefined ? [{ path: ['sourceId'], id: node.sourceId }] : []),
+  },
+  {
+    field: 'states',
+    collect: (node) =>
+      node.type === 'symbolMaster'
+        ? node.states.flatMap((state, i) => keyRefs(state.overrides, ['states', i, 'overrides']))
+        : [],
+  },
+  {
+    field: 'overridden',
+    collect: (node) => (node.type === 'symbolInstance' ? keyRefs(node.overridden, ['overridden']) : []),
+  },
+  {
+    field: 'overrides',
+    collect: (node) =>
+      node.type === 'repeatGrid'
+        ? Object.entries(node.overrides).flatMap(([cell, targets]) => keyRefs(targets, ['overrides', cell]))
+        : [],
+  },
 ];
 
-interface ResourceRef {
+/** Ancestor types {@link CheckContext.nearest} tracks. */
+export type TrackedAncestor = 'symbolInstance' | 'symbolMaster' | 'repeatGrid';
+const TRACKED_ANCESTORS: ReadonlySet<NodeType> = new Set<TrackedAncestor>([
+  'symbolInstance',
+  'symbolMaster',
+  'repeatGrid',
+]);
+
+/**
+ * What table rows may ask about the tree. Filled by the reachability pass, so every query is
+ * O(1). Unreached nodes (orphans, cycles) are never descendants and have no ancestors.
+ */
+export interface CheckContext {
+  hasNode(id: string): boolean;
+  /** The node with this id; only call it when {@link hasNode} is true. */
+  nodeAt(id: string): Node;
+  /** True if the node is reachable from a page root. */
+  reached(id: string): boolean;
+  /** True if `id` is a strict descendant of `ancestorId`. */
+  isDescendant(id: string, ancestorId: string): boolean;
+  /** The nearest strict ancestor of `id` with this type, if any. */
+  nearest(id: string, type: TrackedAncestor): string | undefined;
+}
+
+/** A reference from a node field to an entry in `doc.resources`. */
+export interface ResourceRef {
+  /** Path below `/nodes/<id>`. */
   path: PathSegment[];
   id: string;
+  /** The resource kind the field needs; undefined = any. */
+  kind?: ResourceKind;
+}
+
+/** One row of {@link RESOURCE_FIELDS}. */
+export interface ResourceField {
+  field: string;
+  collect(node: Node, ctx: CheckContext): ResourceRef[];
 }
 
 function paintResources(paint: Paint, path: PathSegment[]): ResourceRef[] {
-  return paint.type === 'image' ? [{ path: [...path, 'resourceId'], id: paint.resourceId }] : [];
+  return paint.type === 'image' ? [{ path: [...path, 'resourceId'], id: paint.resourceId, kind: 'image' }] : [];
+}
+
+function paintListResources(
+  fills: readonly Paint[] | undefined,
+  strokes: readonly Stroke[] | undefined,
+  path: PathSegment[],
+) {
+  return [
+    ...(fills ?? []).flatMap((p, i) => paintResources(p, [...path, 'fills', i])),
+    ...(strokes ?? []).flatMap((s, i) => paintResources(s.paint, [...path, 'strokes', i, 'paint'])),
+  ];
+}
+
+/** The resource kind a node's own `resourceId` needs (the kind names match the node types). */
+function resourceKindOf(type: NodeType): ResourceKind | undefined {
+  return type === 'image' || type === 'video' || type === 'lottie' ? type : undefined;
 }
 
 /**
- * Node fields that name an entry in `doc.resources`. Table-driven so slice 2 adds rows
- * (`video`/`lottie` `resourceId`, …) rather than new code paths. Each id must exist (`missing_resource`).
+ * Node fields that name an entry in `doc.resources`. Each id must exist (`missing_resource`)
+ * and, where `kind` is set, have that kind (`wrong_resource_kind`).
  */
-export const RESOURCE_FIELDS: readonly { field: string; collect(node: Node): ResourceRef[] }[] = [
+export const RESOURCE_FIELDS: readonly ResourceField[] = [
   {
     field: 'resourceId',
-    collect: (node) => (node.type === 'image' ? [{ path: ['resourceId'], id: node.resourceId }] : []),
+    collect: (node) => ('resourceId' in node ? [{ path: ['resourceId'], id: node.resourceId, kind: node.type }] : []),
   },
   {
     field: 'fills',
-    collect: (node) => ('fills' in node ? node.fills.flatMap((p, i) => paintResources(p, ['fills', i])) : []),
+    collect: (node) => ('fills' in node ? paintListResources(node.fills, undefined, []) : []),
   },
   {
     field: 'strokes',
+    collect: (node) => ('strokes' in node ? paintListResources(undefined, node.strokes, []) : []),
+  },
+  {
+    field: 'states',
+    collect: (node, ctx) =>
+      node.type === 'symbolMaster'
+        ? node.states.flatMap((state, i) =>
+            Object.entries(state.overrides).flatMap(([target, override]): ResourceRef[] => {
+              const path = ['states', i, 'overrides', target];
+              const own: ResourceRef[] =
+                override.resourceId === undefined
+                  ? []
+                  : [
+                      {
+                        path: [...path, 'resourceId'],
+                        id: override.resourceId,
+                        kind: ctx.hasNode(target) ? resourceKindOf(ctx.nodeAt(target).type) : undefined,
+                      },
+                    ];
+              return [...own, ...paintListResources(override.fills, override.strokes, path)];
+            }),
+          )
+        : [],
+  },
+  {
+    field: 'overrides',
     collect: (node) =>
-      'strokes' in node ? node.strokes.flatMap((s, i) => paintResources(s.paint, ['strokes', i, 'paint'])) : [],
+      node.type === 'repeatGrid'
+        ? Object.entries(node.overrides).flatMap(([cell, targets]) =>
+            Object.entries(targets).flatMap(([target, override]): ResourceRef[] =>
+              override.resourceId === undefined
+                ? []
+                : [{ path: ['overrides', cell, target, 'resourceId'], id: override.resourceId, kind: 'image' }],
+            ),
+          )
+        : [],
   },
 ];
 
-interface PlacementProblem {
+/** One problem found by a {@link PlacementCheck}. */
+export interface PlacementProblem {
+  /** Path below `/nodes/<id>`. */
   path: PathSegment[];
   message: string;
 }
 
+/** One row of {@link PLACEMENT_CHECKS}. */
+export interface PlacementCheck {
+  code: string;
+  check(node: Node, ctx: CheckContext): PlacementProblem[];
+}
+
+const BOOLEAN_OPERANDS: ReadonlySet<NodeType> = new Set<NodeType>([
+  'rectangle',
+  'ellipse',
+  'polygon',
+  'path',
+  'booleanGroup',
+]);
+
+/** Props a repeat-grid cell override may set, and the node type each one needs. */
+const CELL_OVERRIDE_TARGETS: Readonly<Record<string, NodeType>> = { text: 'text', resourceId: 'image' };
+
+const problem = (path: PathSegment[], message: string): PlacementProblem => ({ path, message });
+
+/** `word` with its indefinite article ("a rectangle", "an image"). */
+function a(word: string): string {
+  return /^[aeiou]/.test(word) ? `an ${word}` : `a ${word}`;
+}
+
+/** Override props whose key the target's type does not have. */
+function inapplicable(props: object, target: string, path: PathSegment[], ctx: CheckContext): PlacementProblem[] {
+  if (!ctx.hasNode(target)) {
+    return [];
+  }
+  const type = ctx.nodeAt(target).type;
+  return Object.keys(props)
+    .filter((prop) => !NODE_KEYS[type].has(prop))
+    .map((prop) => problem([...path, prop], `"${prop}" does not apply to ${type} "${target}"`));
+}
+
+/** The master an instance uses, if `masterId` names a symbolMaster. */
+function masterOf(instance: NodeOf<'symbolInstance'>, ctx: CheckContext): NodeOf<'symbolMaster'> | undefined {
+  if (!ctx.hasNode(instance.masterId)) {
+    return undefined;
+  }
+  const master = ctx.nodeAt(instance.masterId);
+  return master.type === 'symbolMaster' ? master : undefined;
+}
+
 /**
  * Rules about where a node's references may point or how its own lists must look, beyond mere
- * existence. One row per `code`; slice 2 adds rows (`cellId`, `masterId`, …) rather than code paths.
+ * existence. One row per `code`. Rows run after the reachability pass, only on reached nodes;
+ * problems at a path already reported as `dangling_ref`/`wrong_ref_type` are dropped.
  */
-export const PLACEMENT_CHECKS: readonly { code: string; check(node: Node): PlacementProblem[] }[] = [
+export const PLACEMENT_CHECKS: readonly PlacementCheck[] = [
   {
     code: 'mask_not_child',
     check: (node) =>
       node.type === 'group' && node.maskId !== undefined && !node.children.includes(node.maskId)
-        ? [{ path: ['maskId'], message: `mask "${node.maskId}" must be one of the group's children` }]
+        ? [problem(['maskId'], `mask "${node.maskId}" must be one of the group's children`)]
         : [],
   },
   {
     code: 'gaps_length_mismatch',
     check: (node) => {
-      if (!isContainer(node)) {
-        return [];
-      }
-      const gaps = node.layout?.stack?.gaps;
-      if (gaps === undefined) {
+      const gaps = 'layout' in node ? node.layout?.stack?.gaps : undefined;
+      if (gaps === undefined || !isContainer(node)) {
         return [];
       }
       const expected = Math.max(0, node.children.length - 1);
       return gaps.length === expected
         ? []
         : [
-            {
-              path: ['layout', 'stack', 'gaps'],
-              message: `gaps has ${gaps.length} entries, but ${node.children.length} children need ${expected}`,
-            },
+            problem(
+              ['layout', 'stack', 'gaps'],
+              `gaps has ${gaps.length} entries, but ${node.children.length} children need ${expected}`,
+            ),
+          ];
+    },
+  },
+  {
+    code: 'child_type_not_allowed',
+    check: (node, ctx) =>
+      node.type === 'booleanGroup'
+        ? node.children.flatMap((id, j) =>
+            ctx.hasNode(id) && !BOOLEAN_OPERANDS.has(ctx.nodeAt(id).type)
+              ? [
+                  problem(
+                    ['children', j],
+                    `a boolean group combines rectangles, ellipses, polygons, paths and boolean groups, not ${a(ctx.nodeAt(id).type)} ("${id}")`,
+                  ),
+                ]
+              : [],
+          )
+        : [],
+  },
+  {
+    code: 'grid_too_large',
+    check: (node) =>
+      node.type === 'repeatGrid' && node.columns * node.rows > MAX_GRID_CELLS
+        ? [
+            problem(
+              [],
+              `${node.columns} columns × ${node.rows} rows = ${node.columns * node.rows} cells, more than ${MAX_GRID_CELLS}`,
+            ),
+          ]
+        : [],
+  },
+  {
+    code: 'cell_out_of_range',
+    check: (node) => {
+      if (node.type !== 'repeatGrid') {
+        return [];
+      }
+      return Object.keys(node.overrides).flatMap((cell) => {
+        const [, col, row] = (CELL_KEY_PATTERN.exec(cell) ?? []).map(Number) as [number, number, number];
+        if (col === 0 && row === 0) {
+          return [problem(['overrides', cell], 'cell "0,0" is the template itself and can\'t be overridden')];
+        }
+        return col >= node.columns || row >= node.rows
+          ? [problem(['overrides', cell], `cell "${cell}" is outside the ${node.columns} × ${node.rows} grid`)]
+          : [];
+      });
+    },
+  },
+  {
+    code: 'override_target_outside',
+    check: (node, ctx) => {
+      const outside = (path: PathSegment[], target: string, where: string) =>
+        ctx.hasNode(target) ? [problem(path, `override target "${target}" is not ${where}`)] : [];
+      switch (node.type) {
+        case 'symbolMaster':
+          return node.states.flatMap((state, i) =>
+            Object.keys(state.overrides)
+              .filter((t) => !ctx.isDescendant(t, node.id))
+              .flatMap((t) => outside(['states', i, 'overrides', t], t, 'inside the master')),
+          );
+        case 'symbolInstance':
+          return Object.keys(node.overridden)
+            .filter((t) => !ctx.isDescendant(t, node.id))
+            .flatMap((t) => outside(['overridden', t], t, 'inside the instance'));
+        case 'repeatGrid': {
+          const template = node.children[0] as string;
+          return Object.entries(node.overrides).flatMap(([cell, targets]) =>
+            Object.keys(targets)
+              .filter((t) => t !== template && !ctx.isDescendant(t, template))
+              .flatMap((t) => outside(['overrides', cell, t], t, 'the template cell or inside it')),
+          );
+        }
+        default:
+          return [];
+      }
+    },
+  },
+  {
+    code: 'override_not_applicable',
+    check: (node, ctx) => {
+      switch (node.type) {
+        case 'symbolMaster':
+          return node.states.flatMap((state, i) =>
+            Object.entries(state.overrides).flatMap(([t, override]) =>
+              inapplicable(override, t, ['states', i, 'overrides', t], ctx),
+            ),
+          );
+        case 'symbolInstance':
+          return Object.entries(node.overridden).flatMap(([t, props]) =>
+            inapplicable(props, t, ['overridden', t], ctx),
+          );
+        case 'repeatGrid':
+          return Object.entries(node.overrides).flatMap(([cell, targets]) =>
+            Object.entries(targets).flatMap(([t, override]) => {
+              if (!ctx.hasNode(t)) {
+                return [];
+              }
+              const type = ctx.nodeAt(t).type;
+              return Object.keys(override)
+                .filter((prop) => CELL_OVERRIDE_TARGETS[prop] !== type)
+                .map((prop) =>
+                  problem(
+                    ['overrides', cell, t, prop],
+                    `a cell's "${prop}" needs ${CELL_OVERRIDE_TARGETS[prop] === 'image' ? 'an image' : 'a text'} node, but "${t}" is ${a(type)}`,
+                  ),
+                );
+            }),
+          );
+        default:
+          return [];
+      }
+    },
+  },
+  {
+    code: 'unknown_state',
+    check: (node, ctx) => {
+      if (node.type === 'symbolMaster') {
+        return node.states.some((s) => s.id === node.defaultStateId)
+          ? []
+          : [problem(['defaultStateId'], `default state "${node.defaultStateId}" is not one of the master's states`)];
+      }
+      if (node.type === 'symbolInstance') {
+        const master = masterOf(node, ctx);
+        return master === undefined || master.states.some((s) => s.id === node.stateId)
+          ? []
+          : [problem(['stateId'], `state "${node.stateId}" is not one of the states of master "${master.id}"`)];
+      }
+      return [];
+    },
+  },
+  {
+    code: 'default_state_overridden',
+    check: (node) =>
+      node.type === 'symbolMaster'
+        ? node.states.flatMap((state, i) =>
+            state.id === node.defaultStateId && Object.keys(state.overrides).length > 0
+              ? [
+                  problem(
+                    ['states', i, 'overrides'],
+                    "the default state can't override anything (the master's own props are the default state)",
+                  ),
+                ]
+              : [],
+          )
+        : [],
+  },
+  {
+    code: 'master_nested',
+    check: (node, ctx) => {
+      if (node.type !== 'symbolMaster') {
+        return [];
+      }
+      for (const type of ['symbolMaster', 'symbolInstance', 'repeatGrid'] as const) {
+        const ancestor = ctx.nearest(node.id, type);
+        if (ancestor !== undefined) {
+          return [problem([], `a component master can't be inside ${a(type)} ("${ancestor}")`)];
+        }
+      }
+      return [];
+    },
+  },
+  {
+    code: 'source_outside_instance',
+    check: (node, ctx) =>
+      node.sourceId !== undefined && ctx.nearest(node.id, 'symbolInstance') === undefined
+        ? [problem(['sourceId'], 'only nodes inside a component instance may have a sourceId')]
+        : [],
+  },
+  {
+    code: 'source_not_in_master',
+    check: (node, ctx) => {
+      const instanceId = node.sourceId === undefined ? undefined : ctx.nearest(node.id, 'symbolInstance');
+      if (node.sourceId === undefined || instanceId === undefined) {
+        return [];
+      }
+      const master = masterOf(ctx.nodeAt(instanceId) as NodeOf<'symbolInstance'>, ctx);
+      return master === undefined || ctx.isDescendant(node.sourceId, master.id)
+        ? []
+        : [
+            problem(
+              ['sourceId'],
+              `source "${node.sourceId}" is not inside master "${master.id}" of the nearest instance "${instanceId}"`,
+            ),
           ];
     },
   },
@@ -197,10 +560,10 @@ class Issues {
 }
 
 /**
- * Checks what the shape schema can't express (ADR 0002 §3): key/id agreement, unique ids,
- * dangling and mistyped references, one parent per node, no orphans or cycles, artboard
- * placement, mask membership, text run lengths, sorted gradient stops and resource existence.
- * O(n) in the number of nodes plus references.
+ * Checks what the shape schema can't express (ADR 0002 §3 and slice 2a notes): key/id agreement,
+ * unique ids, dangling and mistyped references, one parent per node, no orphans or cycles,
+ * placement rules, text run lengths, sorted gradient stops, resource existence and kind, and
+ * symbol structure. O(n) in the number of nodes plus references.
  */
 export function checkReferences(doc: BpDocument): ValidationIssue[] {
   const issues = new Issues();
@@ -242,6 +605,19 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
       }
       interactionIds.add(it.id);
     });
+    if (node.type === 'symbolMaster') {
+      const stateIds = new Set<string>();
+      node.states.forEach((state, i) => {
+        if (stateIds.has(state.id)) {
+          issues.add(
+            ['nodes', key, 'states', i, 'id'],
+            'duplicate_id',
+            `state id "${state.id}" is used more than once in this master`,
+          );
+        }
+        stateIds.add(state.id);
+      });
+    }
   }
 
   // 2–4. Tree: every child exists, has exactly one parent, artboards only at page level.
@@ -269,48 +645,46 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
     }
   }
 
-  // Other references (table-driven).
+  // Other references (table-driven). Remember bad ones so later rows don't report them again.
+  const badRefs = new Set<string>();
   for (const [key, node] of Object.entries(nodes)) {
     for (const { collect } of REF_FIELDS) {
       for (const ref of collect(node)) {
         const path = ['nodes', key, ...ref.path];
         if (!hasNode(ref.id)) {
           issues.add(path, 'dangling_ref', `node "${ref.id}" does not exist`);
+          badRefs.add(toPointer(path));
         } else if (ref.allowed && !ref.allowed.includes(nodeAt(ref.id).type)) {
           issues.add(
             path,
             'wrong_ref_type',
-            `expected a reference to ${ref.allowed.join(' or ')}, but "${ref.id}" is a ${nodeAt(ref.id).type}`,
+            `expected a reference to ${ref.allowed.join(' or ')}, but "${ref.id}" is ${a(nodeAt(ref.id).type)}`,
           );
+          badRefs.add(toPointer(path));
         }
-      }
-    }
-    for (const { code, check } of PLACEMENT_CHECKS) {
-      for (const problem of check(node)) {
-        issues.add(['nodes', key, ...problem.path], code, problem.message);
       }
     }
   }
 
-  // Orphans and cycles: everything must be reachable from a page root.
-  const reached = new Set<string>();
-  const stack = doc.pages.flatMap((p) => p.children.filter(hasNode));
-  while (stack.length > 0) {
-    const id = stack.pop() as string;
-    if (reached.has(id)) {
+  // Reachability from the page roots: one DFS fills the check context (pre/post-order numbers
+  // for O(1) descendant tests, nearest tracked ancestors passed down).
+  const ctx = buildContext(doc, hasNode, nodeAt, parentOf);
+  reportUnreachable(Object.keys(nodes), ctx.reachedSet, parentOf, issues);
+
+  // Placement rules (table-driven), on reached nodes only; their orphan/cycle is the root cause.
+  for (const [key, node] of Object.entries(nodes)) {
+    if (node.id !== key || !ctx.reached(key)) {
       continue;
     }
-    reached.add(id);
-    const node = nodeAt(id);
-    if (isContainer(node)) {
-      for (const child of node.children) {
-        if (hasNode(child) && parentOf.get(child) === id) {
-          stack.push(child);
+    for (const { code, check } of PLACEMENT_CHECKS) {
+      for (const p of check(node, ctx)) {
+        const path = ['nodes', key, ...p.path];
+        if (!badRefs.has(toPointer(path))) {
+          issues.add(path, code, p.message);
         }
       }
     }
   }
-  reportUnreachable(Object.keys(nodes), reached, parentOf, issues);
 
   // 5. Per-node content checks.
   for (const [key, node] of Object.entries(nodes)) {
@@ -325,18 +699,36 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
       }
     }
     for (const { collect } of RESOURCE_FIELDS) {
-      for (const ref of collect(node)) {
-        if (!Object.hasOwn(resources, ref.id)) {
+      for (const ref of collect(node, ctx)) {
+        const resource = Object.hasOwn(resources, ref.id) ? resources[ref.id] : undefined;
+        if (resource === undefined) {
           issues.add(['nodes', key, ...ref.path], 'missing_resource', `resource "${ref.id}" does not exist`);
+        } else if (ref.kind !== undefined && resource.kind !== ref.kind) {
+          issues.add(
+            ['nodes', key, ...ref.path],
+            'wrong_resource_kind',
+            `expected ${a(ref.kind)} resource, but "${ref.id}" is ${a(resource.kind)}`,
+          );
         }
       }
     }
-    if ('fills' in node) {
-      node.fills.forEach((paint, i) => checkPaint(['nodes', key, 'fills', i], paint));
+    checkPaints(['nodes', key], 'fills' in node ? node.fills : undefined, 'strokes' in node ? node.strokes : undefined);
+    if (node.type === 'symbolMaster') {
+      node.states.forEach((state, i) => {
+        for (const [target, override] of Object.entries(state.overrides)) {
+          checkPaints(['nodes', key, 'states', i, 'overrides', target], override.fills, override.strokes);
+        }
+      });
     }
-    if ('strokes' in node) {
-      node.strokes.forEach((stroke, i) => checkPaint(['nodes', key, 'strokes', i, 'paint'], stroke.paint));
-    }
+  }
+
+  function checkPaints(
+    path: PathSegment[],
+    fills: readonly Paint[] | undefined,
+    strokes: readonly Stroke[] | undefined,
+  ) {
+    fills?.forEach((paint, i) => checkPaint([...path, 'fills', i], paint));
+    strokes?.forEach((stroke, i) => checkPaint([...path, 'strokes', i, 'paint'], stroke.paint));
   }
 
   function checkPaint(path: PathSegment[], paint: Paint) {
@@ -348,7 +740,250 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
     }
   }
 
+  checkSymbols(nodes, ctx, issues);
   return issues.list;
+}
+
+type Nearest = Partial<Record<TrackedAncestor, string>>;
+
+/**
+ * The {@link CheckContext} that {@link checkReferences} builds for `doc`, for calling table rows
+ * directly (tests, tools). Each node's first listing is taken as its parent.
+ */
+export function createCheckContext(doc: BpDocument): CheckContext {
+  const hasNode = (id: string) => Object.hasOwn(doc.nodes, id);
+  const parentOf = new Map<string, string | null>();
+  for (const page of doc.pages) {
+    for (const id of page.children) {
+      if (!parentOf.has(id)) {
+        parentOf.set(id, null);
+      }
+    }
+  }
+  for (const [key, node] of Object.entries(doc.nodes)) {
+    if (isContainer(node)) {
+      for (const id of node.children) {
+        if (!parentOf.has(id)) {
+          parentOf.set(id, key);
+        }
+      }
+    }
+  }
+  return buildContext(doc, hasNode, (id) => doc.nodes[id] as Node, parentOf);
+}
+
+/** One iterative DFS from the page roots, following each node's first-listed parent only. O(n). */
+function buildContext(
+  doc: BpDocument,
+  hasNode: (id: string) => boolean,
+  nodeAt: (id: string) => Node,
+  parentOf: ReadonlyMap<string, string | null>,
+): CheckContext & { reachedSet: ReadonlySet<string> } {
+  const pre = new Map<string, number>();
+  const post = new Map<string, number>();
+  const nearestOf = new Map<string, Nearest>();
+  let clock = 0;
+  const NONE: Nearest = {};
+  const stack: { id: string; nearest: Nearest; exit: boolean }[] = doc.pages
+    .flatMap((p) => p.children.filter(hasNode))
+    .reverse()
+    .map((id) => ({ id, nearest: NONE, exit: false }));
+  while (stack.length > 0) {
+    const { id, nearest, exit } = stack.pop() as (typeof stack)[number];
+    if (exit) {
+      post.set(id, clock++);
+      continue;
+    }
+    if (pre.has(id)) {
+      continue;
+    }
+    pre.set(id, clock++);
+    nearestOf.set(id, nearest);
+    stack.push({ id, nearest, exit: true });
+    const node = nodeAt(id);
+    if (isContainer(node)) {
+      const inner = TRACKED_ANCESTORS.has(node.type) ? { ...nearest, [node.type]: id } : nearest;
+      for (let j = node.children.length - 1; j >= 0; j--) {
+        const child = node.children[j] as string;
+        if (hasNode(child) && parentOf.get(child) === id && !pre.has(child)) {
+          stack.push({ id: child, nearest: inner, exit: false });
+        }
+      }
+    }
+  }
+  const reachedSet = new Set(pre.keys());
+  return {
+    reachedSet,
+    hasNode,
+    nodeAt,
+    reached: (id) => pre.has(id),
+    isDescendant: (id, ancestorId) => {
+      const [a, b, c, d] = [pre.get(ancestorId), pre.get(id), post.get(id), post.get(ancestorId)];
+      return a !== undefined && b !== undefined && c !== undefined && d !== undefined && a < b && c < d;
+    },
+    nearest: (id, type) => nearestOf.get(id)?.[type],
+  };
+}
+
+/**
+ * Document-level symbol checks; runs last. `symbol_cycle`: masters reachable from themselves
+ * through the masters of the instances they contain. `instance_structure_mismatch`: an instance
+ * whose copies don't mirror its master (first mismatch per instance). Instances whose master is
+ * dangling, of the wrong type or on a cycle are skipped (already reported).
+ */
+function checkSymbols(nodes: BpDocument['nodes'], ctx: CheckContext, issues: Issues): void {
+  const masterIdOf = (node: Node): string | undefined =>
+    node.type === 'symbolInstance' && ctx.hasNode(node.masterId) && ctx.nodeAt(node.masterId).type === 'symbolMaster'
+      ? node.masterId
+      : undefined;
+
+  const edges = new Map<string, string[]>();
+  for (const [key, node] of Object.entries(nodes)) {
+    const target = masterIdOf(node);
+    const owner = ctx.reached(key) ? ctx.nearest(key, 'symbolMaster') : undefined;
+    if (target !== undefined && owner !== undefined) {
+      const list = edges.get(owner);
+      if (list === undefined) {
+        edges.set(owner, [target]);
+      } else {
+        list.push(target);
+      }
+    }
+  }
+  const onCycle = nodesOnCycles(edges);
+  for (const key of Object.keys(nodes)) {
+    if (onCycle.has(key)) {
+      issues.add(
+        ['nodes', key],
+        'symbol_cycle',
+        `master "${key}" contains an instance of itself, directly or through other masters`,
+      );
+    }
+  }
+
+  const visited = new Set<string>();
+  for (const [key, node] of Object.entries(nodes)) {
+    const masterId = masterIdOf(node);
+    if (masterId === undefined || !ctx.reached(key) || onCycle.has(masterId)) {
+      continue;
+    }
+    const mismatch = compareInstance(key, masterId, ctx, visited);
+    if (mismatch !== undefined) {
+      issues.add(['nodes', mismatch.copyId, 'children'], 'instance_structure_mismatch', mismatch.message);
+    }
+  }
+}
+
+/** Walks an instance and its master side by side; returns the first place they differ. */
+function compareInstance(
+  instanceId: string,
+  masterId: string,
+  ctx: CheckContext,
+  visited: Set<string>,
+): { copyId: string; message: string } | undefined {
+  const work: [string, string][] = [[instanceId, masterId]];
+  while (work.length > 0) {
+    const [copyId, sourceId] = work.pop() as [string, string];
+    visited.add(copyId);
+    const copies = (ctx.nodeAt(copyId) as Extract<Node, { children: string[] }>).children;
+    const sources = (ctx.nodeAt(sourceId) as Extract<Node, { children: string[] }>).children;
+    if (!copies.every(ctx.hasNode)) {
+      return undefined; // dangling child, already reported
+    }
+    const fail = (message: string) => ({ copyId, message });
+    const missing = copies.find((c) => ctx.nodeAt(c).sourceId === undefined);
+    if (missing !== undefined) {
+      return fail(`copy "${missing}" has no sourceId`);
+    }
+    if (copies.length !== sources.length) {
+      return fail(
+        `"${copyId}" has ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}, but its source "${sourceId}" has ${sources.length} ${sources.length === 1 ? 'child' : 'children'}`,
+      );
+    }
+    const j = copies.findIndex((c, k) => ctx.nodeAt(c).sourceId !== sources[k]);
+    if (j >= 0) {
+      return fail(
+        `copy ${j} of "${copyId}" mirrors "${ctx.nodeAt(copies[j] as string).sourceId}", but child ${j} of "${sourceId}" is "${sources[j]}"`,
+      );
+    }
+    for (let k = copies.length - 1; k >= 0; k--) {
+      const c = copies[k] as string;
+      const s = sources[k] as string;
+      if (!ctx.hasNode(s)) {
+        continue; // dangling sourceId, already reported
+      }
+      const copy = ctx.nodeAt(c);
+      const source = ctx.nodeAt(s);
+      if (copy.type !== source.type) {
+        return fail(`copy "${c}" is ${a(copy.type)}, but its source "${s}" is ${a(source.type)}`);
+      }
+      if (copy.type === 'symbolInstance') {
+        const sourceMaster = (source as NodeOf<'symbolInstance'>).masterId;
+        if (copy.masterId !== sourceMaster) {
+          return fail(`copy "${c}" uses master "${copy.masterId}", but its source "${s}" uses "${sourceMaster}"`);
+        }
+      } else if (isContainer(copy) && !visited.has(c)) {
+        work.push([c, s]);
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Every vertex on a cycle (Tarjan's SCC, iterative). O(V + E). */
+function nodesOnCycles(edges: ReadonlyMap<string, readonly string[]>): Set<string> {
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const result = new Set<string>();
+  let next = 0;
+  const visit = (v: string) => {
+    index.set(v, next);
+    low.set(v, next);
+    next++;
+    stack.push(v);
+    onStack.add(v);
+  };
+  for (const start of edges.keys()) {
+    if (index.has(start)) {
+      continue;
+    }
+    visit(start);
+    const work: { v: string; i: number }[] = [{ v: start, i: 0 }];
+    while (work.length > 0) {
+      const frame = work[work.length - 1] as (typeof work)[number];
+      const successors = edges.get(frame.v) ?? [];
+      if (frame.i < successors.length) {
+        const w = successors[frame.i++] as string;
+        if (!index.has(w)) {
+          visit(w);
+          work.push({ v: w, i: 0 });
+        } else if (onStack.has(w)) {
+          low.set(frame.v, Math.min(low.get(frame.v) as number, index.get(w) as number));
+        }
+        continue;
+      }
+      work.pop();
+      const parent = work[work.length - 1];
+      if (parent !== undefined) {
+        low.set(parent.v, Math.min(low.get(parent.v) as number, low.get(frame.v) as number));
+      }
+      if (low.get(frame.v) === index.get(frame.v)) {
+        const component: string[] = [];
+        let w: string;
+        do {
+          w = stack.pop() as string;
+          onStack.delete(w);
+          component.push(w);
+        } while (w !== frame.v);
+        if (component.length > 1 || successors.includes(frame.v)) {
+          component.forEach((m) => result.add(m));
+        }
+      }
+    }
+  }
+  return result;
 }
 
 /**

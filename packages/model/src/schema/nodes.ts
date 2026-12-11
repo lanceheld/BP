@@ -119,6 +119,8 @@ const baseShape = {
   exportMark: z.boolean().optional(),
   interactions: z.array(InteractionSchema).optional(),
   pluginData: PluginDataSchema.optional(),
+  /** Only on nodes inside a symbolInstance: the master node this copy mirrors (ADR 0002, slice 2a). */
+  sourceId: NodeIdSchema.optional(),
 };
 
 const styledShape = {
@@ -294,6 +296,150 @@ export const ImageSchema = z
   })
   .meta({ id: 'Image' });
 
+// ---------------------------------------------------------------------------
+// Node types (slice 2a)
+// ---------------------------------------------------------------------------
+
+/** Props a master state, an instance or a repeat-grid cell may override. */
+export const OVERRIDABLE_PROPS = [
+  'visible',
+  'opacity',
+  'transform',
+  'fills',
+  'strokes',
+  'effects',
+  'width',
+  'height',
+  'text',
+  'resourceId',
+] as const;
+export type OverridableProp = (typeof OVERRIDABLE_PROPS)[number];
+
+/** Values a symbol state sets on one node of its master. */
+export const NodeOverrideSchema = z
+  .strictObject({
+    visible: z.boolean().optional(),
+    opacity: UnitSchema.optional(),
+    transform: MatrixSchema.optional(),
+    fills: z.array(PaintSchema).optional(),
+    strokes: z.array(StrokeSchema).optional(),
+    effects: z.array(EffectSchema).optional(),
+    width: NonNegativeSchema.optional(),
+    height: NonNegativeSchema.optional(),
+    text: z.string().optional(),
+    resourceId: ResourceIdSchema.optional(),
+  })
+  .meta({ id: 'NodeOverride' });
+export type NodeOverride = z.infer<typeof NodeOverrideSchema>;
+
+const overriddenShape = Object.fromEntries(OVERRIDABLE_PROPS.map((k) => [k, z.literal(true).optional()])) as {
+  [K in OverridableProp]: z.ZodOptional<z.ZodLiteral<true>>;
+};
+/** Which props of an instance copy are pinned (differ from the source), so master edits keep them. */
+export const OverriddenPropsSchema = z.strictObject(overriddenShape).meta({ id: 'OverriddenProps' });
+export type OverriddenProps = z.infer<typeof OverriddenPropsSchema>;
+
+/** Per-cell data of a repeat grid (data drop): text and images only. */
+export const CellOverrideSchema = z
+  .strictObject({ text: z.string().optional(), resourceId: ResourceIdSchema.optional() })
+  .meta({ id: 'CellOverride' });
+export type CellOverride = z.infer<typeof CellOverrideSchema>;
+
+/** "col,row", zero-based. */
+export const CELL_KEY_PATTERN = /^(0|[1-9][0-9]{0,3}),(0|[1-9][0-9]{0,3})$/;
+const CellKeySchema = z.string().regex(CELL_KEY_PATTERN, {
+  error: (iss) => `expected a "col,row" cell key, got ${describe(iss.input)}`,
+});
+
+export const SymbolStateSchema = z
+  .strictObject({ id: IdSchema, name: z.string(), overrides: z.record(NodeIdSchema, NodeOverrideSchema) })
+  .meta({ id: 'SymbolState' });
+export type SymbolState = z.infer<typeof SymbolStateSchema>;
+
+export const ViewportSchema = z
+  .strictObject({ x: NumberSchema, y: NumberSchema, width: NonNegativeSchema, height: NonNegativeSchema })
+  .meta({ id: 'Viewport' });
+export type Viewport = z.infer<typeof ViewportSchema>;
+
+/** Most cells a repeat grid may have (`columns × rows`), checked by `grid_too_large`. */
+export const MAX_GRID_CELLS = 10_000;
+const gridCountSchema = z.int().min(1).max(1000);
+
+export const BooleanGroupSchema = z
+  .strictObject({
+    ...baseShape,
+    ...styledShape,
+    type: z.literal('booleanGroup'),
+    /** Operands in z-order; the first is the base for `subtract`. */
+    children: z.array(NodeIdSchema).min(1),
+    op: z.enum(['union', 'subtract', 'intersect', 'exclude']),
+  })
+  .meta({ id: 'BooleanGroup' });
+
+export const RepeatGridSchema = z
+  .strictObject({
+    ...baseShape,
+    ...sizeShape,
+    type: z.literal('repeatGrid'),
+    blendMode: GroupBlendModeSchema,
+    /** The template cell is the grid's only child. */
+    children: z.array(NodeIdSchema).length(1),
+    columns: gridCountSchema,
+    rows: gridCountSchema,
+    colGap: NonNegativeSchema,
+    rowGap: NonNegativeSchema,
+    overrides: z.record(CellKeySchema, z.record(NodeIdSchema, CellOverrideSchema)),
+  })
+  .meta({ id: 'RepeatGrid' });
+
+export const SymbolMasterSchema = z
+  .strictObject({
+    ...baseShape,
+    ...containerShape,
+    type: z.literal('symbolMaster'),
+    blendMode: GroupBlendModeSchema,
+    states: z.array(SymbolStateSchema).min(1),
+    defaultStateId: IdSchema,
+  })
+  .meta({ id: 'SymbolMaster' });
+
+export const SymbolInstanceSchema = z
+  .strictObject({
+    ...baseShape,
+    ...containerShape,
+    type: z.literal('symbolInstance'),
+    blendMode: GroupBlendModeSchema,
+    masterId: NodeIdSchema,
+    stateId: IdSchema,
+    overridden: z.record(NodeIdSchema, OverriddenPropsSchema),
+  })
+  .meta({ id: 'SymbolInstance' });
+
+export const ScrollGroupSchema = z
+  .strictObject({
+    ...baseShape,
+    ...containerShape,
+    type: z.literal('scrollGroup'),
+    blendMode: GroupBlendModeSchema,
+    axis: z.enum(['vertical', 'horizontal', 'both']),
+    /** Children are clipped to this rectangle (local coordinates). */
+    viewport: ViewportSchema,
+  })
+  .meta({ id: 'ScrollGroup' });
+
+const mediaShape = {
+  ...baseShape,
+  strokes: styledShape.strokes,
+  ...sizeShape,
+  resourceId: ResourceIdSchema,
+  autoplay: z.boolean(),
+  loop: z.boolean(),
+};
+
+export const VideoSchema = z.strictObject({ ...mediaShape, type: z.literal('video') }).meta({ id: 'Video' });
+
+export const LottieSchema = z.strictObject({ ...mediaShape, type: z.literal('lottie') }).meta({ id: 'Lottie' });
+
 export const NodeSchema = z
   .discriminatedUnion('type', [
     ArtboardSchema,
@@ -305,6 +451,13 @@ export const NodeSchema = z
     PathSchema,
     TextSchema,
     ImageSchema,
+    BooleanGroupSchema,
+    RepeatGridSchema,
+    SymbolMasterSchema,
+    SymbolInstanceSchema,
+    ScrollGroupSchema,
+    VideoSchema,
+    LottieSchema,
   ])
   .meta({ id: 'Node' });
 
@@ -320,12 +473,32 @@ export type LineNode = NodeOf<'line'>;
 export type PathNode = NodeOf<'path'>;
 export type TextNode = NodeOf<'text'>;
 export type ImageNode = NodeOf<'image'>;
+export type BooleanGroupNode = NodeOf<'booleanGroup'>;
+export type RepeatGridNode = NodeOf<'repeatGrid'>;
+export type SymbolMasterNode = NodeOf<'symbolMaster'>;
+export type SymbolInstanceNode = NodeOf<'symbolInstance'>;
+export type ScrollGroupNode = NodeOf<'scrollGroup'>;
+export type VideoNode = NodeOf<'video'>;
+export type LottieNode = NodeOf<'lottie'>;
 
 /** Every node type, in schema order. */
 export const NODE_TYPES = NodeSchema.options.map((o) => o.shape.type.value) as NodeType[];
 
-/** Node types that own `children` (slice 2 adds rows here). */
-export const CONTAINER_TYPES: ReadonlySet<NodeType> = new Set<NodeType>(['artboard', 'group']);
+/** The keys each node type may have, derived from the schema (used by `override_not_applicable`). */
+export const NODE_KEYS = Object.fromEntries(
+  NodeSchema.options.map((o) => [o.shape.type.value, new Set(Object.keys(o.shape))]),
+) as unknown as Record<NodeType, ReadonlySet<string>>;
+
+/** Node types that own `children`. */
+export const CONTAINER_TYPES: ReadonlySet<NodeType> = new Set<NodeType>([
+  'artboard',
+  'group',
+  'booleanGroup',
+  'repeatGrid',
+  'symbolMaster',
+  'symbolInstance',
+  'scrollGroup',
+]);
 export type ContainerNode = Extract<Node, { children: string[] }>;
 
 export function isContainer(node: Node): node is ContainerNode {

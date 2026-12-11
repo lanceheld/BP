@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, createNode, createPage } from './factories';
 import { randomIds, sequentialIds } from './ids';
-import { NODE_TYPES, NodeSchema } from './schema';
+import { NODE_TYPES, NodeSchema, type NodeType } from './schema';
 import { validateDocument } from './validate';
 
 const RESOURCE = 'c'.repeat(64);
@@ -42,11 +42,34 @@ describe('factories', () => {
     expect(createPage('Other')).toMatchObject({ name: 'Other', children: [] });
   });
 
+  // The props each type needs beyond its defaults (required references have none).
+  const REQUIRED_PROPS: Partial<Record<NodeType, object>> = {
+    image: { resourceId: RESOURCE },
+    video: { resourceId: RESOURCE },
+    lottie: { resourceId: RESOURCE },
+    booleanGroup: { children: ['a'] },
+    repeatGrid: { children: ['a'] },
+    symbolInstance: { masterId: 'm', stateId: 's' },
+  };
+
   it.each(NODE_TYPES)('createNode("%s") passes the node schema', (type) => {
-    const node = createNode(type, type === 'image' ? { resourceId: RESOURCE } : {}, sequentialIds());
+    const node = createNode(type, REQUIRED_PROPS[type] ?? {}, sequentialIds());
     expect(node.type).toBe(type);
     expect(node.id).toBe('n1');
     expect(NodeSchema.safeParse(node).success).toBe(true);
+  });
+
+  it('gives a symbolMaster one default state', () => {
+    const master = createNode('symbolMaster', {}, sequentialIds());
+    expect(master.states).toStrictEqual([{ id: 'n2', name: 'Default State', overrides: {} }]);
+    expect(master.defaultStateId).toBe('n2');
+  });
+
+  it('keeps given symbolMaster states without drawing an id, defaulting to the first state', () => {
+    const ids = sequentialIds();
+    const master = createNode('symbolMaster', { states: [{ id: 's1', name: 'A', overrides: {} }] }, ids);
+    expect(master.defaultStateId).toBe('s1');
+    expect(ids()).toBe('n2');
   });
 
   it('applies props, keeps an explicit id and drops undefined props', () => {
@@ -58,5 +81,18 @@ describe('factories', () => {
 
   it('requires a resourceId for images', () => {
     expect(() => createNode('image')).toThrow(/resourceId/);
+  });
+
+  it.each<[string, () => unknown, RegExp]>([
+    ['video without resourceId', () => createNode('video'), /video.*resourceId/],
+    ['lottie without resourceId', () => createNode('lottie'), /lottie.*resourceId/],
+    ['booleanGroup without children', () => createNode('booleanGroup'), /at least one child/],
+    ['repeatGrid without a child', () => createNode('repeatGrid'), /exactly one child/],
+    ['repeatGrid with two children', () => createNode('repeatGrid', { children: ['a', 'b'] }), /exactly one child/],
+    ['symbolInstance without masterId', () => createNode('symbolInstance', { stateId: 's' }), /masterId/],
+    ['symbolInstance without stateId', () => createNode('symbolInstance', { masterId: 'm' }), /stateId/],
+  ])('throws a TypeError for a %s', (_name, make, message) => {
+    expect(make).toThrow(TypeError);
+    expect(make).toThrow(message);
   });
 });

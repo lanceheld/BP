@@ -158,23 +158,23 @@ interface Interaction {
 }
 ```
 
-| `type`            | Extends                 | Own props                                                                                                                                                                                                                              | Slice |
-| ----------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `artboard`        | Base, Styled, Container | `width`, `height`, `clipContent: boolean`; slice 2 optional: `viewportHeight` (scrolling), `grid`, `guides`                                                                                                                            | 1     |
-| `group`           | Base, Container         | `maskId?: NodeId` (a child used as the clip shape; "Mask with Shape")                                                                                                                                                                  | 1     |
-| `rectangle`       | Base, Styled            | `width`, `height`, `cornerRadius: [tl, tr, br, bl]`                                                                                                                                                                                    | 1     |
-| `ellipse`         | Base, Styled            | `width`, `height`                                                                                                                                                                                                                      | 1     |
-| `polygon`         | Base, Styled            | `width`, `height`, `sides` (int 3..100), `cornerRadius`, `starRatio` (0..1, 1 = plain polygon)                                                                                                                                         | 1     |
-| `line`            | Base, `strokes`         | `x1`, `y1`, `x2`, `y2` (local)                                                                                                                                                                                                         | 1     |
-| `path`            | Base, Styled            | `d` (SVG path data restricted to absolute `M L C Q Z`, single spaces), `fillRule: 'nonzero' \| 'evenodd'`                                                                                                                              | 1     |
-| `text`            | Base, `strokes`         | `text: string`; `runs: { length: number; style: CharacterStyle }[]` (UTF-16 lengths, sum = `text.length`); `frame: { type: 'point' } \| { type: 'area'; width; height } \| { type: 'autoHeight'; width }`; `align`, `paragraphSpacing` | 1     |
-| `image`           | Base, `strokes`         | `width`, `height`, `resourceId`, `scaleMode`, `crop?: { x; y; width; height }`                                                                                                                                                         | 1     |
-| `booleanGroup`    | Base, Styled, Container | `op: 'union' \| 'subtract' \| 'intersect' \| 'exclude'`                                                                                                                                                                                | 2     |
-| `repeatGrid`      | Base, Container         | `width`, `height`, `columns`, `rows`, `colGap`, `rowGap`, `cellId: NodeId` (template child); `overrides: Record<string /* "col,row" */, CellOverride>` for per-cell text/image data                                                    | 2     |
-| `symbolMaster`    | Base, Styled, Container | `states: { id; name; overrides: Record<NodeId, NodeOverride> }[]`, `defaultStateId`                                                                                                                                                    | 2     |
-| `symbolInstance`  | Base, Container         | `masterId`, `stateId`; its children are materialized copies, each carrying `sourceId` (the master node it mirrors); an override = a prop that differs from the source, listed in `overridden: Record<NodeId, string[]>`                | 2     |
-| `scrollGroup`     | Base, Container         | `axis: 'vertical' \| 'horizontal' \| 'both'`, `viewport: { x; y; width; height }`                                                                                                                                                      | 2     |
-| `video`, `lottie` | Base, `strokes`         | `width`, `height`, `resourceId`, `autoplay`, `loop`                                                                                                                                                                                    | 2     |
+| `type`            | Extends                 | Own props                                                                                                                                                                                                                                       | Slice |
+| ----------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `artboard`        | Base, Styled, Container | `width`, `height`, `clipContent: boolean`; slice 2 optional: `viewportHeight` (scrolling), `grid`, `guides`                                                                                                                                     | 1     |
+| `group`           | Base, Container         | `maskId?: NodeId` (a child used as the clip shape; "Mask with Shape")                                                                                                                                                                           | 1     |
+| `rectangle`       | Base, Styled            | `width`, `height`, `cornerRadius: [tl, tr, br, bl]`                                                                                                                                                                                             | 1     |
+| `ellipse`         | Base, Styled            | `width`, `height`                                                                                                                                                                                                                               | 1     |
+| `polygon`         | Base, Styled            | `width`, `height`, `sides` (int 3..100), `cornerRadius`, `starRatio` (0..1, 1 = plain polygon)                                                                                                                                                  | 1     |
+| `line`            | Base, `strokes`         | `x1`, `y1`, `x2`, `y2` (local)                                                                                                                                                                                                                  | 1     |
+| `path`            | Base, Styled            | `d` (SVG path data restricted to absolute `M L C Q Z`, single spaces), `fillRule: 'nonzero' \| 'evenodd'`                                                                                                                                       | 1     |
+| `text`            | Base, `strokes`         | `text: string`; `runs: { length: number; style: CharacterStyle }[]` (UTF-16 lengths, sum = `text.length`); `frame: { type: 'point' } \| { type: 'area'; width; height } \| { type: 'autoHeight'; width }`; `align`, `paragraphSpacing`          | 1     |
+| `image`           | Base, `strokes`         | `width`, `height`, `resourceId`, `scaleMode`, `crop?: { x; y; width; height }`                                                                                                                                                                  | 1     |
+| `booleanGroup`    | Base, Styled, Container | `op: 'union' \| 'subtract' \| 'intersect' \| 'exclude'`; 1+ shape children (slice 2a notes)                                                                                                                                                     | 2     |
+| `repeatGrid`      | Base, Container         | `width`, `height`, `columns`, `rows`, `colGap`, `rowGap`, the template cell is its only child (no `cellId`; slice 2a notes); `overrides: Record<string /* "col,row" */, Record<NodeId, CellOverride>>` for per-cell text/image data             | 2     |
+| `symbolMaster`    | Base, Container         | `states: { id; name; overrides: Record<NodeId, NodeOverride> }[]`, `defaultStateId`                                                                                                                                                             | 2     |
+| `symbolInstance`  | Base, Container         | `masterId`, `stateId`; its children are materialized copies, each carrying `sourceId` (the master node it mirrors); an override = a prop that differs from the source, listed in `overridden: Record<NodeId, OverriddenProps>` (slice 2a notes) | 2     |
+| `scrollGroup`     | Base, Container         | `axis: 'vertical' \| 'horizontal' \| 'both'`, `viewport: { x; y; width; height }`                                                                                                                                                               | 2     |
+| `video`, `lottie` | Base, `strokes`         | `width`, `height`, `resourceId`, `autoplay`, `loop`                                                                                                                                                                                             | 2     |
 
 `CharacterStyle = { fontFamily; fontStyle; fontSize; color: Color; letterSpacing /* 1/1000 em */; lineHeight?: number /* px, absent = auto */; underline; strikethrough; textTransform: 'none' | 'uppercase' | 'lowercase' | 'titlecase'; baseline: 'normal' | 'superscript' | 'subscript' }`. Text color lives in runs, so `text` has no `fills`. Required fields are always present; optional fields are **omitted, never `undefined`**, so JSON round-trips exactly. Absent optional props mean the documented default.
 
@@ -190,7 +190,7 @@ interface Interaction {
 **Referential checks** (`checkReferences(doc)`, plain O(n) code run after the shape check, since zod can't express them):
 
 1. Every `nodes` key equals its node's `id`; page ids, interaction ids and asset ids are unique.
-2. Every id in a `children`, `maskId`, `cellId`, `masterId`, `destinationId`, `homeArtboardId`, flow or asset list exists and has the allowed type.
+2. Every id in a `children`, `maskId`, `masterId`, `sourceId`, `destinationId`, `homeArtboardId`, flow or asset list exists and has the allowed type.
 3. Each node has exactly one parent (one page or container lists it once); no node is unlisted (orphan). With 3 and a DFS from page roots using a visited set, cycles are impossible and reported if found.
 4. Placement: `artboard` only in `page.children`; only container types have `children`; `maskId` is one of the group's children.
 5. Text `runs` lengths are positive and sum to `text.length`; gradient stops are sorted; every `resourceId` exists in `resources`.
@@ -240,8 +240,10 @@ function migrate(
 ### 6. Slicing and forward compatibility
 
 - **Slice 1 (this run):** ids, all shared props and paint/stroke/effect/interaction/layout types, `Document`, `Page`, `Resource`, node types `artboard`, `group`, `rectangle`, `ellipse`, `polygon`, `line`, `path`, `text`, `image`; validation, references, serialize/deserialize, migration framework, fixtures, arbitraries, tests.
-- **Slice 2 (later PR):** `booleanGroup`, `repeatGrid`, `symbolMaster`, `symbolInstance`, `scrollGroup`, `video`, `lottie`; `assets`, `flows`, `homeArtboardId`, `gridDefaults`, guides, artboard grids.
-- Slice 2 is **purely additive**: new members of the `type` union and new optional fields (absent = empty), so every slice-1 document stays valid and no migration is needed. Placement rules and reference checks are table-driven (`CONTAINER_TYPES`, `REF_FIELDS`, `RESOURCE_FIELDS`, `PLACEMENT_CHECKS`) so slice 2 adds rows, not new code paths. Consumers `switch` on `type` with an exhaustive `never` check, so the compiler lists every place a new type must be handled.
+- **Slice 2 (later PRs), split in two:**
+  - **2a:** node types `booleanGroup`, `repeatGrid`, `symbolMaster`, `symbolInstance`, `scrollGroup`, `video`, `lottie`, plus the `sourceId` base prop and the checks they need. See "Implementation notes (slice 2a)".
+  - **2b:** document-level fields `assets`, `flows`, `homeArtboardId`, `gridDefaults`, page `guides`, artboard `grid`/`guides`/`viewportHeight`, and the document-level reference table (#88 note D). 2b gets its own design note.
+- Slice 2 is **purely additive**: new members of the `type` union and new optional fields (absent = empty), so every slice-1 document stays valid and no migration is needed. One deliberate exception in 2a: `wrong_resource_kind` also applies to slice-1 `image` nodes and image paints. That is allowed pre-release (§5), and every existing fixture already complies. Placement rules and reference checks are table-driven (`CONTAINER_TYPES`, `REF_FIELDS`, `RESOURCE_FIELDS`, `PLACEMENT_CHECKS`) so slice 2 adds rows, not new code paths. Consumers `switch` on `type` with an exhaustive `never` check, so the compiler lists every place a new type must be handled.
 
 ### 7. Package layout and API
 
@@ -280,6 +282,126 @@ Details settled while implementing slice 1; they refine the decision above witho
 - **Fixtures** are written with `serialize(doc, { pretty: true })` and then formatted by Prettier (which may put short arrays on one line), so they have canonical key order but are not byte-identical to `serialize` output. Tests compare parsed values, never bytes.
 - **Test helpers:** `@bp/model/testing` also exports `sampleDocument()`, a small deterministic document with every slice-1 node type, used by the rejection table and the fixtures.
 - **Performance:** the unit suite checks that a 10k-node document validates but asserts no timing (it would be flaky on shared CI runners); the < 100 ms budget stays with the #55 benchmark.
+
+## Implementation notes (slice 2a)
+
+Design for the seven new node types (§6). **Out of scope, slice 2b:** `assets`, `flows`, `homeArtboardId`, `gridDefaults`, page guides, artboard `grid`/`guides`/`viewportHeight`, and the document-level ref table. Everything here is additive at v1 (§5), except `wrong_resource_kind` (see §6). Rules start strict on purpose: loosening a rule later never breaks a file, but tightening one does.
+
+### Changes to §2
+
+- **`symbolMaster` is not Styled.** An XD component is a group of layers with no fill of its own; a background is a child shape. That way the master and its instances are both group-like, and drawing an instance just means drawing its children.
+- **`repeatGrid` has no `cellId`.** The template cell is the grid's only child. A `cellId` that has to agree with `children` would be the kind of redundancy §1 avoids for parent pointers.
+- **`overridden` values are objects, not `string[]`.** `{ text: true, fills: true }` can't hold duplicates, so it needs no uniqueness check.
+
+### Shapes (`schema/nodes.ts`)
+
+```text
+// Props a master state, an instance or a repeat-grid cell may override. Shared by all three.
+const OVERRIDABLE_PROPS = ['visible', 'opacity', 'transform', 'fills', 'strokes', 'effects', 'width', 'height', 'text', 'resourceId'] as const;
+NodeOverride   = strictObject({ visible?: boolean; opacity?: Unit; transform?: Matrix; fills?: Paint[]; strokes?: Stroke[];
+                                effects?: Effect[]; width?: NonNegative; height?: NonNegative; text?: string; resourceId?: ResourceId })
+OverriddenProps = strictObject({ [k in OVERRIDABLE_PROPS]?: z.literal(true) })
+CellOverride   = strictObject({ text?: string; resourceId?: ResourceId })      // XD data drop: text and images only
+CellKey        = /^(0|[1-9][0-9]{0,3}),(0|[1-9][0-9]{0,3})$/                    // "col,row", zero-based
+SymbolState    = strictObject({ id: Id; name: string; overrides: record(NodeId, NodeOverride) })
+Viewport       = strictObject({ x: number; y: number; width: NonNegative; height: NonNegative })
+
+booleanGroup   Base(BlendMode) + Styled + children: array(NodeId).min(1)          + op: enum(union, subtract, intersect, exclude)
+repeatGrid     Base(GroupBlendMode) + children: array(NodeId).length(1) + width, height: NonNegative
+               + columns, rows: int 1..1000 + colGap, rowGap: NonNegative + overrides: record(CellKey, record(NodeId, CellOverride))
+symbolMaster   Base(GroupBlendMode) + Container + states: array(SymbolState).min(1) + defaultStateId: Id
+symbolInstance Base(GroupBlendMode) + Container + masterId: NodeId + stateId: Id + overridden: record(NodeId, OverriddenProps)
+scrollGroup    Base(GroupBlendMode) + Container + axis: enum(vertical, horizontal, both) + viewport: Viewport
+video, lottie  Base(BlendMode) + strokes + width, height: NonNegative + resourceId + autoplay: boolean + loop: boolean
+BaseProps      + sourceId?: NodeId   // only on nodes inside a symbolInstance (see below)
+```
+
+- **No `layout` on `booleanGroup` or `repeatGrid`.** Stacks and padding mean nothing there. The `gaps_length_mismatch` row reads `layout` only when the node has it (`'layout' in node`).
+- **`passThrough`** (`GroupBlendMode`) is allowed on the group-like containers `repeatGrid`, `symbolMaster`, `symbolInstance` and `scrollGroup`. It is not allowed on `booleanGroup`, which paints one merged shape.
+- New schemas get `.meta({ id })`: `BooleanGroup`, `RepeatGrid`, `CellOverride`, `SymbolMaster`, `SymbolState`, `NodeOverride`, `OverriddenProps`, `SymbolInstance`, `ScrollGroup`, `Viewport`, `Video`, `Lottie`. Add them to the union **after** `image`, and add every container type to `CONTAINER_TYPES`.
+- Child counts are checked by the schema (zod `too_small`/`too_big`), so they need no new codes. That's why `createNode` throws a `TypeError`, as it already does for `image`, when a required reference is missing: `booleanGroup` without `children`, `repeatGrid` without exactly one child, `symbolInstance` without `masterId`/`stateId`, and `video`/`lottie` without `resourceId`. The `symbolMaster` default is one state, `{ id: ids(), name: 'Default State', overrides: {} }`, which is also its `defaultStateId`.
+- **No upper bound on `columns × rows` in zod.** The product is checked by `grid_too_large` (at most 10,000 cells). That keeps the render-time expansion inside #55.
+
+### Semantics the validator relies on
+
+- **booleanGroup:** children are operands in z-order. The first child is the base for `subtract`. Children's own paints are ignored, and the result is painted with the group's `fills`/`strokes`. One child is allowed, because the result is just that child's shape. That leaves the group valid while someone edits it: deleting an operand doesn't have to collapse the group in the same command.
+- **repeatGrid:** cells are **not materialized**, unlike symbols, because there can be up to 10,000 of them. Cell `(c, r)` is the template translated by `c·(cellWidth + colGap)` and `r·(cellHeight + rowGap)`, where the cell size is the template's bounds, and the whole grid is clipped to `width`/`height`. `"0,0"` is the template itself, so it can't take an override. A `text` override takes the target's first run style (`DEFAULT_CHARACTER_STYLE` if it has no runs).
+- **Symbols are materialized (this confirms the risk in "Consequences").** An instance's descendants are full copies with their own ids. Each copy carries `sourceId`, the id of the node it mirrors **in the master of its nearest `symbolInstance` ancestor**. A nested instance's copies therefore point into the nested master, not into the outer master. Each copy already has its state and instance overrides applied, so the renderer and hit-testing just walk the children. `overridden` only records which props are pinned, so master edits don't overwrite them. The validator checks structure, never values.
+- **States:** the `defaultStateId` state has empty `overrides`, because the master's stored props _are_ the default state. A `NodeOverride` `text` follows the same first-run-style rule as `CellOverride`. `runs` is not overridable in 2a (adding it later is additive).
+- **scrollGroup:** children are clipped to `viewport` (local coordinates). The scroll offset is runtime-only and is never saved.
+
+### `validate.ts`
+
+**Context for checks (#88 note D).** `PLACEMENT_CHECKS[].check` and `RESOURCE_FIELDS[].collect` become `(node, ctx)`. `ctx: CheckContext = { hasNode, nodeAt, reached(id), isDescendant(id, ancestorId), nearest(id, type) }`. The reachability DFS fills it in O(n): pre/post-order numbers make `isDescendant` O(1), and the nearest `symbolInstance`/`symbolMaster` ancestor is passed down as the DFS goes. Placement checks therefore move **after** the reachability pass. Rows skip unreached nodes (their orphan/cycle is the root cause) and skip refs that are already reported as `dangling_ref`/`wrong_ref_type`. Issue order changes, so update the message snapshot.
+
+**#88 note B:** the `resourceId` row is keyed on `'resourceId' in node`, so it covers `image`, `video` and `lottie` without type checks. **#88 note C:** export named row types `RefField`, `ResourceField`, `PlacementCheck`, `CheckContext`, `Ref`, `ResourceRef` and `PlacementProblem` from `validate.ts`/`index.ts`. They describe validator internals, so they are not for re-export from the plugin API (#53).
+
+| Table                | New rows                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CONTAINER_TYPES`    | `booleanGroup`, `repeatGrid`, `symbolMaster`, `symbolInstance`, `scrollGroup`                                                                                                                                                                                                                                                                                          |
+| `REF_FIELDS`         | `masterId` (allowed `['symbolMaster']`); `sourceId` (any); the keys of `states[i].overrides`, `overridden` and `overrides[cell]` (any; scope checked below). All of them can report `dangling_ref`/`wrong_ref_type`                                                                                                                                                    |
+| `RESOURCE_FIELDS`    | `ResourceRef` gains `kind?: ResourceKind`. `resourceId`: kind = `node.type` (the kind names match). `fills`/`strokes` image paints: `'image'`. `states`: `NodeOverride.resourceId` (kind = target node's type via `ctx`) and image paints in override `fills`/`strokes`. `overrides`: `CellOverride.resourceId` (`'image'`). Override paints also get `stops_unsorted` |
+| `PLACEMENT_CHECKS`   | every per-node code in the list below                                                                                                                                                                                                                                                                                                                                  |
+| `checkSymbols` (new) | the document-level pass for `symbol_cycle` and `instance_structure_mismatch`. It runs last and skips instances whose master is dangling, of the wrong type or on a cycle                                                                                                                                                                                               |
+
+**New reference codes** (existing codes are reused where they fit: `duplicate_id` for state ids repeated within one master, `dangling_ref`, `wrong_ref_type` and `missing_resource`):
+
+- `wrong_resource_kind`: the resource exists, but its `kind` doesn't match the ref (for example, a `video` node pointing at an `image` resource, or an image paint pointing at a `font`).
+- `child_type_not_allowed`: a `booleanGroup` child is not one of `rectangle`, `ellipse`, `polygon`, `path` or `booleanGroup`.
+- `grid_too_large`: `columns × rows > 10000`.
+- `cell_out_of_range`: an `overrides` key has `col ≥ columns`, `row ≥ rows`, or is `"0,0"`.
+- `override_target_outside`: a `states[i].overrides` key is not a strict descendant of the master, an `overridden` key is not a strict descendant of the instance, or an `overrides[cell]` key is not the template or inside it.
+- `override_not_applicable`: an override or `overridden` prop isn't a key of the target's type. For a repeat-grid cell, `text` needs a `text` target and `resourceId` needs an `image` target. Use one `NODE_KEYS: Record<NodeType, Set<string>>` derived from `NodeSchema.options`, never a hand-written list.
+- `unknown_state`: `defaultStateId` is not one of the master's own states, or an instance's `stateId` is not one of its master's states.
+- `default_state_overridden`: the default state has non-empty `overrides`.
+- `master_nested`: a `symbolMaster` has a `symbolMaster`, `symbolInstance` or `repeatGrid` ancestor. Nesting a component goes through instances. A master inside a grid cell or an instance copy would duplicate the master.
+- `source_outside_instance`: a node has `sourceId`, but no `symbolInstance` ancestor.
+- `source_not_in_master`: `sourceId` is not a strict descendant of the master of the node's nearest instance.
+- `instance_structure_mismatch`: the instance doesn't mirror its master. Starting at (instance, master) and recursing: `copy.children.map(c => sourceId of c)` must equal `source.children` (same order), every copy needs a `sourceId`, copy and source must have the same `type`, and nested instance copies must have the same `masterId` as their source. The walk does not go into a nested instance; that one is checked against its own master. Report the first mismatch per instance, at the copy's `children`.
+- `symbol_cycle`: build the edges master → `masterId` of every instance among its descendants, then DFS. Every master on a cycle is reported once at `/nodes/<masterId>`. Direct (M contains an instance of M) and indirect (M1 → M2 → M1) cycles are both caught.
+
+Every pass stays O(n + refs), within #55.
+
+### Tests (#62)
+
+- **Arbitraries.** `arbDocument` generates every type with these rules:
+  - Resources are generated per kind. `image`/`video`/`lottie` nodes fall back to `rectangle` when there's no resource of that kind.
+  - Candidate parents are filtered by the rules above: `booleanGroup` takes only the allowed shapes, `repeatGrid` never becomes a parent candidate, and `symbolMaster` never goes under a master, instance or grid.
+  - `booleanGroup` and `repeatGrid` each get one forced child when created: a `rectangle` for the boolean, and a `group` for the grid so that later nodes can join the cell.
+  - **Instances are built in the final `.map`, after props exist.** Masters are numbered in creation order. An instance may only reference a master with a lower number than its nearest enclosing master, which makes cycles impossible.
+  - The master's subtree is copied with an id map (`${instanceId}_${id}`). The copy's `sourceId` is the original's `sourceId ?? id`. The map rewrites `maskId`, interaction ids and the keys of `overridden`/`overrides`, and keeps `destinationId`. Masters are processed in number order, so nested instances already exist when they get copied.
+  - `stateId`, state overrides and `overridden` are picked with pre-drawn `fc.nat()` values from targets and props that apply.
+  - Put the copy in a pure helper, `materializeInstance(doc, masterId, instanceId, ids)`, in `packages/model/src/symbols.ts`. Arbitraries and `sampleDocument` use it now, and #6's "make component" and master-edit commands will use it later.
+- **Coverage.** A test checks that, with a fixed seed, every `NODE_TYPES` member appears in at least one of 200 generated documents, so the property tests really exercise all types. The existing properties (validate, round trip, idempotence, key order) stay as they are.
+- **Sample and fixture.** Extend `sampleDocument()` with a new page `p2` and nodes `n11`+ only, so every existing path stays the same: artboard [master (rect bg, text), instance in a non-default state with one `overridden` text, repeatGrid [group [image, text]] with a `"1,0"` override, scrollGroup [booleanGroup [rect, ellipse], video, lottie]], plus `video`/`lottie` resources. Add **`fixtures/v1/all-node-types-2a.json`** from it (written the same way as the slice-1 fixtures). `all-node-types.json` is **not** edited.
+- **Rejection table: one row per new code**, plus these:
+  - `override_target_outside` and `override_not_applicable`: one row each for a state, an instance and a grid.
+  - `unknown_state`: default and instance.
+  - `cell_out_of_range`: col, row and `"0,0"`.
+  - `instance_structure_mismatch`: missing copy, extra copy, reordered, type differs, missing `sourceId`, and nested `masterId` differs.
+  - `symbol_cycle`: direct and indirect.
+  - `wrong_resource_kind`: a video node, and an image paint on a font.
+  - Shape rows: a `booleanGroup` with 0 children (`too_small`), a `repeatGrid` with 2 children (`too_big`), `columns: 0` and `1.5`, `colGap: -1`, cell key `"a,b"` (`invalid_key`), `passThrough` on `booleanGroup`, an unknown key in `NodeOverride`, `overridden` value `false`, and `states: []`.
+- **Factories.** `createNode` gets a per-type props table so that every type passes `NodeSchema`, plus throw rows for the missing required references.
+- **JSON Schema.** Regenerate with `pnpm schema:generate` and review the new `$defs` in the PR diff.
+
+### Settled while implementing 2a
+
+Smallest choices made where the note above was silent or ambiguous:
+
+- **Skipping refs already reported** is generic: a placement problem whose path equals a path already reported as `dangling_ref`/`wrong_ref_type` is dropped. This also applies to the slice-1 `mask_not_child` row, so a dangling `maskId` now yields only `dangling_ref` (the "dangling mask" rejection row was updated). Resource rows still run on every node, as in slice 1; only placement rows skip unreached nodes. Placement rows also skip a node whose key differs from its id (`key_mismatch` is the root cause).
+- **Issue paths:** `grid_too_large` and `master_nested` are reported at the node (`/nodes/<id>`). `instance_structure_mismatch` is reported at `/nodes/<copy>/children`, where `<copy>` is the instance or the copy inside it whose children differ; type and nested-`masterId` differences are reported at the parent copy's `children` too. Duplicate state ids are checked with the other id checks (step 1), at `/nodes/<masterId>/states/<i>/id`.
+- **`CheckContext.nearest`** tracks `repeatGrid` as well as `symbolInstance` and `symbolMaster`, because `master_nested` needs it. `createCheckContext(doc)` is exported so tests and tools can call table rows directly. `TrackedAncestor` and `PathSegment` are exported with the other row types.
+- **`materializeInstance(doc, masterId, instanceId, ids)`** takes `ids: (originalId) => string` (a plain `IdGenerator` also fits) and returns `{ children, nodes }`; the caller sets the instance's `children` and adds `nodes`. It copies the master's values as they are and does not apply state or instance overrides (that is the caller's job, as in `sampleDocument`). It throws a `TypeError` if `masterId` is not a symbolMaster or if `instanceId` is inside that master.
+- **Schema exports:** `OVERRIDABLE_PROPS`, `NODE_KEYS`, `MAX_GRID_CELLS`, `CELL_KEY_PATTERN` and `RESOURCE_KINDS`/`ResourceKind`.
+- **Arbitraries:** node types get extra weight on `symbolMaster`/`symbolInstance` (otherwise few documents hold both). An instance outside any master may use any master, so masters are bound after the tree is built; an instance with no master it may use becomes a `group`. Half of the repeat-grid templates also get a forced `text` child so cell overrides have targets. An instance's `layout.stack.gaps`, when generated, is resized to its copies after materialization.
+- **Sample:** the existing "duplicate page id" row now inserts its page at index 1 (`/pages/1/id` as before), because the sample has a second page.
+
+### Open questions (not blocking; decide in review or later)
+
+1. Can XD gaps be negative (overlapping cells)? 2a uses `NonNegative`; loosening it later is additive.
+2. Can booleans take `text`/`line`/`group` operands? 2a says no; widening `child_type_not_allowed` later is additive.
+3. Do instances need per-instance `runs` (style) overrides, or added children? Neither is in 2a; both would be additive.
 
 ## Consequences and risks
 

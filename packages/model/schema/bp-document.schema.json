@@ -93,6 +93,27 @@
         },
         {
           "$ref": "#/$defs/Image"
+        },
+        {
+          "$ref": "#/$defs/BooleanGroup"
+        },
+        {
+          "$ref": "#/$defs/RepeatGrid"
+        },
+        {
+          "$ref": "#/$defs/SymbolMaster"
+        },
+        {
+          "$ref": "#/$defs/SymbolInstance"
+        },
+        {
+          "$ref": "#/$defs/ScrollGroup"
+        },
+        {
+          "$ref": "#/$defs/Video"
+        },
+        {
+          "$ref": "#/$defs/Lottie"
         }
       ]
     },
@@ -145,6 +166,9 @@
         },
         "pluginData": {
           "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
         },
         "fills": {
           "type": "array",
@@ -778,6 +802,9 @@
         "pluginData": {
           "$ref": "#/$defs/PluginData"
         },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
         "children": {
           "type": "array",
           "items": {
@@ -880,6 +907,9 @@
         },
         "pluginData": {
           "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
         },
         "fills": {
           "type": "array",
@@ -1001,6 +1031,9 @@
         "pluginData": {
           "$ref": "#/$defs/PluginData"
         },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
         "fills": {
           "type": "array",
           "items": {
@@ -1092,6 +1125,9 @@
         },
         "pluginData": {
           "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
         },
         "fills": {
           "type": "array",
@@ -1202,6 +1238,9 @@
         "pluginData": {
           "$ref": "#/$defs/PluginData"
         },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
         "strokes": {
           "type": "array",
           "items": {
@@ -1292,6 +1331,9 @@
         },
         "pluginData": {
           "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
         },
         "fills": {
           "type": "array",
@@ -1384,6 +1426,9 @@
         },
         "pluginData": {
           "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
         },
         "strokes": {
           "type": "array",
@@ -1600,6 +1645,9 @@
         "pluginData": {
           "$ref": "#/$defs/PluginData"
         },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
         "strokes": {
           "type": "array",
           "items": {
@@ -1665,6 +1713,865 @@
         }
       },
       "required": ["x", "y", "width", "height"],
+      "additionalProperties": false
+    },
+    "BooleanGroup": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/BlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "fills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paint"
+          }
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "booleanGroup"
+        },
+        "children": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "op": {
+          "type": "string",
+          "enum": ["union", "subtract", "intersect", "exclude"]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "fills",
+        "strokes",
+        "type",
+        "children",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "RepeatGrid": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/GroupBlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "repeatGrid"
+        },
+        "children": {
+          "minItems": 1,
+          "maxItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "colGap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rowGap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "overrides": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,3}),(0|[1-9][0-9]{0,3})$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/Id"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/CellOverride"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "width",
+        "height",
+        "type",
+        "children",
+        "columns",
+        "rows",
+        "colGap",
+        "rowGap",
+        "overrides"
+      ],
+      "additionalProperties": false
+    },
+    "CellOverride": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ResourceId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SymbolMaster": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/GroupBlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "layout": {
+          "$ref": "#/$defs/Layout"
+        },
+        "type": {
+          "type": "string",
+          "const": "symbolMaster"
+        },
+        "states": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymbolState"
+          }
+        },
+        "defaultStateId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "children",
+        "type",
+        "states",
+        "defaultStateId"
+      ],
+      "additionalProperties": false
+    },
+    "SymbolState": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "overrides": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/NodeOverride"
+          }
+        }
+      },
+      "required": ["id", "name", "overrides"],
+      "additionalProperties": false
+    },
+    "NodeOverride": {
+      "type": "object",
+      "properties": {
+        "visible": {
+          "type": "boolean"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "fills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Paint"
+          }
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          }
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ResourceId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SymbolInstance": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/GroupBlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "layout": {
+          "$ref": "#/$defs/Layout"
+        },
+        "type": {
+          "type": "string",
+          "const": "symbolInstance"
+        },
+        "masterId": {
+          "$ref": "#/$defs/Id"
+        },
+        "stateId": {
+          "$ref": "#/$defs/Id"
+        },
+        "overridden": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/OverriddenProps"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "children",
+        "type",
+        "masterId",
+        "stateId",
+        "overridden"
+      ],
+      "additionalProperties": false
+    },
+    "OverriddenProps": {
+      "type": "object",
+      "properties": {
+        "visible": {
+          "type": "boolean",
+          "const": true
+        },
+        "opacity": {
+          "type": "boolean",
+          "const": true
+        },
+        "transform": {
+          "type": "boolean",
+          "const": true
+        },
+        "fills": {
+          "type": "boolean",
+          "const": true
+        },
+        "strokes": {
+          "type": "boolean",
+          "const": true
+        },
+        "effects": {
+          "type": "boolean",
+          "const": true
+        },
+        "width": {
+          "type": "boolean",
+          "const": true
+        },
+        "height": {
+          "type": "boolean",
+          "const": true
+        },
+        "text": {
+          "type": "boolean",
+          "const": true
+        },
+        "resourceId": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScrollGroup": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/GroupBlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "layout": {
+          "$ref": "#/$defs/Layout"
+        },
+        "type": {
+          "type": "string",
+          "const": "scrollGroup"
+        },
+        "axis": {
+          "type": "string",
+          "enum": ["vertical", "horizontal", "both"]
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "children",
+        "type",
+        "axis",
+        "viewport"
+      ],
+      "additionalProperties": false
+    },
+    "Viewport": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false
+    },
+    "Video": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/BlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          }
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ResourceId"
+        },
+        "autoplay": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "video"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "strokes",
+        "width",
+        "height",
+        "resourceId",
+        "autoplay",
+        "loop",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "Lottie": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "transform": {
+          "$ref": "#/$defs/Matrix"
+        },
+        "transform3d": {
+          "$ref": "#/$defs/Transform3d"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blendMode": {
+          "$ref": "#/$defs/BlendMode"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "constraints": {
+          "$ref": "#/$defs/Constraints"
+        },
+        "exportMark": {
+          "type": "boolean"
+        },
+        "interactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Interaction"
+          }
+        },
+        "pluginData": {
+          "$ref": "#/$defs/PluginData"
+        },
+        "sourceId": {
+          "$ref": "#/$defs/Id"
+        },
+        "strokes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          }
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        },
+        "resourceId": {
+          "$ref": "#/$defs/ResourceId"
+        },
+        "autoplay": {
+          "type": "boolean"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "lottie"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "locked",
+        "transform",
+        "opacity",
+        "blendMode",
+        "effects",
+        "strokes",
+        "width",
+        "height",
+        "resourceId",
+        "autoplay",
+        "loop",
+        "type"
+      ],
       "additionalProperties": false
     },
     "Resource": {

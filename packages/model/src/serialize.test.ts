@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from './factories';
+import { NODE_TYPES, type Node } from './schema';
 import { sequentialIds } from './ids';
 import { canonicalStringify, deserialize, serialize } from './serialize';
 import { arbDocument, reverseKeyOrder, sampleDocument } from './testing';
@@ -121,22 +122,30 @@ describe('properties (fast-check)', () => {
   it('generates non-trivial documents', () => {
     const docs = fc.sample(arbDocument({ maxNodes: 30 }), { numRuns: 100, seed: 42 });
     const types = new Set(docs.flatMap((d) => Object.values(d.nodes).map((n) => n.type)));
-    expect([...types].sort()).toEqual([
-      'artboard',
-      'ellipse',
-      'group',
-      'image',
-      'line',
-      'path',
-      'polygon',
-      'rectangle',
-      'text',
-    ]);
+    expect([...types].sort()).toEqual([...NODE_TYPES].sort());
     expect(docs.some((d) => Object.values(d.nodes).some((n) => n.type === 'group' && n.maskId !== undefined))).toBe(
       true,
     );
     expect(docs.some((d) => Object.values(d.nodes).some((n) => n.type === 'group' && n.children.length > 0))).toBe(
       true,
     );
+  });
+
+  it('covers every node type across 200 seeded documents', () => {
+    const docs = fc.sample(arbDocument(), { numRuns: 200, seed: 5 });
+    const types = new Set(docs.flatMap((d) => Object.values(d.nodes).map((n) => n.type)));
+    expect(NODE_TYPES.filter((type) => !types.has(type))).toEqual([]);
+  });
+
+  it('generates the slice 2a structures the validator checks', () => {
+    const nodes = fc
+      .sample(arbDocument({ maxNodes: 30 }), { numRuns: 200, seed: 42 })
+      .flatMap((d) => Object.values(d.nodes));
+    const some = (predicate: (n: Node) => boolean) => expect(nodes.some(predicate)).toBe(true);
+    some((n) => n.type === 'symbolInstance' && n.children.length > 0 && Object.keys(n.overridden).length > 0);
+    some((n) => n.type === 'symbolInstance' && n.sourceId !== undefined); // nested instance copy
+    some((n) => n.type === 'symbolMaster' && n.states.some((s) => Object.keys(s.overrides).length > 0));
+    some((n) => n.type === 'repeatGrid' && Object.keys(n.overrides).length > 0);
+    some((n) => n.type === 'booleanGroup' && n.children.length > 1);
   });
 });
