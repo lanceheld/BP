@@ -1,0 +1,17 @@
+[package]
+name = "bp-desktop"
+version = "0.0.0"
+description = "Blank Page desktop shell"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[lib]
+name = "bp_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
