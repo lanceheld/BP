@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from './factories';
+import { createNode, solidPaint } from './factories';
 import { sequentialIds } from './ids';
+import { materializeInstance } from './symbols';
 import type { BpDocument, Node } from './schema';
 import type { LoadError } from './errors';
 import { deserialize } from './serialize';
 import { sampleDocument } from './testing';
 import {
   checkReferences,
+  createCheckContext,
   MAX_ISSUES,
   PLACEMENT_CHECKS,
   REF_FIELDS,
@@ -18,6 +20,8 @@ import {
 type Raw = any;
 
 const OTHER_RESOURCE = 'b'.repeat(64);
+const FONT_RESOURCE = 'f'.repeat(64);
+const VIDEO_RESOURCE = 'd'.repeat(64);
 
 function node(doc: Raw, id: string): Raw {
   return doc.nodes[id];
@@ -25,6 +29,32 @@ function node(doc: Raw, id: string): Raw {
 
 function addNode(doc: Raw, n: Node): void {
   doc.nodes[n.id] = n;
+}
+
+const STATE = [{ id: 's1', name: 'Default State', overrides: {} }];
+
+/** A component instance of `masterId`, materialized into `doc` with copy ids `${id}_${original}`. */
+function addInstance(doc: Raw, id: string, masterId: string): Raw {
+  const instance = createNode('symbolInstance', { id, masterId, stateId: 's1' });
+  const copies = materializeInstance(doc, masterId, id, (original) => `${id}_${original}`);
+  Object.assign(doc.nodes, copies.nodes);
+  instance.children = copies.children;
+  addNode(doc, instance);
+  return instance;
+}
+
+/**
+ * Nested symbols on page p2: master m3 [rect m3r, text m3t] (same shape as n12), master m2 [i2, an
+ * instance of n12], and instance i3 of m2, whose copy i3_i2 is itself an instance of n12.
+ */
+function addNestedSymbols(doc: Raw): void {
+  addNode(doc, createNode('rectangle', { id: 'm3r' }));
+  addNode(doc, createNode('text', { id: 'm3t' }));
+  addNode(doc, createNode('symbolMaster', { id: 'm3', states: STATE, children: ['m3r', 'm3t'] }));
+  addInstance(doc, 'i2', 'n12');
+  addNode(doc, createNode('symbolMaster', { id: 'm2', states: STATE, children: ['i2'] }));
+  addInstance(doc, 'i3', 'm2');
+  node(doc, 'n11').children.push('m3', 'm2', 'i3');
 }
 
 interface Case {
@@ -166,7 +196,7 @@ const CASES: Case[] = [
   },
   {
     name: 'duplicate page id',
-    mutate: (d) => d.pages.push({ id: 'p1', name: 'Again', children: [] }),
+    mutate: (d) => d.pages.splice(1, 0, { id: 'p1', name: 'Again', children: [] }),
     kind: 'reference',
     issues: [['/pages/1/id', 'duplicate_id']],
   },
@@ -253,13 +283,11 @@ const CASES: Case[] = [
     issues: [['/nodes/n3/maskId', 'mask_not_child']],
   },
   {
+    // Placement rows skip refs already reported as dangling (slice 2a notes), so no mask_not_child.
     name: 'dangling mask',
     mutate: (d) => (node(d, 'n3').maskId = 'ghost'),
     kind: 'reference',
-    issues: [
-      ['/nodes/n3/maskId', 'dangling_ref'],
-      ['/nodes/n3/maskId', 'mask_not_child'],
-    ],
+    issues: [['/nodes/n3/maskId', 'dangling_ref']],
   },
   {
     name: 'gaps longer than children − 1',
@@ -329,6 +357,339 @@ const CASES: Case[] = [
       }),
     kind: 'reference',
     issues: [['/nodes/n7/strokes/0/paint/resourceId', 'missing_resource']],
+  },
+  // --- slice 2a: shape ---
+  {
+    name: 'booleanGroup with no children',
+    mutate: (d) => (node(d, 'n23').children = []),
+    kind: 'schema',
+    issues: [['/nodes/n23/children', 'too_small']],
+  },
+  {
+    name: 'repeatGrid with two children',
+    mutate: (d) => node(d, 'n18').children.push('n24'),
+    kind: 'schema',
+    issues: [['/nodes/n18/children', 'too_big']],
+  },
+  {
+    name: 'repeatGrid with 0 columns',
+    mutate: (d) => (node(d, 'n18').columns = 0),
+    kind: 'schema',
+    issues: [['/nodes/n18/columns', 'too_small']],
+  },
+  {
+    name: 'repeatGrid with 1.5 columns',
+    mutate: (d) => (node(d, 'n18').columns = 1.5),
+    kind: 'schema',
+    issues: [['/nodes/n18/columns', 'invalid_type']],
+  },
+  {
+    name: 'negative repeatGrid gap',
+    mutate: (d) => (node(d, 'n18').colGap = -1),
+    kind: 'schema',
+    issues: [['/nodes/n18/colGap', 'too_small']],
+  },
+  {
+    name: 'malformed cell key',
+    mutate: (d) => (node(d, 'n18').overrides['a,b'] = {}),
+    kind: 'schema',
+    issues: [['/nodes/n18/overrides/a,b', 'invalid_key']],
+  },
+  {
+    name: 'passThrough on a booleanGroup',
+    mutate: (d) => (node(d, 'n23').blendMode = 'passThrough'),
+    kind: 'schema',
+    issues: [['/nodes/n23/blendMode', 'invalid_value']],
+  },
+  {
+    name: 'unknown key in a state override',
+    mutate: (d) => (node(d, 'n12').states[1].overrides.n13.colour = '#000000ff'),
+    kind: 'schema',
+    issues: [['/nodes/n12/states/1/overrides/n13/colour', 'unrecognized_keys']],
+  },
+  {
+    name: 'overridden value false',
+    mutate: (d) => (node(d, 'n15').overridden.n17.text = false),
+    kind: 'schema',
+    issues: [['/nodes/n15/overridden/n17/text', 'invalid_value']],
+  },
+  {
+    name: 'master without states',
+    mutate: (d) => (node(d, 'n12').states = []),
+    kind: 'schema',
+    issues: [['/nodes/n12/states', 'too_small']],
+  },
+  // --- slice 2a: references ---
+  {
+    name: 'video node on an image resource',
+    mutate: (d) => (node(d, 'n26').resourceId = 'a'.repeat(64)),
+    kind: 'reference',
+    issues: [['/nodes/n26/resourceId', 'wrong_resource_kind']],
+  },
+  {
+    name: 'image paint on a font resource',
+    mutate: (d) => {
+      d.resources[FONT_RESOURCE] = { id: FONT_RESOURCE, kind: 'font', mime: 'font/woff2', byteLength: 10 };
+      node(d, 'n2').fills[1].resourceId = FONT_RESOURCE;
+    },
+    kind: 'reference',
+    issues: [['/nodes/n2/fills/1/resourceId', 'wrong_resource_kind']],
+  },
+  {
+    name: 'cell image override on a video resource',
+    mutate: (d) => (node(d, 'n18').overrides['1,0'].n20.resourceId = VIDEO_RESOURCE),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/1,0/n20/resourceId', 'wrong_resource_kind']],
+  },
+  {
+    name: 'missing cell override resource',
+    mutate: (d) => (node(d, 'n18').overrides['1,0'].n20.resourceId = OTHER_RESOURCE),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/1,0/n20/resourceId', 'missing_resource']],
+  },
+  {
+    name: 'unsorted stops in a state override paint',
+    mutate: (d) =>
+      (node(d, 'n12').states[1].overrides.n13.fills = [
+        {
+          type: 'linear',
+          visible: true,
+          start: [0, 0],
+          end: [1, 0],
+          stops: [
+            { offset: 1, color: '#000000ff' },
+            { offset: 0, color: '#ffffffff' },
+          ],
+        },
+      ]),
+    kind: 'reference',
+    issues: [['/nodes/n12/states/1/overrides/n13/fills/0/stops/1', 'stops_unsorted']],
+  },
+  {
+    name: 'video inside a booleanGroup',
+    mutate: (d) => {
+      node(d, 'n22').children = ['n23', 'n27'];
+      node(d, 'n23').children.push('n26');
+    },
+    kind: 'reference',
+    issues: [['/nodes/n23/children/2', 'child_type_not_allowed']],
+  },
+  {
+    name: 'repeatGrid with more than 10000 cells',
+    mutate: (d) => Object.assign(node(d, 'n18'), { columns: 1000, rows: 11 }),
+    kind: 'reference',
+    issues: [['/nodes/n18', 'grid_too_large']],
+  },
+  {
+    name: 'cell override column out of range',
+    mutate: (d) => (node(d, 'n18').overrides = { '2,0': node(d, 'n18').overrides['1,0'] }),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/2,0', 'cell_out_of_range']],
+  },
+  {
+    name: 'cell override row out of range',
+    mutate: (d) => (node(d, 'n18').overrides = { '0,1': node(d, 'n18').overrides['1,0'] }),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/0,1', 'cell_out_of_range']],
+  },
+  {
+    name: 'cell override on the template cell "0,0"',
+    mutate: (d) => (node(d, 'n18').overrides = { '0,0': node(d, 'n18').overrides['1,0'] }),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/0,0', 'cell_out_of_range']],
+  },
+  {
+    name: 'state override target outside the master',
+    mutate: (d) => (node(d, 'n12').states[1].overrides = { n24: { visible: false } }),
+    kind: 'reference',
+    issues: [['/nodes/n12/states/1/overrides/n24', 'override_target_outside']],
+  },
+  {
+    name: 'overridden target outside the instance',
+    mutate: (d) => (node(d, 'n15').overridden = { n13: { visible: true } }),
+    kind: 'reference',
+    issues: [['/nodes/n15/overridden/n13', 'override_target_outside']],
+  },
+  {
+    name: 'cell override target outside the template',
+    mutate: (d) => (node(d, 'n18').overrides['1,0'] = { n14: { text: 'x' } }),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/1,0/n14', 'override_target_outside']],
+  },
+  {
+    name: 'state override prop the target lacks',
+    mutate: (d) => (node(d, 'n12').states[1].overrides.n14 = { fills: [] }),
+    kind: 'reference',
+    issues: [['/nodes/n12/states/1/overrides/n14/fills', 'override_not_applicable']],
+  },
+  {
+    name: 'overridden prop the target lacks',
+    mutate: (d) => (node(d, 'n15').overridden.n16 = { text: true }),
+    kind: 'reference',
+    issues: [['/nodes/n15/overridden/n16/text', 'override_not_applicable']],
+  },
+  {
+    name: 'cell text override on an image',
+    mutate: (d) => (node(d, 'n18').overrides['1,0'].n20 = { text: 'x' }),
+    kind: 'reference',
+    issues: [['/nodes/n18/overrides/1,0/n20/text', 'override_not_applicable']],
+  },
+  {
+    name: 'unknown default state',
+    mutate: (d) => (node(d, 'n12').defaultStateId = 's9'),
+    kind: 'reference',
+    issues: [['/nodes/n12/defaultStateId', 'unknown_state']],
+  },
+  {
+    name: 'unknown instance state',
+    mutate: (d) => (node(d, 'n15').stateId = 's9'),
+    kind: 'reference',
+    issues: [['/nodes/n15/stateId', 'unknown_state']],
+  },
+  {
+    name: 'duplicate state id within a master',
+    mutate: (d) => {
+      Object.assign(node(d, 'n12').states[1], { id: 's1', overrides: {} });
+      node(d, 'n15').stateId = 's1';
+    },
+    kind: 'reference',
+    issues: [['/nodes/n12/states/1/id', 'duplicate_id']],
+  },
+  {
+    name: 'default state with overrides',
+    mutate: (d) => (node(d, 'n12').states[0].overrides = { n13: { visible: false } }),
+    kind: 'reference',
+    issues: [['/nodes/n12/states/0/overrides', 'default_state_overridden']],
+  },
+  {
+    name: 'master inside a repeat grid',
+    mutate: (d) => {
+      addNode(d, createNode('symbolMaster', { id: 'm2', states: STATE }));
+      node(d, 'n19').children.push('m2');
+    },
+    kind: 'reference',
+    issues: [['/nodes/m2', 'master_nested']],
+  },
+  {
+    name: 'instance of a non-master',
+    mutate: (d) => (node(d, 'n15').masterId = 'n13'),
+    kind: 'reference',
+    issues: [['/nodes/n15/masterId', 'wrong_ref_type']],
+  },
+  {
+    name: 'instance of a missing master',
+    mutate: (d) => (node(d, 'n15').masterId = 'ghost'),
+    kind: 'reference',
+    issues: [['/nodes/n15/masterId', 'dangling_ref']],
+  },
+  {
+    name: 'dangling overridden target',
+    mutate: (d) => (node(d, 'n15').overridden.ghost = { visible: true }),
+    kind: 'reference',
+    issues: [['/nodes/n15/overridden/ghost', 'dangling_ref']],
+  },
+  {
+    name: 'sourceId outside any instance',
+    mutate: (d) => (node(d, 'n13').sourceId = 'n14'),
+    kind: 'reference',
+    issues: [['/nodes/n13/sourceId', 'source_outside_instance']],
+  },
+  {
+    name: 'sourceId not in the instance master',
+    mutate: (d) => (node(d, 'n16').sourceId = 'n24'),
+    kind: 'reference',
+    issues: [
+      ['/nodes/n16/sourceId', 'source_not_in_master'],
+      ['/nodes/n15/children', 'instance_structure_mismatch'],
+    ],
+  },
+  {
+    name: 'dangling sourceId',
+    mutate: (d) => (node(d, 'n16').sourceId = 'ghost'),
+    kind: 'reference',
+    issues: [
+      ['/nodes/n16/sourceId', 'dangling_ref'],
+      ['/nodes/n15/children', 'instance_structure_mismatch'],
+    ],
+  },
+  {
+    name: 'instance missing a copy',
+    mutate: (d) => {
+      node(d, 'n15').children.pop();
+      node(d, 'n15').overridden = {};
+      delete d.nodes.n17;
+    },
+    kind: 'reference',
+    issues: [['/nodes/n15/children', 'instance_structure_mismatch']],
+  },
+  {
+    name: 'dangling instance copy reports only the dangling child',
+    mutate: (d) => node(d, 'n15').children.push('ghost'),
+    kind: 'reference',
+    issues: [['/nodes/n15/children/2', 'dangling_ref']],
+  },
+  {
+    name: 'instance with an extra copy',
+    mutate: (d) => {
+      addNode(d, createNode('rectangle', { id: 'x1', sourceId: 'n13' }));
+      node(d, 'n15').children.push('x1');
+    },
+    kind: 'reference',
+    issues: [['/nodes/n15/children', 'instance_structure_mismatch']],
+  },
+  {
+    name: 'instance copies reordered',
+    mutate: (d) => node(d, 'n15').children.reverse(),
+    kind: 'reference',
+    issues: [['/nodes/n15/children', 'instance_structure_mismatch']],
+  },
+  {
+    name: 'instance copy of a different type',
+    mutate: (d) => (d.nodes.n16 = createNode('ellipse', { id: 'n16', sourceId: 'n13' })),
+    kind: 'reference',
+    issues: [['/nodes/n15/children', 'instance_structure_mismatch']],
+  },
+  {
+    name: 'instance copy without sourceId',
+    mutate: (d) => delete node(d, 'n16').sourceId,
+    kind: 'reference',
+    issues: [['/nodes/n15/children', 'instance_structure_mismatch']],
+  },
+  {
+    name: 'nested instance copy with a different master',
+    mutate: (d) => {
+      addNestedSymbols(d);
+      // i3_i2 now mirrors m3 correctly, but its source i2 uses n12.
+      node(d, 'i3_i2').masterId = 'm3';
+      node(d, 'i3_i2_n13').sourceId = 'm3r';
+      node(d, 'i3_i2_n14').sourceId = 'm3t';
+    },
+    kind: 'reference',
+    issues: [['/nodes/i3/children', 'instance_structure_mismatch']],
+  },
+  {
+    name: 'direct symbol cycle',
+    mutate: (d) => {
+      addNode(d, createNode('symbolInstance', { id: 'x1', masterId: 'n12', stateId: 's1' }));
+      node(d, 'n12').children.push('x1');
+    },
+    kind: 'reference',
+    issues: [['/nodes/n12', 'symbol_cycle']],
+  },
+  {
+    name: 'indirect symbol cycle',
+    mutate: (d) => {
+      addNode(d, createNode('symbolInstance', { id: 'x2', masterId: 'n12', stateId: 's1' }));
+      addNode(d, createNode('symbolMaster', { id: 'm2', states: STATE, children: ['x2'] }));
+      addNode(d, createNode('symbolInstance', { id: 'x1', masterId: 'm2', stateId: 's1' }));
+      node(d, 'n12').children.push('x1');
+      node(d, 'n11').children.push('m2');
+    },
+    kind: 'reference',
+    issues: [
+      ['/nodes/n12', 'symbol_cycle'],
+      ['/nodes/m2', 'symbol_cycle'],
+    ],
   },
 ];
 
@@ -478,7 +839,9 @@ describe('table-driven reference checks', () => {
     const doc = sampleDocument();
     const n6 = doc.nodes['n6'] as Extract<Node, { type: 'image' }>;
     n6.resourceId = OTHER_RESOURCE;
-    expect(RESOURCE_FIELDS.flatMap((r) => r.collect(n6)).map((r) => r.id)).toEqual([OTHER_RESOURCE]);
+    expect(RESOURCE_FIELDS.flatMap((r) => r.collect(n6, createCheckContext(doc))).map((r) => r.id)).toEqual([
+      OTHER_RESOURCE,
+    ]);
     expect(checkReferences(doc).map((i) => [i.path, i.code])).toEqual([['/nodes/n6/resourceId', 'missing_resource']]);
   });
 
@@ -486,11 +849,88 @@ describe('table-driven reference checks', () => {
     const doc = sampleDocument();
     const n3 = doc.nodes['n3'] as Extract<Node, { type: 'group' }>;
     n3.maskId = 'n2';
-    expect(PLACEMENT_CHECKS.find((c) => c.code === 'mask_not_child')?.check(n3)).toHaveLength(1);
+    expect(PLACEMENT_CHECKS.find((c) => c.code === 'mask_not_child')?.check(n3, createCheckContext(doc))).toHaveLength(
+      1,
+    );
     expect(checkReferences(doc).map((i) => [i.path, i.code])).toEqual([['/nodes/n3/maskId', 'mask_not_child']]);
   });
 
   it('exposes the field tables', () => {
-    expect(REF_FIELDS.map((r) => r.field)).toEqual(['maskId', 'destinationId']);
+    expect(REF_FIELDS.map((r) => r.field)).toEqual([
+      'maskId',
+      'destinationId',
+      'masterId',
+      'sourceId',
+      'states',
+      'overridden',
+      'overrides',
+    ]);
+    expect(RESOURCE_FIELDS.map((r) => r.field)).toEqual(['resourceId', 'fills', 'strokes', 'states', 'overrides']);
+  });
+
+  it('RESOURCE_FIELDS gives a state resourceId override the kind of its target', () => {
+    const doc = sampleDocument();
+    const master = doc.nodes['n12'] as Extract<Node, { type: 'symbolMaster' }>;
+    // n13 is a rectangle (no resource kind), so only existence is checked; n26 is a video.
+    master.states[1] = {
+      id: 's2',
+      name: 'Hover',
+      overrides: { n13: { resourceId: VIDEO_RESOURCE }, n26: { resourceId: VIDEO_RESOURCE } },
+    };
+    const refs = RESOURCE_FIELDS.flatMap((r) => r.collect(master, createCheckContext(doc)));
+    expect(refs.map((r) => [r.path.join('/'), r.kind])).toEqual([
+      ['states/1/overrides/n13/resourceId', undefined],
+      ['states/1/overrides/n26/resourceId', 'video'],
+    ]);
+  });
+
+  it('every new reference code has a rejection row', () => {
+    const codes = new Set(CASES.flatMap((c) => c.issues.map(([, code]) => code)));
+    const expected = [
+      'wrong_resource_kind',
+      'child_type_not_allowed',
+      'grid_too_large',
+      'cell_out_of_range',
+      'override_target_outside',
+      'override_not_applicable',
+      'unknown_state',
+      'default_state_overridden',
+      'master_nested',
+      'source_outside_instance',
+      'source_not_in_master',
+      'instance_structure_mismatch',
+      'symbol_cycle',
+      ...PLACEMENT_CHECKS.map((c) => c.code),
+    ];
+    expect(expected.filter((code) => !codes.has(code))).toEqual([]);
+  });
+});
+
+describe('check context', () => {
+  it('answers descendant and nearest-ancestor queries from one DFS', () => {
+    const doc = sampleDocument();
+    addNestedSymbols(doc);
+    expect(validateDocument(doc).ok).toBe(true);
+    const ctx = createCheckContext(doc);
+    expect(ctx.reached('n17')).toBe(true);
+    expect(ctx.isDescendant('n17', 'n15')).toBe(true);
+    expect(ctx.isDescendant('n17', 'n11')).toBe(true);
+    expect(ctx.isDescendant('n15', 'n15')).toBe(false);
+    expect(ctx.isDescendant('n13', 'n15')).toBe(false);
+    expect(ctx.isDescendant('ghost', 'n15')).toBe(false);
+    expect(ctx.nearest('i3_i2_n13', 'symbolInstance')).toBe('i3_i2');
+    expect(ctx.nearest('i3_i2', 'symbolInstance')).toBe('i3');
+    expect(ctx.nearest('i2_n13', 'symbolMaster')).toBe('m2');
+    expect(ctx.nearest('n20', 'repeatGrid')).toBe('n18');
+    expect(ctx.nearest('n11', 'symbolMaster')).toBeUndefined();
+  });
+
+  it('treats unreached nodes as outside every subtree', () => {
+    const doc: Raw = sampleDocument();
+    addNode(doc, createNode('rectangle', { id: 'lost', fills: [solidPaint('#000000ff')] }));
+    const ctx = createCheckContext(doc);
+    expect(ctx.reached('lost')).toBe(false);
+    expect(ctx.isDescendant('lost', 'n11')).toBe(false);
+    expect(ctx.nearest('lost', 'symbolInstance')).toBeUndefined();
   });
 });

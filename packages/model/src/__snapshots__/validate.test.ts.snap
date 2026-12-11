@@ -11,6 +11,27 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "bad color": [
     "/nodes/n2/fills/0/stops/0/color: expected '#rrggbbaa' color, got "red"",
   ],
+  "booleanGroup with no children": [
+    "/nodes/n23/children: Too small: expected array to have >=1 items",
+  ],
+  "cell image override on a video resource": [
+    "/nodes/n18/overrides/1,0/n20/resourceId: expected an image resource, but "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" is a video",
+  ],
+  "cell override column out of range": [
+    "/nodes/n18/overrides/2,0: cell "2,0" is outside the 2 × 1 grid",
+  ],
+  "cell override on the template cell "0,0"": [
+    "/nodes/n18/overrides/0,0: cell "0,0" is the template itself and can't be overridden",
+  ],
+  "cell override row out of range": [
+    "/nodes/n18/overrides/0,1: cell "0,1" is outside the 2 × 1 grid",
+  ],
+  "cell override target outside the template": [
+    "/nodes/n18/overrides/1,0/n14: override target "n14" is not the template cell or inside it",
+  ],
+  "cell text override on an image": [
+    "/nodes/n18/overrides/1,0/n20/text: a cell's "text" needs a text node, but "n20" is an image",
+  ],
   "children on a non-container": [
     "/nodes/n2/children: unknown key "children"",
   ],
@@ -21,18 +42,36 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "dangling child": [
     "/nodes/n1/children/3: node "ghost" does not exist",
   ],
+  "dangling instance copy reports only the dangling child": [
+    "/nodes/n15/children/2: node "ghost" does not exist",
+  ],
   "dangling mask": [
     "/nodes/n3/maskId: node "ghost" does not exist",
-    "/nodes/n3/maskId: mask "ghost" must be one of the group's children",
+  ],
+  "dangling overridden target": [
+    "/nodes/n15/overridden/ghost: node "ghost" does not exist",
   ],
   "dangling page root": [
     "/pages/0/children/3: node "ghost" does not exist",
+  ],
+  "dangling sourceId": [
+    "/nodes/n16/sourceId: node "ghost" does not exist",
+    "/nodes/n15/children: copy 0 of "n15" mirrors "ghost", but child 0 of "n12" is "n13"",
+  ],
+  "default state with overrides": [
+    "/nodes/n12/states/0/overrides: the default state can't override anything (the master's own props are the default state)",
+  ],
+  "direct symbol cycle": [
+    "/nodes/n12: master "n12" contains an instance of itself, directly or through other masters",
   ],
   "duplicate interaction id": [
     "/nodes/n7/interactions/0/id: interaction id "i1" is used more than once",
   ],
   "duplicate page id": [
     "/pages/1/id: page id "p1" is used more than once",
+  ],
+  "duplicate state id within a master": [
+    "/nodes/n12/states/1/id: state id "s1" is used more than once in this master",
   ],
   "fills on text": [
     "/nodes/n5/fills: unknown key "fills"",
@@ -43,17 +82,57 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "gaps shorter than children − 1": [
     "/nodes/n3/layout/stack/gaps: gaps has 0 entries, but 2 children need 1",
   ],
+  "image paint on a font resource": [
+    "/nodes/n2/fills/1/resourceId: expected an image resource, but "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" is a font",
+  ],
+  "indirect symbol cycle": [
+    "/nodes/n12: master "n12" contains an instance of itself, directly or through other masters",
+    "/nodes/m2: master "m2" contains an instance of itself, directly or through other masters",
+  ],
+  "instance copies reordered": [
+    "/nodes/n15/children: copy 0 of "n15" mirrors "n14", but child 0 of "n12" is "n13"",
+  ],
+  "instance copy of a different type": [
+    "/nodes/n15/children: copy "n16" is an ellipse, but its source "n13" is a rectangle",
+  ],
+  "instance copy without sourceId": [
+    "/nodes/n15/children: copy "n16" has no sourceId",
+  ],
+  "instance missing a copy": [
+    "/nodes/n15/children: "n15" has 1 copy, but its source "n12" has 2 children",
+  ],
+  "instance of a missing master": [
+    "/nodes/n15/masterId: node "ghost" does not exist",
+  ],
+  "instance of a non-master": [
+    "/nodes/n15/masterId: expected a reference to symbolMaster, but "n13" is a rectangle",
+  ],
+  "instance with an extra copy": [
+    "/nodes/n15/children: "n15" has 3 copies, but its source "n12" has 2 children",
+  ],
   "invalid node id key": [
     "/nodes/bad id: invalid key: expected an id matching [A-Za-z0-9_-]{1,64}, got "bad id"",
   ],
   "listed twice by the same parent": [
     "/nodes/n8/children/2: node "n9" is listed by more than one parent",
   ],
+  "malformed cell key": [
+    "/nodes/n18/overrides/a,b: invalid key: expected a "col,row" cell key, got "a,b"",
+  ],
   "mask is not a child": [
     "/nodes/n3/maskId: mask "n2" must be one of the group's children",
   ],
+  "master inside a repeat grid": [
+    "/nodes/m2: a component master can't be inside a repeatGrid ("n18")",
+  ],
+  "master without states": [
+    "/nodes/n12/states: Too small: expected array to have >=1 items",
+  ],
   "matrix with 5 entries": [
     "/nodes/n2/transform: Too small: expected array to have >=6 items",
+  ],
+  "missing cell override resource": [
+    "/nodes/n18/overrides/1,0/n20/resourceId: resource "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not exist",
   ],
   "missing field": [
     "/nodes/n2/width: missing required field (expected number)",
@@ -66,6 +145,12 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "missing stroke-paint resource": [
     "/nodes/n7/strokes/0/paint/resourceId: resource "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not exist",
+  ],
+  "negative repeatGrid gap": [
+    "/nodes/n18/colGap: Too small: expected number to be >=0",
+  ],
+  "nested instance copy with a different master": [
+    "/nodes/i3/children: copy "i3_i2" uses master "m3", but its source "i2" uses "n12"",
   ],
   "no pages": [
     "/pages: Too small: expected array to have >=1 items",
@@ -85,6 +170,18 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "orphan subtree reports only its root": [
     "/nodes/og: node "og" is not listed by any page or container",
   ],
+  "overridden prop the target lacks": [
+    "/nodes/n15/overridden/n16/text: "text" does not apply to rectangle "n16"",
+  ],
+  "overridden target outside the instance": [
+    "/nodes/n15/overridden/n13: override target "n13" is not inside the instance",
+  ],
+  "overridden value false": [
+    "/nodes/n15/overridden/n17/text: Invalid input: expected true",
+  ],
+  "passThrough on a booleanGroup": [
+    "/nodes/n23/blendMode: Invalid option: expected one of "normal"|"darken"|"multiply"|"colorBurn"|"lighten"|"screen"|"colorDodge"|"overlay"|"softLight"|"hardLight"|"difference"|"exclusion"|"hue"|"saturation"|"color"|"luminosity"",
+  ],
   "passThrough on a non-group": [
     "/nodes/n2/blendMode: Invalid option: expected one of "normal"|"darken"|"multiply"|"colorBurn"|"lighten"|"screen"|"colorDodge"|"overlay"|"softLight"|"hardLight"|"difference"|"exclusion"|"hue"|"saturation"|"color"|"luminosity"",
   ],
@@ -93,6 +190,18 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "relative path command": [
     "/nodes/n10/d: expected path data with absolute M/L/C/Q/Z commands, got "M 0 0 l 10 10"",
+  ],
+  "repeatGrid with 0 columns": [
+    "/nodes/n18/columns: Too small: expected number to be >=1",
+  ],
+  "repeatGrid with 1.5 columns": [
+    "/nodes/n18/columns: Invalid input: expected int, received number",
+  ],
+  "repeatGrid with more than 10000 cells": [
+    "/nodes/n18: 1000 columns × 11 rows = 11000 cells, more than 10000",
+  ],
+  "repeatGrid with two children": [
+    "/nodes/n18/children: Too big: expected array to have exactly 1 items",
   ],
   "resource key differs from id": [
     "/resources/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/id: resource id "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not match its key "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"",
@@ -106,6 +215,19 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "self-cycle with an unreachable descendant": [
     "/nodes/c1: node "c1" is part of a parent/child cycle",
   ],
+  "sourceId not in the instance master": [
+    "/nodes/n16/sourceId: source "n24" is not inside master "n12" of the nearest instance "n15"",
+    "/nodes/n15/children: copy 0 of "n15" mirrors "n24", but child 0 of "n12" is "n13"",
+  ],
+  "sourceId outside any instance": [
+    "/nodes/n13/sourceId: only nodes inside a component instance may have a sourceId",
+  ],
+  "state override prop the target lacks": [
+    "/nodes/n12/states/1/overrides/n14/fills: "fills" does not apply to text "n14"",
+  ],
+  "state override target outside the master": [
+    "/nodes/n12/states/1/overrides/n24: override target "n24" is not inside the master",
+  ],
   "text without runs": [
     "/nodes/n5/runs: run lengths sum to 0, but the text has 11 UTF-16 code units",
   ],
@@ -115,8 +237,17 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "two parents": [
     "/nodes/n1/children/0: node "n2" is listed by more than one parent",
   ],
+  "unknown default state": [
+    "/nodes/n12/defaultStateId: default state "s9" is not one of the master's states",
+  ],
+  "unknown instance state": [
+    "/nodes/n15/stateId: state "s9" is not one of the states of master "n12"",
+  ],
   "unknown key": [
     "/nodes/n2/colour: unknown key "colour"",
+  ],
+  "unknown key in a state override": [
+    "/nodes/n12/states/1/overrides/n13/colour: unknown key "colour"",
   ],
   "unknown top-level key": [
     "/extra: unknown key "extra"",
@@ -124,11 +255,20 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "unsorted gradient stops": [
     "/nodes/n2/fills/0/stops/1: gradient stops must be sorted by offset",
   ],
+  "unsorted stops in a state override paint": [
+    "/nodes/n12/states/1/overrides/n13/fills/0/stops/1: gradient stops must be sorted by offset",
+  ],
   "uppercase color": [
     "/nodes/n4/fills/0/color: expected '#rrggbbaa' color, got "#FFFFFFFF"",
   ],
+  "video inside a booleanGroup": [
+    "/nodes/n23/children/2: a boolean group combines rectangles, ellipses, polygons, paths and boolean groups, not a video ("n26")",
+  ],
+  "video node on an image resource": [
+    "/nodes/n26/resourceId: expected a video resource, but "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" is an image",
+  ],
   "wrong node type": [
-    "/nodes/n4/type: Invalid discriminator value. Expected 'artboard' | 'group' | 'rectangle' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'image'",
+    "/nodes/n4/type: Invalid discriminator value. Expected 'artboard' | 'group' | 'rectangle' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'image' | 'booleanGroup' | 'repeatGrid' | 'symbolMaster' | 'symbolInstance' | 'scrollGroup' | 'video' | 'lottie'",
   ],
   "wrong value type": [
     "/nodes/n2/opacity: Invalid input: expected number, received string",
