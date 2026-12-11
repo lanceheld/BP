@@ -266,6 +266,20 @@ packages/model/fixtures/v1/          version fixtures      packages/model/schema
 - **Migrations:** fixtures + synthetic chain as in §5. **Schema drift:** generated JSON Schema equals the committed file.
 - Fixture files sit outside `src/` (`rootDir`); tests load them with Vitest's `import.meta.glob('../fixtures/v*/*.json', { eager: true })` (add `vite/client` types to the test file).
 
+## Implementation notes (slice 1)
+
+Details settled while implementing slice 1; they refine the decision above without changing it.
+
+- **Versions:** `zod` 4.6.7 (dependency) and `fast-check` 4.11.0 (devDependency), both pinned exactly.
+- **Unspecified enums:** text `align` is `'left' | 'center' | 'right'`. Path data `d` is empty or starts with `M`. `passThrough` is enforced by the schema (groups use `GroupBlendMode`), not by `checkReferences`.
+- **Errors:** `validateDocument` failures also carry `kind: 'schema' | 'reference'` so `deserialize` can build the `LoadError` directly. Shape issues use zod's `code` (`invalid_type`, `invalid_format`, `unrecognized_keys` (one issue per key, the key appended to `path`), `invalid_union`, `invalid_key`, `too_small`, `too_big`, `invalid_value`); reference issues use `key_mismatch`, `duplicate_id`, `dangling_ref`, `wrong_ref_type`, `multiple_parents`, `orphan`, `cycle`, `artboard_not_root`, `mask_not_child`, `run_length_mismatch`, `stops_unsorted`, `missing_resource`. Descendants of an orphan or a cycle are not reported again; only the root cause is. Interaction destinations of `transition`/`autoAnimate`/`overlay` must be artboards; `scrollTo` may target any node.
+- **`__proto__`:** zod's record parsing silently drops a `"__proto__"` member, so `deserialize` rejects that key (escaped or not) as a `json` error instead of losing data.
+- **Migrations:** a step whose output does not set `schemaVersion` to its `to` is reported as `versionInvalid`.
+- **JSON Schema:** reusable schemas carry `.meta({ id })`, so the generated file uses named `$defs` (`Node`, `Paint`, `Artboard`…). The drift test is a Vitest file snapshot of the Prettier-formatted output; `pnpm schema:generate` rewrites it.
+- **Fixtures** are written with `serialize(doc, { pretty: true })` and then formatted by Prettier (which may put short arrays on one line), so they have canonical key order but are not byte-identical to `serialize` output. Tests compare parsed values, never bytes.
+- **Test helpers:** `@bp/model/testing` also exports `sampleDocument()`, a small deterministic document with every slice-1 node type, used by the rejection table and the fixtures.
+- **Performance:** the unit suite checks that a 10k-node document validates but asserts no timing (it would be flaky on shared CI runners); the < 100 ms budget stays with the #55 benchmark.
+
 ## Consequences and risks
 
 - One schema definition yields types, runtime validation and JSON Schema; adding a prop is one edit plus tests.
