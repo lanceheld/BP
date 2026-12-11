@@ -1,11 +1,11 @@
 # BP — instructions for agents
 
-BP (product name **Blank Page**; "BP" is the short name used in code, the repo and docs) is a cross-platform reimplementation of Adobe XD. It matches XD's look and feel, menus, toolbars and hotkeys as closely as possible, and saves to local disk only (no cloud storage).
+BP (product name **Blank Page**; "BP" is the short name used in code, the repo and docs) is a cross-platform reimplementation of XD. It matches XD's look and feel, menus, toolbars and hotkeys as closely as possible, and saves to local disk only (no cloud storage).
 
 ## Read first
 
 - Roadmap and critical path: issue #60
-- Clean-room and branding rules: issue #2. Never copy Adobe code, icons, logos, fonts or trademarks. Matching layout, behavior and shortcuts is fine.
+- Clean-room and branding rules: issue #2. Never copy XD code, icons, logos, fonts or trademarks. Matching layout, behavior and shortcuts is fine.
 - Tech stack: issue #1 (Tauri 2 + React/TypeScript + CanvasKit; web build used as the E2E target)
 - Testing conventions: issue #62. Every change ships with the tests listed in its issue's **Tests** section.
 - Agent personas and workflow: issue #63, with definitions in `.claude/agents/`

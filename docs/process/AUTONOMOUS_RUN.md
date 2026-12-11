@@ -93,5 +93,5 @@ At the end of every run:
 - **Never** merge a PR yourself, enable or disable auto-merge by hand, push to `main`, force-push, rewrite published history, change repo settings, or delete branches you didn't create.
 - **Never** weaken checks to get green: no skipping or deleting tests, no lowering coverage thresholds, no disabling lint rules or CI jobs. A test that keeps flaking gets the `flaky` label and an issue. Changes to `.github/workflows` require a Security review.
 - **Never** commit secrets. Never create accounts, buy services, or set up signing certificates, app-store or cloud credentials. Those need Lance: label the issue `needs-human`, explain what's needed, and move on.
-- Follow the clean-room rules (#2): no Adobe code, icons, logos, fonts or trademarks.
+- Follow the clean-room rules (#2): no XD code, icons, logos, fonts or trademarks.
 - If something looks wrong or risky and the procedure doesn't cover it, stop, label it `needs-human`, and report it in the summary.

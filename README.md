@@ -1,6 +1,6 @@
 # Blank Page (BP)
 
-BP is a reverse-engineered implementation of XD
+Blank Page is a local-only design and prototyping app whose workflow, menus and shortcuts follow XD. It's a clean-room reimplementation, not affiliated with the makers of XD.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the clean-room rules and the contribution workflow.
 

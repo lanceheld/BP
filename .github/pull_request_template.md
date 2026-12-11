@@ -22,4 +22,4 @@
 
 ## Clean-room check (#2)
 
-- [ ] No Adobe code, icons, logos, fonts or trademarks
+- [ ] No XD code, icons, logos, fonts or trademarks

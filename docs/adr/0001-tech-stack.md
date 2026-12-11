@@ -7,7 +7,7 @@
 
 ## Context
 
-BP is a feature-parity reimplementation of Adobe XD that saves to local disk only. It has to:
+BP is a feature-parity reimplementation of XD that saves to local disk only. It has to:
 
 - run on macOS, Windows and Linux from one codebase, with native menus, file dialogs, font listing and file system access;
 - render a vector design canvas consistently on every platform: fills, strokes, linear/radial/angular gradients, blend modes, background and object blur, drop shadows, boolean path operations and rich text;
