@@ -53,6 +53,8 @@ graph TD
 
 ## Document model
 
+The concrete schema, validation, serialization and migration design is in [ADR 0002](adr/0002-scene-graph-schema.md).
+
 - The document is a plain JSON-serializable object: no classes, functions or cyclic references. This keeps it trivially serializable (`io`), patchable (Immer) and inspectable in tests (`window.__bpTest`).
 - Nodes are stored **normalized**: a flat map `nodes: Record<NodeId, Node>` plus `children: NodeId[]` on containers, and a root list of artboards per page. Small, local patches follow from this.
 - Every document carries a `schemaVersion`. `packages/model` owns forward migrations; loading an older file runs them in order. Each schema change ships with a migration and a test.
