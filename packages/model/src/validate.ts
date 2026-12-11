@@ -1,12 +1,8 @@
 import type { z } from 'zod';
+import type { ValidationIssue } from './errors';
 import { describe, DocumentSchema, isContainer, type BpDocument, type Node, type NodeType, type Paint } from './schema';
 
-/** One problem found while validating a document. `path` is a JSON Pointer (RFC 6901). */
-export interface ValidationIssue {
-  path: string;
-  code: string;
-  message: string;
-}
+export type { ValidationIssue } from './errors';
 
 export type ValidationResult =
   { ok: true; doc: BpDocument } | { ok: false; kind: 'schema' | 'reference'; issues: ValidationIssue[] };
@@ -122,6 +118,72 @@ export const REF_FIELDS: readonly { field: string; collect(node: Node): Ref[] }[
   },
 ];
 
+interface ResourceRef {
+  path: PathSegment[];
+  id: string;
+}
+
+function paintResources(paint: Paint, path: PathSegment[]): ResourceRef[] {
+  return paint.type === 'image' ? [{ path: [...path, 'resourceId'], id: paint.resourceId }] : [];
+}
+
+/**
+ * Node fields that name an entry in `doc.resources`. Table-driven so slice 2 adds rows
+ * (`video`/`lottie` `resourceId`, …) rather than new code paths. Each id must exist (`missing_resource`).
+ */
+export const RESOURCE_FIELDS: readonly { field: string; collect(node: Node): ResourceRef[] }[] = [
+  {
+    field: 'resourceId',
+    collect: (node) => (node.type === 'image' ? [{ path: ['resourceId'], id: node.resourceId }] : []),
+  },
+  {
+    field: 'fills',
+    collect: (node) => ('fills' in node ? node.fills.flatMap((p, i) => paintResources(p, ['fills', i])) : []),
+  },
+  {
+    field: 'strokes',
+    collect: (node) =>
+      'strokes' in node ? node.strokes.flatMap((s, i) => paintResources(s.paint, ['strokes', i, 'paint'])) : [],
+  },
+];
+
+interface PlacementProblem {
+  path: PathSegment[];
+  message: string;
+}
+
+/**
+ * Rules about where a node's references may point or how its own lists must look, beyond mere
+ * existence. One row per `code`; slice 2 adds rows (`cellId`, `masterId`, …) rather than code paths.
+ */
+export const PLACEMENT_CHECKS: readonly { code: string; check(node: Node): PlacementProblem[] }[] = [
+  {
+    code: 'mask_not_child',
+    check: (node) =>
+      node.type === 'group' && node.maskId !== undefined && !node.children.includes(node.maskId)
+        ? [{ path: ['maskId'], message: `mask "${node.maskId}" must be one of the group's children` }]
+        : [],
+  },
+  {
+    code: 'gaps_length_mismatch',
+    check: (node) => {
+      const gaps = isContainer(node) ? node.layout?.stack?.gaps : undefined;
+      if (!isContainer(node) || gaps === undefined) {
+        return [];
+      }
+      const expected = Math.max(0, node.children.length - 1);
+      return gaps.length === expected
+        ? []
+        : [
+            {
+              path: ['layout', 'stack', 'gaps'],
+              message: `gaps has ${gaps.length} entries, but ${node.children.length} children need ${expected}`,
+            },
+          ];
+    },
+  },
+];
+
 class Issues {
   readonly list: ValidationIssue[] = [];
   add(path: readonly PathSegment[], code: string, message: string): void {
@@ -220,12 +282,10 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
         }
       }
     }
-    if (node.type === 'group' && node.maskId !== undefined && !node.children.includes(node.maskId)) {
-      issues.add(
-        ['nodes', key, 'maskId'],
-        'mask_not_child',
-        `mask "${node.maskId}" must be one of the group's children`,
-      );
+    for (const { code, check } of PLACEMENT_CHECKS) {
+      for (const problem of check(node)) {
+        issues.add(['nodes', key, ...problem.path], code, problem.message);
+      }
     }
   }
 
@@ -261,8 +321,12 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
         );
       }
     }
-    if (node.type === 'image' && !Object.hasOwn(resources, node.resourceId)) {
-      issues.add(['nodes', key, 'resourceId'], 'missing_resource', `resource "${node.resourceId}" does not exist`);
+    for (const { collect } of RESOURCE_FIELDS) {
+      for (const ref of collect(node)) {
+        if (!Object.hasOwn(resources, ref.id)) {
+          issues.add(['nodes', key, ...ref.path], 'missing_resource', `resource "${ref.id}" does not exist`);
+        }
+      }
     }
     if ('fills' in node) {
       node.fills.forEach((paint, i) => checkPaint(['nodes', key, 'fills', i], paint));
@@ -273,11 +337,7 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
   }
 
   function checkPaint(path: PathSegment[], paint: Paint) {
-    if (paint.type === 'image') {
-      if (!Object.hasOwn(resources, paint.resourceId)) {
-        issues.add([...path, 'resourceId'], 'missing_resource', `resource "${paint.resourceId}" does not exist`);
-      }
-    } else if (paint.type !== 'solid') {
+    if (paint.type !== 'image' && paint.type !== 'solid') {
       const i = paint.stops.findIndex((stop, j) => j > 0 && stop.offset < (paint.stops[j - 1] as typeof stop).offset);
       if (i > 0) {
         issues.add([...path, 'stops', i], 'stops_unsorted', 'gradient stops must be sorted by offset');

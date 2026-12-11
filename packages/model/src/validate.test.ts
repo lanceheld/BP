@@ -2,9 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { createNode } from './factories';
 import { sequentialIds } from './ids';
 import type { BpDocument, Node } from './schema';
-import { deserialize, type LoadError } from './serialize';
+import type { LoadError } from './errors';
+import { deserialize } from './serialize';
 import { sampleDocument } from './testing';
-import { checkReferences, MAX_ISSUES, toPointer, validateDocument } from './validate';
+import {
+  checkReferences,
+  MAX_ISSUES,
+  PLACEMENT_CHECKS,
+  REF_FIELDS,
+  RESOURCE_FIELDS,
+  toPointer,
+  validateDocument,
+} from './validate';
 
 type Raw = any;
 
@@ -253,6 +262,18 @@ const CASES: Case[] = [
     ],
   },
   {
+    name: 'gaps longer than children − 1',
+    mutate: (d) => (node(d, 'n3').layout = { stack: { axis: 'vertical', spacing: 8, gaps: [1, 2, 3, 4, 5] } }),
+    kind: 'reference',
+    issues: [['/nodes/n3/layout/stack/gaps', 'gaps_length_mismatch']],
+  },
+  {
+    name: 'gaps shorter than children − 1',
+    mutate: (d) => (node(d, 'n3').layout = { stack: { axis: 'vertical', spacing: 8, gaps: [] } }),
+    kind: 'reference',
+    issues: [['/nodes/n3/layout/stack/gaps', 'gaps_length_mismatch']],
+  },
+  {
     name: 'transition to a non-artboard',
     mutate: (d) => (node(d, 'n2').interactions[0].action.destinationId = 'n7'),
     kind: 'reference',
@@ -449,5 +470,27 @@ describe('scale', () => {
     doc.nodes[artboard.id] = artboard;
     doc.pages[0]?.children.push(artboard.id);
     expect(validateDocument(doc).ok).toBe(true);
+  });
+});
+
+describe('table-driven reference checks', () => {
+  it('RESOURCE_FIELDS rejects a dangling image resourceId', () => {
+    const doc = sampleDocument();
+    const n6 = doc.nodes['n6'] as Extract<Node, { type: 'image' }>;
+    n6.resourceId = OTHER_RESOURCE;
+    expect(RESOURCE_FIELDS.flatMap((r) => r.collect(n6)).map((r) => r.id)).toEqual([OTHER_RESOURCE]);
+    expect(checkReferences(doc).map((i) => [i.path, i.code])).toEqual([['/nodes/n6/resourceId', 'missing_resource']]);
+  });
+
+  it('PLACEMENT_CHECKS rejects a non-child maskId', () => {
+    const doc = sampleDocument();
+    const n3 = doc.nodes['n3'] as Extract<Node, { type: 'group' }>;
+    n3.maskId = 'n2';
+    expect(PLACEMENT_CHECKS.find((c) => c.code === 'mask_not_child')?.check(n3)).toHaveLength(1);
+    expect(checkReferences(doc).map((i) => [i.path, i.code])).toEqual([['/nodes/n3/maskId', 'mask_not_child']]);
+  });
+
+  it('exposes the field tables', () => {
+    expect(REF_FIELDS.map((r) => r.field)).toEqual(['maskId', 'destinationId']);
   });
 });
