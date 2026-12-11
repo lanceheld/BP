@@ -385,6 +385,18 @@ Every pass stays O(n + refs), within #55.
 - **Factories.** `createNode` gets a per-type props table so that every type passes `NodeSchema`, plus throw rows for the missing required references.
 - **JSON Schema.** Regenerate with `pnpm schema:generate` and review the new `$defs` in the PR diff.
 
+### Settled while implementing 2a
+
+Smallest choices made where the note above was silent or ambiguous:
+
+- **Skipping refs already reported** is generic: a placement problem whose path equals a path already reported as `dangling_ref`/`wrong_ref_type` is dropped. This also applies to the slice-1 `mask_not_child` row, so a dangling `maskId` now yields only `dangling_ref` (the "dangling mask" rejection row was updated). Resource rows still run on every node, as in slice 1; only placement rows skip unreached nodes. Placement rows also skip a node whose key differs from its id (`key_mismatch` is the root cause).
+- **Issue paths:** `grid_too_large` and `master_nested` are reported at the node (`/nodes/<id>`). `instance_structure_mismatch` is reported at `/nodes/<copy>/children`, where `<copy>` is the instance or the copy inside it whose children differ; type and nested-`masterId` differences are reported at the parent copy's `children` too. Duplicate state ids are checked with the other id checks (step 1), at `/nodes/<masterId>/states/<i>/id`.
+- **`CheckContext.nearest`** tracks `repeatGrid` as well as `symbolInstance` and `symbolMaster`, because `master_nested` needs it. `createCheckContext(doc)` is exported so tests and tools can call table rows directly. `TrackedAncestor` and `PathSegment` are exported with the other row types.
+- **`materializeInstance(doc, masterId, instanceId, ids)`** takes `ids: (originalId) => string` (a plain `IdGenerator` also fits) and returns `{ children, nodes }`; the caller sets the instance's `children` and adds `nodes`. It copies the master's values as they are and does not apply state or instance overrides (that is the caller's job, as in `sampleDocument`). It throws a `TypeError` if `masterId` is not a symbolMaster or if `instanceId` is inside that master.
+- **Schema exports:** `OVERRIDABLE_PROPS`, `NODE_KEYS`, `MAX_GRID_CELLS`, `CELL_KEY_PATTERN` and `RESOURCE_KINDS`/`ResourceKind`.
+- **Arbitraries:** node types get extra weight on `symbolMaster`/`symbolInstance` (otherwise few documents hold both). An instance outside any master may use any master, so masters are bound after the tree is built; an instance with no master it may use becomes a `group`. Half of the repeat-grid templates also get a forced `text` child so cell overrides have targets. An instance's `layout.stack.gaps`, when generated, is resized to its copies after materialization.
+- **Sample:** the existing "duplicate page id" row now inserts its page at index 1 (`/pages/1/id` as before), because the sample has a second page.
+
 ### Open questions (not blocking; decide in review or later)
 
 1. Can XD gaps be negative (overlapping cells)? 2a uses `NonNegative`; loosening it later is additive.
