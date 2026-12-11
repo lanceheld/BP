@@ -1,0 +1,13 @@
+{
+  "id": "d1",
+  "nodes": {},
+  "pages": [
+    {
+      "children": [],
+      "id": "d2",
+      "name": "Page 1"
+    }
+  ],
+  "resources": {},
+  "schemaVersion": 1
+}
