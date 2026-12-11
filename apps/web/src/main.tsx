@@ -1,7 +1,7 @@
 import { App } from '@bp/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import './styles.css';
+import '@bp/ui/styles.css';
 
 const container = document.getElementById('root');
 if (!container) {
