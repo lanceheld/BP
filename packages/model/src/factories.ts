@@ -135,6 +135,69 @@ const DEFAULTS: { [T in NodeType]: (id: string) => NodeOf<T> } = {
     resourceId: '',
     scaleMode: 'cover',
   }),
+  booleanGroup: (id) => ({
+    ...base(id, 'Boolean Group'),
+    type: 'booleanGroup',
+    fills: [solidPaint('#ffffffff')],
+    strokes: [solidStroke()],
+    children: [],
+    op: 'union',
+  }),
+  repeatGrid: (id) => ({
+    ...base(id, 'Repeat Grid'),
+    type: 'repeatGrid',
+    children: [],
+    width: 100,
+    height: 100,
+    columns: 1,
+    rows: 1,
+    colGap: 0,
+    rowGap: 0,
+    overrides: {},
+  }),
+  // `states` and `defaultStateId` are filled in by createNode (one default state) unless given.
+  symbolMaster: (id) => ({
+    ...base(id, 'Component'),
+    type: 'symbolMaster',
+    children: [],
+    states: [],
+    defaultStateId: '',
+  }),
+  symbolInstance: (id) => ({
+    ...base(id, 'Component'),
+    type: 'symbolInstance',
+    children: [],
+    masterId: '',
+    stateId: '',
+    overridden: {},
+  }),
+  scrollGroup: (id) => ({
+    ...base(id, 'Scroll Group'),
+    type: 'scrollGroup',
+    children: [],
+    axis: 'vertical',
+    viewport: { x: 0, y: 0, width: 100, height: 100 },
+  }),
+  video: (id) => ({
+    ...base(id, 'Video'),
+    type: 'video',
+    strokes: [],
+    width: 100,
+    height: 100,
+    resourceId: '',
+    autoplay: false,
+    loop: false,
+  }),
+  lottie: (id) => ({
+    ...base(id, 'Lottie'),
+    type: 'lottie',
+    strokes: [],
+    width: 100,
+    height: 100,
+    resourceId: '',
+    autoplay: false,
+    loop: false,
+  }),
 };
 
 /** Props accepted by {@link createNode}; distributes over a union of types. */
@@ -142,7 +205,11 @@ export type NodeProps<T extends NodeType> = T extends NodeType ? Partial<Omit<No
 
 /**
  * A node of `type` with documented defaults, overridden by `props`. `undefined` props are
- * dropped so optional fields stay absent. `image` nodes need a `resourceId`.
+ * dropped so optional fields stay absent. Required references have no default, so these throw a
+ * `TypeError` when they are missing: `image`/`video`/`lottie` without `resourceId`,
+ * `booleanGroup` without `children`, `repeatGrid` without exactly one child (the template cell)
+ * and `symbolInstance` without `masterId`/`stateId`. A `symbolMaster` without `states` gets one,
+ * `{ id: ids(), name: 'Default State', overrides: {} }`, which is also its `defaultStateId`.
  */
 export function createNode<T extends NodeType>(
   type: T,
@@ -151,8 +218,39 @@ export function createNode<T extends NodeType>(
 ): NodeOf<T> {
   const defined = Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined));
   const node = { ...DEFAULTS[type](typeof props.id === 'string' ? props.id : ids()), ...defined, type } as Node;
-  if (node.type === 'image' && node.resourceId === '') {
-    throw new TypeError('createNode("image") needs a resourceId');
+  switch (node.type) {
+    case 'image':
+    case 'video':
+    case 'lottie':
+      if (node.resourceId === '') {
+        throw new TypeError(`createNode("${node.type}") needs a resourceId`);
+      }
+      break;
+    case 'booleanGroup':
+      if (node.children.length === 0) {
+        throw new TypeError('createNode("booleanGroup") needs at least one child');
+      }
+      break;
+    case 'repeatGrid':
+      if (node.children.length !== 1) {
+        throw new TypeError('createNode("repeatGrid") needs exactly one child (the template cell)');
+      }
+      break;
+    case 'symbolInstance':
+      if (node.masterId === '' || node.stateId === '') {
+        throw new TypeError('createNode("symbolInstance") needs a masterId and a stateId');
+      }
+      break;
+    case 'symbolMaster':
+      if (!('states' in defined)) {
+        node.states = [{ id: ids(), name: 'Default State', overrides: {} }];
+      }
+      if (node.defaultStateId === '' && node.states[0] !== undefined) {
+        node.defaultStateId = node.states[0].id;
+      }
+      break;
+    default:
+      break;
   }
   return node as NodeOf<T>;
 }
