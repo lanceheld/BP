@@ -17,7 +17,7 @@ BP is a cross-platform reimplementation of Adobe XD. It matches XD's look and fe
 
 - Work on a branch named `<persona>/<issue-number>-<slug>` and land it through a PR that says "Closes #N".
 - Never push directly to `main`, force-push to `main`, rewrite published history or change repository settings.
-- Merge policy: **agents never merge PRs.** Lance merges. When a PR has green CI (the required check `Lint and test`) and all required persona reviews (see #63) approve, the EM adds the `ready-to-merge` label and moves on to other work. For checks CI doesn't run yet (`pnpm typecheck`, `pnpm test` and `pnpm e2e` until #3, #4 and #62 add them to CI), run them locally and paste the summary into the PR.
+- Merge policy: **agents never run a merge themselves; GitHub auto-merges.** `.github/workflows/auto-merge.yml` turns on squash auto-merge for every PR into `main`, so a PR merges as soon as `Lint and test` is green, it has the `ready-to-merge` label (the required `Ready to merge` check), every conversation is resolved, and it isn't a draft. **The `ready-to-merge` label is the merge decision:** the EM adds it last, only when all required persona reviews (see #63) approve, and removes it before any new commit is pushed. For checks CI doesn't run yet (`pnpm typecheck`, `pnpm test` and `pnpm e2e` until #3, #4 and #62 add them to CI), run them locally and paste the summary into the PR.
 - **Agents post through Lance's GitHub account**, so every agent comment, review and reply must end with this footer:
 
   ```
