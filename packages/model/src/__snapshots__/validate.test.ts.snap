@@ -1,0 +1,134 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`rejection of malformed documents > keeps messages readable 1`] = `
+{
+  "JSON Pointer escaping of "/" and "~" in keys": [
+    "/nodes/n2/pluginData/a~1b~0c/k: Invalid input: expected string, received number",
+  ],
+  "artboard inside a group": [
+    "/nodes/n3/children/2: artboard "n8" must be a page root, not inside "n3"",
+  ],
+  "bad color": [
+    "/nodes/n2/fills/0/stops/0/color: expected '#rrggbbaa' color, got "red"",
+  ],
+  "children on a non-container": [
+    "/nodes/n2/children: unknown key "children"",
+  ],
+  "cycle": [
+    "/nodes/c1: node "c1" is part of a parent/child cycle",
+    "/nodes/c2: node "c2" is part of a parent/child cycle",
+  ],
+  "dangling child": [
+    "/nodes/n1/children/3: node "ghost" does not exist",
+  ],
+  "dangling mask": [
+    "/nodes/n3/maskId: node "ghost" does not exist",
+    "/nodes/n3/maskId: mask "ghost" must be one of the group's children",
+  ],
+  "dangling page root": [
+    "/pages/0/children/3: node "ghost" does not exist",
+  ],
+  "duplicate interaction id": [
+    "/nodes/n7/interactions/0/id: interaction id "i1" is used more than once",
+  ],
+  "duplicate page id": [
+    "/pages/1/id: page id "p1" is used more than once",
+  ],
+  "fills on text": [
+    "/nodes/n5/fills: unknown key "fills"",
+  ],
+  "invalid node id key": [
+    "/nodes/bad id: invalid key: expected an id matching [A-Za-z0-9_-]{1,64}, got "bad id"",
+  ],
+  "listed twice by the same parent": [
+    "/nodes/n8/children/2: node "n9" is listed by more than one parent",
+  ],
+  "mask is not a child": [
+    "/nodes/n3/maskId: mask "n2" must be one of the group's children",
+  ],
+  "matrix with 5 entries": [
+    "/nodes/n2/transform: Too small: expected array to have >=6 items",
+  ],
+  "missing field": [
+    "/nodes/n2/width: missing required field (expected number)",
+  ],
+  "missing image resource": [
+    "/nodes/n6/resourceId: resource "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not exist",
+  ],
+  "missing image-fill resource": [
+    "/nodes/n2/fills/1/resourceId: resource "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not exist",
+  ],
+  "missing stroke-paint resource": [
+    "/nodes/n7/strokes/0/paint/resourceId: resource "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not exist",
+  ],
+  "no pages": [
+    "/pages: Too small: expected array to have >=1 items",
+  ],
+  "node key differs from id": [
+    "/nodes/n7/id: node id "n77" does not match its key "n7"",
+  ],
+  "non-integer polygon sides": [
+    "/nodes/n9/sides: Invalid input: expected int, received number",
+  ],
+  "opacity out of range": [
+    "/nodes/n2/opacity: Too big: expected number to be <=1",
+  ],
+  "orphan": [
+    "/nodes/lost: node "lost" is not listed by any page or container",
+  ],
+  "orphan subtree reports only its root": [
+    "/nodes/og: node "og" is not listed by any page or container",
+  ],
+  "passThrough on a non-group": [
+    "/nodes/n2/blendMode: Invalid option: expected one of "normal"|"darken"|"multiply"|"colorBurn"|"lighten"|"screen"|"colorDodge"|"overlay"|"softLight"|"hardLight"|"difference"|"exclusion"|"hue"|"saturation"|"color"|"luminosity"",
+  ],
+  "polygon with 2 sides": [
+    "/nodes/n9/sides: Too small: expected number to be >=3",
+  ],
+  "relative path command": [
+    "/nodes/n10/d: expected path data with absolute M/L/C/Q/Z commands, got "M 0 0 l 10 10"",
+  ],
+  "resource key differs from id": [
+    "/resources/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/id: resource id "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not match its key "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"",
+  ],
+  "run lengths differ from text length": [
+    "/nodes/n5/runs: run lengths sum to 10, but the text has 11 UTF-16 code units",
+  ],
+  "scrollTo a missing node": [
+    "/nodes/n7/interactions/0/action/destinationId: node "ghost" does not exist",
+  ],
+  "self-cycle with an unreachable descendant": [
+    "/nodes/c1: node "c1" is part of a parent/child cycle",
+  ],
+  "text without runs": [
+    "/nodes/n5/runs: run lengths sum to 0, but the text has 11 UTF-16 code units",
+  ],
+  "transition to a non-artboard": [
+    "/nodes/n2/interactions/0/action/destinationId: expected a reference to artboard, but "n7" is a line",
+  ],
+  "two parents": [
+    "/nodes/n1/children/0: node "n2" is listed by more than one parent",
+  ],
+  "unknown key": [
+    "/nodes/n2/colour: unknown key "colour"",
+  ],
+  "unknown top-level key": [
+    "/extra: unknown key "extra"",
+  ],
+  "unsorted gradient stops": [
+    "/nodes/n2/fills/0/stops/1: gradient stops must be sorted by offset",
+  ],
+  "uppercase color": [
+    "/nodes/n4/fills/0/color: expected '#rrggbbaa' color, got "#FFFFFFFF"",
+  ],
+  "wrong node type": [
+    "/nodes/n4/type: Invalid discriminator value. Expected 'artboard' | 'group' | 'rectangle' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'image'",
+  ],
+  "wrong value type": [
+    "/nodes/n2/opacity: Invalid input: expected number, received string",
+  ],
+  "zero-length text run": [
+    "/nodes/n5/runs/0/length: Too small: expected number to be >0",
+  ],
+}
+`;
