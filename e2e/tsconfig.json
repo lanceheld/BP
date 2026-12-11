@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "rootDir": "..",
+    "outDir": "../node_modules/.tsc/e2e",
+    "noEmit": false
+  },
+  "include": ["../playwright.config.ts", "./**/*.ts"]
+}

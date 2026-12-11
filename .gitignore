@@ -5,3 +5,5 @@ coverage
 **/src-tauri/gen/schemas
 .DS_Store
 *.tsbuildinfo
+playwright-report
+test-results

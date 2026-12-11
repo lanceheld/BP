@@ -8,6 +8,7 @@
     { "path": "packages/platform" },
     { "path": "packages/ui" },
     { "path": "apps/web" },
-    { "path": "apps/desktop" }
+    { "path": "apps/desktop" },
+    { "path": "e2e" }
   ]
 }

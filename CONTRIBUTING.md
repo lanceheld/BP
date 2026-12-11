@@ -70,5 +70,5 @@ Don't guess. Label the issue or PR `needs-human`, explain the question in a comm
 - **Tests:** every change ships with the tests listed in its issue's **Tests** section, following the conventions in #62.
 - **Commands** (available once the monorepo scaffold, #3, lands):
   - `pnpm lint && pnpm typecheck && pnpm test` before every PR
-  - `pnpm e2e` for the Playwright tests against the web build
+  - `pnpm e2e` for the Playwright tests, run against the web and desktop builds in Chromium, WebKit and Firefox. A fresh checkout needs `pnpm exec playwright install` once first (add `--with-deps` on Linux if system packages are missing)
 - **Secrets:** never commit secrets, credentials or signing keys.
