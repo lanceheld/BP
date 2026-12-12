@@ -6,7 +6,7 @@ afterEach(cleanup);
 
 describe('web app', () => {
   it('mounts an empty canvas', () => {
-    render(<App />);
+    render(<App load={() => new Promise(() => {})} />);
     expect(screen.getByTestId('canvas').tagName).toBe('CANVAS');
   });
 });
