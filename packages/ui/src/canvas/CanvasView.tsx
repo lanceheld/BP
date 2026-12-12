@@ -71,7 +71,6 @@ export function CanvasView({
           new URLSearchParams(window.location.search).get('bpRenderer') === 'software';
         renderer = createRenderer(ck, canvas, {
           ...(forceSoftware ? { backend: 'software' as const } : {}),
-          ...(import.meta.env.MODE === 'e2e' ? { glOptions: glExperiment() } : {}),
           onContextLost: () => {
             restoreTimer = setTimeout(() => setGeneration((g) => g + 1), CONTEXT_RESTORE_TIMEOUT_MS);
           },
@@ -189,13 +188,4 @@ function watchSize(canvas: HTMLCanvasElement, renderer: Renderer): () => void {
 
   apply();
   return () => cleanups.forEach((fn) => fn());
-}
-
-/** E2E only: `?bpGl=offscreen|preserve|both` tries other WebGL context attributes. */
-function glExperiment(): Record<string, number> {
-  const v = new URLSearchParams(window.location.search).get('bpGl');
-  return {
-    ...(v === 'offscreen' || v === 'both' ? { renderViaOffscreenBackBuffer: 1 } : {}),
-    ...(v === 'preserve' || v === 'both' ? { preserveDrawingBuffer: 1 } : {}),
-  };
 }
