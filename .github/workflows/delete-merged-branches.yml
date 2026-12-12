@@ -1,0 +1,51 @@
+# Deletes the head branch of every merged PR, and first retargets open PRs stacked on it to
+# the default branch (turning auto-merge on for them).
+#
+# Why a scheduled sweep and not a `pull_request: closed` trigger: auto-merge.yml enables
+# auto-merge with GITHUB_TOKEN, so the merge is performed by the GitHub Actions app. GitHub's
+# "automatically delete head branches" setting does not fire for those merges, and events
+# caused by GITHUB_TOKEN (the close event, the push to main) don't start new workflow runs.
+# A closed-event workflow would therefore never run for exactly the merges we care about.
+# So this sweeps every 10 minutes instead. `pull_request_target: closed` is extra coverage
+# for merges done by hand; it never checks out or runs PR code (it checks out the default
+# branch to get the script).
+#
+# Deleting a branch through the API closes PRs based on it (the built-in auto-delete
+# retargets them), so the script retargets children first. Because that retarget is done
+# with GITHUB_TOKEN it doesn't re-run auto-merge.yml, so the script applies the same
+# auto-merge rule itself. Keep the protected-files rule in sync with auto-merge.yml.
+#
+# Logic lives in .github/scripts/delete-merged-branches.sh (run it locally with DRY_RUN=1).
+
+name: Delete merged branches
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: delete-merged-branches
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Sweep merged branches
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the default branch (never the PR head)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Delete merged branches and retarget stacked PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: .github/scripts/delete-merged-branches.sh

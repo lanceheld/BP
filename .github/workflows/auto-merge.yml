@@ -14,6 +14,10 @@
 # that runs: a PR can't weaken this guard by editing it. It never checks out or runs
 # PR code; it only reads the PR's file list through the API.
 #
+# The protected-files rule is duplicated in .github/scripts/delete-merged-branches.sh, which
+# enables auto-merge on PRs it retargets (a GITHUB_TOKEN retarget doesn't re-run this workflow).
+# Keep the two in sync.
+#
 # Note: merges done with GITHUB_TOKEN don't trigger other workflows, so the push to main
 # that a merge creates won't start a new "Tests" run on main.
 

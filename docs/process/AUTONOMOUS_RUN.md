@@ -40,8 +40,8 @@ Don't wait for merges before starting dependent work. When the next issue depend
 - Branch from the parent PR's branch (not `main`), and open the PR with `base` set to the parent branch.
 - Title prefix `[stack N/M]`. The first line of the body, at the top above the template's first heading (`## What & why`), is `Stacked on #<parent>. Merge #<parent> first.` Also list the full stack, bottom to top.
 - Keep stacks short (at most 3 PRs above `main`), and stack only on PRs that are `ready-to-merge` or in review. Never stack on a PR with CHANGES REQUESTED or failing CI.
-- Review, resolve conversations and label stacked PRs `ready-to-merge` like any other PR. Auto-merge only applies to PRs whose base is `main`, so a stacked PR can't merge until its parent has merged and it has been retargeted. Retargeting to `main` turns on auto-merge automatically (the workflow runs when the base changes).
-- **When a parent merges:**
+- Review, resolve conversations and label stacked PRs `ready-to-merge` like any other PR. Auto-merge only applies to PRs whose base is `main`, so a stacked PR can't merge until its parent has merged and it has been retargeted. Retargeting to `main` turns on auto-merge (the workflow runs when the base changes, or `delete-merged-branches` does it when it retargets).
+- **When a parent merges:** the `delete-merged-branches` workflow sweeps every ~10 minutes. It retargets open children to `main`, turns auto-merge on for them (unless they touch protected files) and deletes the merged branch, so the run usually only needs to merge `main` into the child (step 2) and update the title and body (step 3). If the workflow hasn't run yet, do step 1 by hand:
   1. Retarget the child to `main` (`PATCH /repos/lanceheld/bp/pulls/<n>` with `base=main`).
   2. Merge `main` into the child branch with a normal merge commit (never rebase or force-push). Squash-merged parents show up as already-applied changes, so the merge is usually clean.
   3. Update the title and body, then follow the **Syncing with `main`** rule.
