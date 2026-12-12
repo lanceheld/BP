@@ -17,15 +17,15 @@ packages/io       .bp read/write, import/export
 packages/platform abstraction over Tauri vs browser APIs (fs, menus, fonts, clipboard)
 ```
 
-| Package                    | Owns                                                                                                                                                     | May depend on                                                |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `model`                    | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions.                                           | nothing (no React, CanvasKit, DOM or platform code)          |
-| `commands`                 | Command definitions, command bus, the Zustand + Immer document store, undo/redo stack, dirty tracking.                                                   | `model`                                                      |
-| `render`                   | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths).                                                | `model`                                                      |
-| `io`                       | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access.                               | `model`                                                      |
-| `platform`                 | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus).                             | `model` (types only)                                         |
-| `ui`                       | React chrome, tools, keymap and menu specs; turns user input into commands and subscribes `render` and autosave (via `io` + `platform.fs`) to the store. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
-| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer.                                                                     | everything                                                   |
+| Package                    | Owns                                                                                                                                                                         | May depend on                                                |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `model`                    | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions.                                                               | nothing (no React, CanvasKit, DOM or platform code)          |
+| `commands`                 | Command definitions, command bus, the editor store (document + selection, Immer patches), undo/redo stack, dirty tracking ([ADR 0003](adr/0003-commands-undo-selection.md)). | `model`                                                      |
+| `render`                   | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths).                                                                    | `model`                                                      |
+| `io`                       | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access.                                                   | `model`                                                      |
+| `platform`                 | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus).                                                 | `model` (types only)                                         |
+| `ui`                       | React chrome, tools, keymap and menu specs; turns user input into commands and subscribes `render` and autosave (via `io` + `platform.fs`) to the store.                     | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
+| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer.                                                                                         | everything                                                   |
 
 Rules (enforced by lint import boundaries once #3/#4 land):
 
@@ -58,7 +58,7 @@ The concrete schema, validation, serialization and migration design is in [ADR 0
 - The document is a plain JSON-serializable object: no classes, functions or cyclic references. This keeps it trivially serializable (`io`), patchable (Immer) and inspectable in tests (`window.__bpTest`).
 - Nodes are stored **normalized**: a flat map `nodes: Record<NodeId, Node>` plus `children: NodeId[]` on containers, and a root list of artboards per page. Small, local patches follow from this.
 - Every document carries a `schemaVersion`. `packages/model` owns forward migrations; loading an older file runs them in order. Each schema change ships with a migration and a test.
-- Transient UI state (selection, hover, active tool, viewport) lives in a separate store slice and is **not** part of the document, not undoable and not saved.
+- Transient UI state (selection, hover, active tool, viewport) is **not** part of the document and not saved. Changing only the selection is not undoable, but each history entry records the selection before and after it, so undo/redo restores it ([ADR 0003](adr/0003-commands-undo-selection.md)).
 
 ## Data flow
 

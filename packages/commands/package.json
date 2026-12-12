@@ -4,10 +4,15 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {
-    "@bp/model": "workspace:*"
+    "@bp/model": "workspace:*",
+    "immer": "11.2.14"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }
