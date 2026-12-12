@@ -1,5 +1,5 @@
-# Deletes the head branch of every merged PR, and first retargets open PRs stacked on it to
-# the default branch (turning auto-merge on for them).
+# Deletes the head branch of every merged PR, and first retargets open PRs stacked on it to the
+# merged PR's base (turning auto-merge on for them when that base is the default branch).
 #
 # Why a scheduled sweep and not a `pull_request: closed` trigger: auto-merge.yml enables
 # auto-merge with GITHUB_TOKEN, so the merge is performed by the GitHub Actions app. GitHub's
