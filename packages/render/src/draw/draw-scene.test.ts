@@ -240,7 +240,10 @@ describe('opacity', () => {
     t.add('rectangle', 'r', { width: 10, height: 10, fills: fill(), strokes: [stroke(2, 'center')], opacity: 0.5 });
     const b = run(t);
     expect(b.calls.filter((c) => c.op === 'saveLayer')).toEqual([
-      { op: 'saveLayer', opacity: 0.5, bounds: { x: -4, y: -4, width: 18, height: 18 } },
+      {
+        op: 'saveLayer',
+        layer: { opacity: 0.5, blend: 'normal', filter: null, bounds: { x: -4, y: -4, width: 18, height: 18 } },
+      },
     ]);
     expect(b.draws.map((d) => d.paint.opacity)).toEqual([1, 1]);
   });
@@ -250,7 +253,9 @@ describe('opacity', () => {
     t.add('group', 'g', { opacity: 0.25 });
     t.add('rectangle', 'r', { fills: fill(), strokes: [] }, 'g');
     const b = run(t);
-    expect(b.calls.filter((c) => c.op === 'saveLayer')).toEqual([{ op: 'saveLayer', opacity: 0.25, bounds: null }]);
+    expect(b.calls.filter((c) => c.op === 'saveLayer')).toEqual([
+      { op: 'saveLayer', layer: { opacity: 0.25, blend: 'normal', filter: null, bounds: null } },
+    ]);
     expect(b.draws[0]?.paint.opacity).toBe(1);
   });
 
@@ -371,8 +376,7 @@ describe('artboards', () => {
     t.add('artboard', 'a', { width: 10, height: 10, opacity: 0.5 });
     expect(run(t).calls).toContainEqual({
       op: 'saveLayer',
-      opacity: 0.5,
-      bounds: { x: 0, y: 0, width: 10, height: 10 },
+      layer: { opacity: 0.5, blend: 'normal', filter: null, bounds: { x: 0, y: 0, width: 10, height: 10 } },
     });
   });
 });
@@ -554,5 +558,290 @@ describe('gradients', () => {
       ],
     });
     expect(run(t).draws[0]?.paint.shader).toMatchObject({ start: { x: 100, y: 80 }, end: { x: 160, y: 200 } });
+  });
+});
+
+// ---- ADR 0006: effects, blend modes and isolation ----
+
+const SHADOW = { type: 'dropShadow', visible: true, color: '#000000ff', x: 4, y: 4, blur: 4 } as const;
+
+describe('layer placement', () => {
+  it('opens the layer in the parent space, before the node transform', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 10,
+      height: 10,
+      fills: fill(),
+      strokes: [],
+      transform: translateM(20, 30),
+      effects: [SHADOW],
+    });
+    const b = run(t);
+    const ops = b.calls.slice(3, 9).map((c) => c.op);
+    expect(ops).toEqual(['save', 'saveLayer', 'concat', 'drawShape', 'restore', 'restore']);
+    const layer = b.calls.find((c) => c.op === 'saveLayer');
+    // The box moved to (20, 30), grown by 3 sigma = 6 around plus the (4, 4) offset.
+    expect(layer).toMatchObject({
+      layer: {
+        opacity: 1,
+        blend: 'normal',
+        bounds: { x: 20 - 2, y: 30 - 2, width: 10 + 2 + 10, height: 10 + 2 + 10 },
+        filter: { blurSigma: 0, innerShadows: [], dropShadows: [{ dx: 4, dy: 4, sigma: 2 }] },
+      },
+    });
+  });
+
+  it('transforms the layer bounds with the node transform', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 10,
+      height: 10,
+      fills: fill(),
+      strokes: [],
+      transform: [0, 1, -1, 0, 0, 0],
+      effects: [{ type: 'objectBlur', visible: true, amount: 2 }],
+    });
+    const layer = run(t).calls.find((c) => c.op === 'saveLayer');
+    expect(layer).toMatchObject({ layer: { bounds: { x: -13, y: -3, width: 16, height: 16 } } });
+  });
+});
+
+describe('blend modes on leaves', () => {
+  it('puts the blend and folded opacity on the paint of a single-step leaf, with no layer', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { fills: fill(), strokes: [], blendMode: 'multiply', opacity: 0.5 });
+    const b = run(t);
+    expect(b.calls.some((c) => c.op === 'saveLayer')).toBe(false);
+    expect(b.draws[0]?.paint).toMatchObject({ blend: 'multiply', opacity: 0.5 });
+  });
+
+  it('draws normal without a blend field', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { fills: fill(), strokes: [] });
+    expect(run(t).draws[0]?.paint.blend).toBeUndefined();
+  });
+
+  it('blends once on the layer when a leaf has several paints', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 10, height: 10, fills: fill(), strokes: [stroke(2)], blendMode: 'screen' });
+    const b = run(t);
+    expect(b.calls.filter((c) => c.op === 'saveLayer')).toMatchObject([{ layer: { blend: 'screen', opacity: 1 } }]);
+    expect(b.draws.every((d) => d.paint.blend === undefined)).toBe(true);
+  });
+
+  it('opens a layer with the blend for a single paint plus a filter', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { fills: fill(), strokes: [], blendMode: 'overlay', opacity: 0.5, effects: [SHADOW] });
+    const b = run(t);
+    expect(b.calls.filter((c) => c.op === 'saveLayer')).toMatchObject([{ layer: { blend: 'overlay', opacity: 0.5 } }]);
+    expect(b.draws[0]?.paint).toMatchObject({ opacity: 1 });
+    expect(b.draws[0]?.paint.blend).toBeUndefined();
+  });
+
+  it('ignores hidden effects: the same calls as without effects', () => {
+    const plain = makeDoc();
+    plain.add('rectangle', 'r', { fills: fill(), strokes: [] });
+    const hidden = makeDoc();
+    hidden.add('rectangle', 'r', { fills: fill(), strokes: [], effects: [{ ...SHADOW, visible: false }] });
+    expect(run(hidden).calls).toEqual(run(plain).calls);
+  });
+});
+
+describe('blend modes on containers', () => {
+  function groupWith(
+    blendMode: 'normal' | 'multiply' | 'passThrough',
+    opacity = 1,
+    childBlend: 'normal' | 'multiply' = 'multiply',
+  ) {
+    const t = makeDoc();
+    t.add('group', 'g', { blendMode, opacity });
+    t.add('rectangle', 'r', { fills: fill(), strokes: [], blendMode: childBlend }, 'g');
+    return t;
+  }
+  const layers = (b: RecordingBackend) => b.calls.filter((c) => c.op === 'saveLayer');
+
+  it('opens a layer with the group blend mode', () => {
+    expect(layers(run(groupWith('multiply')))).toMatchObject([{ layer: { blend: 'multiply', bounds: null } }]);
+  });
+
+  it('opens no layer for pass through, so the child blends with the backdrop', () => {
+    const b = run(groupWith('passThrough'));
+    expect(layers(b)).toEqual([]);
+    expect(b.draws[0]?.paint.blend).toBe('multiply');
+  });
+
+  it('uses a source-over layer for pass through with opacity', () => {
+    expect(layers(run(groupWith('passThrough', 0.5)))).toMatchObject([{ layer: { blend: 'normal', opacity: 0.5 } }]);
+  });
+
+  it('isolates a normal group only when a descendant blends', () => {
+    expect(layers(run(groupWith('normal')))).toMatchObject([{ layer: { blend: 'normal', opacity: 1 } }]);
+    expect(layers(run(groupWith('normal', 1, 'normal')))).toEqual([]);
+  });
+
+  it('isolates through a pass-through group in between, and every artboard ancestor', () => {
+    const t = makeDoc();
+    t.add('artboard', 'a', { width: 50, height: 50 });
+    t.add('group', 'outer', { blendMode: 'normal' }, 'a');
+    t.add('group', 'inner', { blendMode: 'passThrough' }, 'outer');
+    t.add('rectangle', 'r', { fills: fill(), strokes: [], blendMode: 'difference' }, 'inner');
+    expect(layers(run(t))).toHaveLength(2);
+  });
+
+  it('opens no extra layers in a document with no blend modes', () => {
+    const t = makeDoc();
+    t.add('artboard', 'a', { width: 50, height: 50 });
+    t.add('group', 'g', {}, 'a');
+    t.add('rectangle', 'r', { fills: fill(), strokes: [] }, 'g');
+    expect(layers(run(t))).toEqual([]);
+  });
+
+  it('survives a missing child and a cyclic reference', () => {
+    const t = makeDoc();
+    t.add('group', 'g', { blendMode: 'normal' });
+    t.add('rectangle', 'r', { fills: fill(), strokes: [], blendMode: 'multiply' }, 'g');
+    const g = t.doc.nodes.g;
+    if (g !== undefined && 'children' in g) {
+      g.children.push('ghost', 'g');
+    }
+    expect(() => run(t)).not.toThrow();
+  });
+});
+
+describe('background blur', () => {
+  const GLASS = { type: 'backgroundBlur', visible: true, amount: 10, brightness: 20, opacity: 0.4 } as const;
+
+  it('draws the backdrop before the layer and tints the fills by the effect opacity', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 20,
+      height: 10,
+      fills: fill(),
+      strokes: [stroke(2)],
+      opacity: 0.5,
+      effects: [GLASS],
+      transform: translateM(5, 5),
+    });
+    const b = run(t);
+    const ops = b.calls.slice(3).map((c) => c.op);
+    expect(ops.slice(0, 8)).toEqual([
+      'save',
+      'save',
+      'concat',
+      'backdropBlur',
+      'restore',
+      'saveLayer',
+      'concat',
+      'drawShape',
+    ]);
+    expect(b.calls.find((c) => c.op === 'backdropBlur')).toMatchObject({
+      sigma: 5,
+      brightness: 20,
+      opacity: 0.5,
+      box: { x: 0, y: 0, width: 20, height: 10 },
+      clip: { kind: 'rect' },
+    });
+    // The layer carries the node opacity; the fill is tinted, the stroke stays at full.
+    expect(b.draws.map((d) => d.paint.opacity)).toEqual([0.4, 1]);
+    expect(b.balanced).toBe(true);
+  });
+
+  it('folds the node opacity into a lone fill without a layer', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { fills: fill(), strokes: [], opacity: 0.5, effects: [GLASS] });
+    const b = run(t);
+    expect(b.calls.some((c) => c.op === 'saveLayer')).toBe(false);
+    expect(b.draws[0]?.paint.opacity).toBeCloseTo(0.2, 10);
+  });
+
+  it('is ignored on containers and on shapes without a fill shape', () => {
+    const t = makeDoc();
+    t.add('group', 'g', { effects: [GLASS] });
+    t.add('rectangle', 'r', { fills: fill(), strokes: [] }, 'g');
+    t.add('line', 'l', { x1: 0, y1: 0, x2: 10, y2: 0, strokes: [stroke(2)], effects: [GLASS] });
+    const b = run(t);
+    expect(b.calls.some((c) => c.op === 'backdropBlur')).toBe(false);
+  });
+});
+
+describe('effects on containers, masks and culling', () => {
+  it('layers a group with a shadow, unbounded', () => {
+    const t = makeDoc();
+    t.add('group', 'g', { effects: [SHADOW] });
+    t.add('rectangle', 'r', { fills: fill(), strokes: [] }, 'g');
+    const layer = run(t).calls.find((c) => c.op === 'saveLayer');
+    expect(layer).toMatchObject({ layer: { bounds: null, filter: { dropShadows: [{ dx: 4 }] } } });
+  });
+
+  it('opens a masked group layer before the mask clip', () => {
+    const t = makeDoc();
+    t.add('group', 'g', { effects: [SHADOW], maskId: 'm' });
+    t.add('ellipse', 'm', { width: 10, height: 10, fills: fill(), strokes: [], effects: [SHADOW] }, 'g');
+    t.add('rectangle', 'r', { fills: fill(), strokes: [] }, 'g');
+    const b = run(t);
+    const ops = b.calls.map((c) => c.op);
+    expect(ops.indexOf('saveLayer')).toBeLessThan(ops.indexOf('clipShape'));
+    // The mask child is never painted, so only the group's layer is opened.
+    expect(ops.filter((o) => o === 'saveLayer')).toHaveLength(1);
+  });
+
+  it('bounds a clipping artboard layer to its rect and an unclipped one to nothing', () => {
+    const t = makeDoc();
+    t.add('artboard', 'clip', { width: 10, height: 10, effects: [SHADOW] });
+    t.add('artboard', 'free', { width: 10, height: 10, clipContent: false, effects: [SHADOW] });
+    const layers = run(t).calls.filter((c) => c.op === 'saveLayer');
+    expect(layers).toMatchObject([
+      { layer: { bounds: { x: -2, y: -2, width: 22, height: 22 } } },
+      { layer: { bounds: null } },
+    ]);
+  });
+
+  it('draws a leaf whose shadow reaches the screen even though its geometry is outside', () => {
+    const frame = { ...FRAME, cssWidth: 100, cssHeight: 100 };
+    const make = (effects: Record<string, unknown>) => {
+      const t = makeDoc();
+      t.add('rectangle', 'r', {
+        width: 10,
+        height: 10,
+        fills: fill(),
+        strokes: [],
+        transform: translateM(110, 0),
+        ...effects,
+      } as never);
+      return t;
+    };
+    expect(run(make({}), frame).draws).toHaveLength(0);
+    const shadow = { effects: [{ ...SHADOW, x: -40, y: 0, blur: 10 }] };
+    expect(run(make(shadow), frame).draws).toHaveLength(1);
+    const far = { effects: [{ ...SHADOW, x: 40, y: 0, blur: 10 }] };
+    expect(run(make(far), frame).draws).toHaveLength(0);
+  });
+
+  it('culls clipping artboards and scroll groups by their grown rect', () => {
+    const frame = { ...FRAME, cssWidth: 100, cssHeight: 100 };
+    const t = makeDoc();
+    t.add('artboard', 'a', {
+      width: 10,
+      height: 10,
+      transform: translateM(110, 0),
+      fills: fill(),
+      effects: [{ ...SHADOW, x: -40, blur: 10 }],
+    });
+    t.add('scrollGroup', 's', {
+      viewport: { x: 200, y: 0, width: 10, height: 10 },
+      effects: [{ ...SHADOW, x: -40, blur: 10 }],
+    });
+    t.add('rectangle', 'r', { width: 5, height: 5, fills: fill(), strokes: [], transform: translateM(205, 0) }, 's');
+    const b = run(t, frame);
+    expect(b.draws).toHaveLength(1);
+  });
+
+  it('draws the template effects in every repeat grid cell', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'cell', { width: 20, height: 20, fills: fill(), strokes: [], effects: [SHADOW] });
+    t.doc.pages[0]?.children.splice(0);
+    t.add('repeatGrid', 'grid', { children: ['cell'], width: 100, height: 50, columns: 2, rows: 1 });
+    const b = run(t);
+    expect(b.calls.filter((c) => c.op === 'saveLayer')).toHaveLength(2);
   });
 });

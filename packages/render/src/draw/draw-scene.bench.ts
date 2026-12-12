@@ -15,6 +15,7 @@ const noop: DrawBackend = {
   clipRect() {},
   clipShape() {},
   saveLayer() {},
+  backdropBlur() {},
   drawShape() {},
 };
 

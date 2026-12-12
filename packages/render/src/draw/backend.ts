@@ -1,4 +1,4 @@
-import type { Matrix } from '@bp/model';
+import type { BlendMode, Matrix } from '@bp/model';
 import type { PathCommand } from '../geometry/path-data';
 import type { Rect } from '../matrix';
 import type { Point, Viewport } from '../viewport';
@@ -57,6 +57,37 @@ export interface PaintSpec {
   /** 0..1, multiplied into the shader's alpha. */
   readonly opacity: number;
   readonly stroke?: StrokeSpec;
+  /** Absent means `normal`. */
+  readonly blend?: BlendMode;
+}
+
+/** One shadow, in the layer's space (the parent's, see ADR 0006 §1). */
+export interface ShadowSpec {
+  readonly dx: number;
+  readonly dy: number;
+  readonly sigma: number;
+  readonly color: RGBA;
+}
+
+/** Image filters on a layer's content, applied in this fixed order. */
+export interface FilterSpec {
+  /** On top of the content, clipped to its alpha, in order. */
+  readonly innerShadows: readonly ShadowSpec[];
+  /** Object blur after the inner shadows; 0 means none (several blurs combine as sqrt(sum of squares)). */
+  readonly blurSigma: number;
+  /** From the result above, beneath it, index 0 lowest. */
+  readonly dropShadows: readonly ShadowSpec[];
+}
+
+/** A group of draws composited together: opacity, blend mode and filters apply to the result. */
+export interface LayerSpec {
+  /** 1 means opaque. */
+  readonly opacity: number;
+  /** `normal` means source-over. */
+  readonly blend: BlendMode;
+  readonly filter: FilterSpec | null;
+  /** In the current (parent) space, already grown by the effect outset; `null` means unbounded. */
+  readonly bounds: Rect | null;
 }
 
 /** The only surface the scene walk draws on; it carries no CanvasKit types, so tests can record it. */
@@ -68,8 +99,13 @@ export interface DrawBackend {
   clear(color: RGBA): void;
   clipRect(r: Rect): void;
   clipShape(s: ShapeSpec, op: 'intersect' | 'difference'): void;
-  /** Starts a layer composited with `opacity` on the matching `restore`. `bounds` is a hint in local space. */
-  saveLayer(opacity: number, bounds: Rect | null): void;
+  /** Starts a layer; the matching `restore` composites it with its opacity, blend mode and filters. */
+  saveLayer(layer: LayerSpec): void;
+  /**
+   * Draws the blurred, brightened backdrop inside `clip` (current space) at `opacity`.
+   * `brightness` is -100..100 percent. The clip and the blur are undone before it returns.
+   */
+  backdropBlur(clip: ShapeSpec, box: Rect, sigma: number, brightness: number, opacity: number): void;
   drawShape(s: ShapeSpec, p: PaintSpec): void;
 }
 

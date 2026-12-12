@@ -1,12 +1,41 @@
-import type { Matrix } from '@bp/model';
-import type { Canvas, CanvasKit, Paint, Path } from 'canvaskit-wasm';
-import type { DrawBackend, PaintSpec, RGBA, ShaderSpec, ShapeSpec } from '../draw/backend';
+import type { BlendMode, Matrix } from '@bp/model';
+import type { Canvas, CanvasKit, ImageFilter, Paint, Path } from 'canvaskit-wasm';
+import type {
+  DrawBackend,
+  FilterSpec,
+  LayerSpec,
+  PaintSpec,
+  RGBA,
+  ShaderSpec,
+  ShadowSpec,
+  ShapeSpec,
+} from '../draw/backend';
 import type { PathCommand } from '../geometry/path-data';
 import type { Rect } from '../matrix';
 
 interface Deletable {
   delete(): void;
 }
+
+/** The CanvasKit name of each model blend mode (ADR 0006 §3). */
+const BLEND_NAMES = {
+  normal: 'SrcOver',
+  darken: 'Darken',
+  multiply: 'Multiply',
+  colorBurn: 'ColorBurn',
+  lighten: 'Lighten',
+  screen: 'Screen',
+  colorDodge: 'ColorDodge',
+  overlay: 'Overlay',
+  softLight: 'SoftLight',
+  hardLight: 'HardLight',
+  difference: 'Difference',
+  exclusion: 'Exclusion',
+  hue: 'Hue',
+  saturation: 'Saturation',
+  color: 'Color',
+  luminosity: 'Luminosity',
+} as const satisfies Record<BlendMode, string>;
 
 interface CachedPath {
   readonly path: Path;
@@ -109,10 +138,41 @@ export class CanvasKitBackend implements DrawBackend {
     }
   }
 
-  saveLayer(opacity: number, bounds: Rect | null): void {
+  saveLayer(layer: LayerSpec): void {
     const paint = this.track(new this.ck.Paint());
+    paint.setAlphaf(layer.opacity);
+    if (layer.blend !== 'normal') {
+      paint.setBlendMode(this.blendMode(layer.blend));
+    }
+    if (layer.filter !== null) {
+      const filter = this.filterGraph(layer.filter);
+      if (filter !== null) {
+        paint.setImageFilter(filter);
+      }
+    }
+    const b = layer.bounds;
+    this.c.saveLayer(paint, b === null ? null : this.ck.XYWHRect(b.x, b.y, b.width, b.height));
+  }
+
+  backdropBlur(clip: ShapeSpec, box: Rect, sigma: number, brightness: number, opacity: number): void {
+    const { ck } = this;
+    const blur = this.track(ck.ImageFilter.MakeBlur(sigma, sigma, ck.TileMode.Clamp, null));
+    let backdrop = blur;
+    if (brightness !== 0) {
+      const b = brightness / 100;
+      // Adds `b` to R, G and B after the blur.
+      const matrix = this.track(
+        ck.ColorFilter.MakeMatrix([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]),
+      );
+      backdrop = this.track(ck.ImageFilter.MakeColorFilter(matrix, blur));
+    }
+    const paint = this.track(new ck.Paint());
     paint.setAlphaf(opacity);
-    this.c.saveLayer(paint, bounds === null ? null : this.ck.XYWHRect(bounds.x, bounds.y, bounds.width, bounds.height));
+    this.c.save();
+    this.clipShape(clip, 'intersect');
+    this.c.saveLayer(paint, ck.XYWHRect(box.x, box.y, box.width, box.height), backdrop);
+    this.c.restore();
+    this.c.restore();
   }
 
   drawShape(s: ShapeSpec, p: PaintSpec): void {
@@ -132,6 +192,46 @@ export class CanvasKitBackend implements DrawBackend {
         this.c.drawPath(this.pathFor(s), paint);
         break;
     }
+  }
+
+  private blendMode(mode: BlendMode) {
+    return this.ck.BlendMode[BLEND_NAMES[mode]];
+  }
+
+  /** The image filter graph of ADR 0006 §2, or `null` when there is nothing to filter. */
+  private filterGraph(f: FilterSpec): ImageFilter | null {
+    const { ck } = this;
+    let cur: ImageFilter | null = null;
+    for (const s of f.innerShadows) {
+      cur = this.innerShadow(s, cur);
+    }
+    if (f.blurSigma > 0) {
+      cur = this.track(ck.ImageFilter.MakeBlur(f.blurSigma, f.blurSigma, ck.TileMode.Decal, cur));
+    }
+    let shadows: ImageFilter | null = null;
+    for (const s of f.dropShadows) {
+      const only = this.track(
+        ck.ImageFilter.MakeDropShadowOnly(s.dx, s.dy, s.sigma, s.sigma, Float32Array.from(s.color), cur),
+      );
+      // Index 0 is the lowest: later shadows go on top of earlier ones.
+      shadows = shadows === null ? only : this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, only));
+    }
+    if (shadows !== null) {
+      cur = this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, cur));
+    }
+    return cur;
+  }
+
+  /** Paints a shadow on the inside edge: the blurred, offset inverse alpha, tinted, clipped to the content. */
+  private innerShadow(s: ShadowSpec, input: ImageFilter | null): ImageFilter {
+    const { ck } = this;
+    const invert = this.track(ck.ColorFilter.MakeMatrix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 1]));
+    const inverted = this.track(ck.ImageFilter.MakeColorFilter(invert, input));
+    const offset = this.track(ck.ImageFilter.MakeOffset(s.dx, s.dy, inverted));
+    const blurred = this.track(ck.ImageFilter.MakeBlur(s.sigma, s.sigma, ck.TileMode.Decal, offset));
+    const tintFilter = this.track(ck.ColorFilter.MakeBlend(Float32Array.from(s.color), ck.BlendMode.SrcIn));
+    const tint = this.track(ck.ImageFilter.MakeColorFilter(tintFilter, blurred));
+    return this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcATop, input, tint));
   }
 
   private track<T extends Deletable>(object: T): T {
@@ -184,6 +284,9 @@ export class CanvasKitBackend implements DrawBackend {
     const { ck } = this;
     const paint = this.track(new ck.Paint());
     paint.setAntiAlias(true);
+    if (p.blend !== undefined && p.blend !== 'normal') {
+      paint.setBlendMode(this.blendMode(p.blend));
+    }
     if (p.style === 'fill') {
       paint.setStyle(ck.PaintStyle.Fill);
     } else {
