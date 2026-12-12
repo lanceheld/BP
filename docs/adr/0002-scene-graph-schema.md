@@ -242,7 +242,7 @@ function migrate(
 - **Slice 1 (this run):** ids, all shared props and paint/stroke/effect/interaction/layout types, `Document`, `Page`, `Resource`, node types `artboard`, `group`, `rectangle`, `ellipse`, `polygon`, `line`, `path`, `text`, `image`; validation, references, serialize/deserialize, migration framework, fixtures, arbitraries, tests.
 - **Slice 2 (later PRs), split in two:**
   - **2a:** node types `booleanGroup`, `repeatGrid`, `symbolMaster`, `symbolInstance`, `scrollGroup`, `video`, `lottie`, plus the `sourceId` base prop and the checks they need. See "Implementation notes (slice 2a)".
-  - **2b:** document-level fields `assets`, `flows`, `homeArtboardId`, `gridDefaults`, page `guides`, artboard `grid`/`guides`/`viewportHeight`, and the document-level reference table (#88 note D). 2b gets its own design note.
+  - **2b:** document-level fields `assets`, `flows`, `homeArtboardId`, `gridDefaults`, page `guides`, artboard `grid`/`guides`/`viewportHeight`, and the document-level reference table (#88 note D). See "Implementation notes (slice 2b)".
 - Slice 2 is **purely additive**: new members of the `type` union and new optional fields (absent = empty), so every slice-1 document stays valid and no migration is needed. One deliberate exception in 2a: `wrong_resource_kind` also applies to slice-1 `image` nodes and image paints. That is allowed pre-release (§5), and every existing fixture already complies. Placement rules and reference checks are table-driven (`CONTAINER_TYPES`, `REF_FIELDS`, `RESOURCE_FIELDS`, `PLACEMENT_CHECKS`) so slice 2 adds rows, not new code paths. Consumers `switch` on `type` with an exhaustive `never` check, so the compiler lists every place a new type must be handled.
 
 ### 7. Package layout and API
@@ -402,6 +402,108 @@ Smallest choices made where the note above was silent or ambiguous:
 1. Can XD gaps be negative (overlapping cells)? 2a uses `NonNegative`; loosening it later is additive.
 2. Can booleans take `text`/`line`/`group` operands? 2a says no; widening `child_type_not_allowed` later is additive.
 3. Do instances need per-instance `runs` (style) overrides, or added children? Neither is in 2a; both would be additive.
+
+## Implementation notes (slice 2b)
+
+Design for the document-level fields (§6). Every new field is optional (absent = empty/none), so every existing fixture stays valid at v1 (§5) with no migration. Same rule as 2a: start strict, loosen later.
+
+### Decisions
+
+- **Flows and home are document-level, not per page.** XD has one canvas per document, and its flow list and home are document-wide. BP's pages only organize the canvas: interactions already cross pages (`destinationId` may name any artboard), and Preview and the flows menu list the whole document. Per-page lists would add a second home concept with no XD counterpart. A flow may start on any page.
+- **`homeArtboardId` is independent of `flows`.** It is where Preview opens when no artboard is selected. It need not be a flow start, and a document may have a home and no flows. `flows` are the named starting points used for sharing and the flows menu.
+- **Nodes don't reference assets.** Color and character-style assets are named values. Editing an asset is a command (#6) that replaces matching values in the document, which is what users see in XD. A link field on paints/runs (`assetId?`) would be additive later. Only `assets.components` holds references.
+- **`assets.components` is panel order, not a registry.** Every master is a component, whether listed or not. Masters not listed appear after the listed ones, in DFS order from the page roots. Requiring every master to be listed would make the 2a fixture invalid, so it would not be additive.
+- **Grids are copied, not linked.** Turning on an artboard grid copies `gridDefaults` (or built-in values when it's absent) into the artboard's `grid`. "Make Default" copies the artboard's `grid` into `gridDefaults`. Changing the defaults never changes existing artboards. Layout and square grids toggle independently, so both may be visible at once.
+- **Layout-grid column width is derived, not stored:** `(artboard.width − left − right − (columns − 1) · gutter) / columns`, clamped at 0 when drawn. Storing it would be redundant (like `cellId` in 2a), and resizing an artboard would then need a cross-field fix-up.
+- **Guides have no ids.** Commands address them by index. Page guides use page coordinates and span the pasteboard. Artboard guides use the artboard's local coordinates and are drawn only inside it. A guide outside the bounds is kept, so resizing never loses data.
+
+### Shapes
+
+New file `schema/grid.ts` (shared by `nodes.ts` and `document.ts`). Every object is a `strictObject` with `.meta({ id })` named as below.
+
+```text
+Guide          = { orientation: enum(vertical, horizontal); position: Number }   // vertical: x = position
+LayoutGrid     = { visible: boolean; columns: int 1..100; gutter: NonNegative;
+                   margins: { top, right, bottom, left: NonNegative }; color: Color }
+SquareGrid     = { visible: boolean; size: number ≥ 1; color: Color }
+GridSettings   = { layout?: LayoutGrid; square?: SquareGrid }                    // {} is valid and means absent; factories never write it
+ColorAsset     = { id: Id; name: string; color: Color }                           // name '' = panel shows the hex value
+CharacterStyleAsset = { id: Id; name: string; style: CharacterStyle }
+Assets         = { colors: ColorAsset[]; characterStyles: CharacterStyleAsset[]; components: NodeId[] }
+Flow           = { id: Id; name: string; startArtboardId: NodeId }
+
+Document  + assets?: Assets; flows?: Flow[]; homeArtboardId?: NodeId; gridDefaults?: GridSettings
+Page      + guides?: Guide[]
+Artboard  + grid?: GridSettings; guides?: Guide[]; viewportHeight?: number > 0
+```
+
+- `margins` is its own `.meta({ id: 'Margins' })` object. Gradient color assets are not in 2b. If XD parity needs them, they become a new `assets.gradients` list (additive), so `ColorAsset` never turns into a union.
+- Array order is meaningful and kept: `colors`, `characterStyles` and `components` are panel order, `flows` is menu order, and `guides` is creation order. `createDocument`, `createPage` and `createNode('artboard')` write none of the new fields.
+- `viewportHeight` (vertical scrolling in Preview): the artboard scrolls when `viewportHeight < height`. Equal is written as absent, so there's one form. A command that makes `height ≤ viewportHeight` must drop `viewportHeight` in the same patch.
+
+### `validate.ts`
+
+**Document-level reference table (#88 note D).** Two new exported tables, run by `checkReferences` with no hand-written branches. Their paths are from the document root, not below `/nodes/<id>`.
+
+```ts
+export interface DocRefField {
+  field: string;
+  collect(doc: BpDocument): Ref[];
+}
+export interface DocCheck {
+  code: string;
+  check(doc: BpDocument, ctx: CheckContext): PlacementProblem[];
+}
+export const DOC_REF_FIELDS: readonly DocRefField[];
+export const DOC_CHECKS: readonly DocCheck[];
+```
+
+`DOC_REF_FIELDS` runs right after `REF_FIELDS`, with the same `dangling_ref`/`wrong_ref_type` logic and the same `badRefs` set. `DOC_CHECKS` runs after `PLACEMENT_CHECKS` and before the per-node content checks, and it drops problems at paths in `badRefs`. Export both, plus `DocRefField` and `DocCheck`, from `index.ts`, like the 2a row types (not for the plugin API).
+
+| Table              | New rows                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DOC_REF_FIELDS`   | `homeArtboardId` → `['artboard']` at `/homeArtboardId`; `flows` → `['artboard']` at `/flows/<i>/startArtboardId`; `components` → `['symbolMaster']` at `/assets/components/<j>` |
+| `DOC_CHECKS`       | `duplicate_flow_start`                                                                                                                                                          |
+| `PLACEMENT_CHECKS` | `viewport_height_out_of_range`                                                                                                                                                  |
+| step 1 (id checks) | `duplicate_id` for asset ids, flow ids and component entries (below)                                                                                                            |
+
+**Uniqueness (step 1, existing `duplicate_id`):** color and character-style asset ids share one namespace, reported at the later entry (`/assets/colors/<i>/id` or `/assets/characterStyles/<i>/id`, with colors first). Flow ids are unique at `/flows/<i>/id`. A master listed twice in `components` is reported at the later `/assets/components/<j>`. Asset and flow ids may equal node or page ids, since nothing parses ids. Names may repeat: they are labels, not keys.
+
+**New codes:**
+
+- `duplicate_flow_start`: two flows start at the same artboard (in XD, an artboard holds at most one flow starting point). Reported at every later `/flows/<i>/startArtboardId`.
+- `viewport_height_out_of_range`: `viewportHeight ≥ height`, at `/nodes/<id>/viewportHeight`. `> 0` is checked by zod (`too_small`).
+
+Refs to unreached artboards or masters (orphans or cycles) aren't reported again; the orphan is the root cause. Both new passes are O(flows + components), within #55.
+
+### Tests (#62)
+
+- **Arbitraries.** Once the node types are known, `arbDocument` generates every new field with valid refs:
+  - `assets` is omitted or set. Up to 3 colors and 2 character styles, with ids from `sequentialIds('a')`. `components` is `fc.shuffledSubarray` of the generated masters.
+  - `flows`: only when artboards exist. `fc.uniqueArray` of artboard ids (at most 3, so starts are unique), with ids from `sequentialIds('f')`.
+  - `homeArtboardId`: optional, any artboard.
+  - `gridDefaults` and artboard `grid`: each grid type is omitted or set.
+  - Page and artboard `guides`: up to 3 each.
+  - `viewportHeight`: height × `fc.double({ min: 0.01, max: 0.99 })`, omitted unless `0 < v < height`.
+- **Coverage.** Extend the 200-document coverage test to assert that every new optional field appears at least once: each of the three asset lists non-empty, `flows`, `homeArtboardId`, `gridDefaults.layout`/`.square`, page `guides`, and artboard `grid`/`guides`/`viewportHeight`.
+- **Sample and fixture.** Add to `sampleDocument()` without changing existing paths or ids:
+  - `assets`: color `c1` and character style `cs1`, `components: ['n12']`.
+  - `flows`: `f1` "Main" starts at `n1`, `f2` "Components" starts at `n11`.
+  - `homeArtboardId: 'n1'`, `gridDefaults` with both grid types, one guide on `p1`.
+  - On `n1`: `grid` (layout grid only), two guides, and `viewportHeight` below its height.
+  - Write **`fixtures/v1/document-level-2b.json`** from it. `all-node-types.json` and `all-node-types-2a.json` are **not** edited.
+- **Rejection table, one row each:**
+  - `dangling_ref`: `homeArtboardId`, a flow start, a component.
+  - `wrong_ref_type`: `homeArtboardId` → rectangle, flow start → group, component → group.
+  - `duplicate_id`: a color id reused by a character style, a flow id, a component listed twice.
+  - `duplicate_flow_start`.
+  - `viewport_height_out_of_range`: equal to `height`, and greater than `height`.
+  - Shape rows: `viewportHeight: 0` (`too_small`), guide `orientation: 'diagonal'` (`invalid_value`), unknown key in `Guide`, `columns: 0` and `1.5`, `gutter: -1`, `size: 0.5`, color asset `"red"`, `assets` without `components` (`invalid_type`), an unknown key in `gridDefaults`.
+- **JSON Schema.** Regenerate with `pnpm schema:generate` and review the new `$defs` (`Guide`, `LayoutGrid`, `Margins`, `SquareGrid`, `GridSettings`, `ColorAsset`, `CharacterStyleAsset`, `Assets`, `Flow`).
+
+### Follow-ups outside `model`
+
+The store's delete commands (#6) must keep document-level refs valid in the same patch: deleting an artboard removes the flows that start there and clears `homeArtboardId`, and deleting a master removes it from `components`. The validator reports any miss as `dangling_ref` (dev-build assertion, §3).
 
 ## Consequences and risks
 
