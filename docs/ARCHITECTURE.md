@@ -89,6 +89,8 @@ Commands are the single path for document changes, including those from import, 
 
 ## Render loop
 
+Viewport math, world transforms, bounds and hit testing (renderer slice 1) are specified in [ADR 0004](adr/0004-render-geometry-hit-testing.md).
+
 - **Scheduling.** Rendering is on demand: a frame is requested with `requestAnimationFrame` only when something is invalid (document patch, viewport change, selection or hover change, resource load). Multiple invalidations before the next frame collapse into one draw. No continuous loop while idle, except during prototype playback and animations.
 - **Surface.** One CanvasKit WebGL2 surface sized to the canvas element × `devicePixelRatio`. On WebGL context loss the surface and GPU resources are recreated from the scene graph.
 - **Viewport transform.** The view holds `zoom` and `pan`; the document→screen matrix is `scale(dpr) · translate(pan) · scale(zoom)`. All model geometry is in **document coordinates**; only the renderer and pointer handling know about screen space.

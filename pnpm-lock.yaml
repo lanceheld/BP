@@ -122,6 +122,10 @@ importers:
       '@bp/model':
         specifier: workspace:*
         version: link:../model
+    devDependencies:
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
 
   packages/ui:
     dependencies:
