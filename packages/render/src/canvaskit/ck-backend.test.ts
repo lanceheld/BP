@@ -1,0 +1,249 @@
+import type { BpDocument } from '@bp/model';
+import { solidPaint } from '@bp/model';
+import type { CanvasKit, Surface } from 'canvaskit-wasm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { drawScene } from '../draw/draw-scene';
+import { fill, makeDoc, PAGE, stroke, translateM, type TestDoc } from '../test-helpers';
+import { CanvasKitBackend } from './ck-backend';
+import { loadNodeCanvasKit } from './node-canvaskit';
+
+let ck: CanvasKit;
+beforeAll(async () => {
+  ck = await loadNodeCanvasKit();
+}, 30_000);
+
+type Px = [number, number, number, number];
+
+/** Draws a page into a CPU surface and returns a pixel reader (RGBA, 0..255). */
+function render(doc: BpDocument, size = 100, dpr = 1, backend = new CanvasKitBackend(ck)) {
+  const surface = ck.MakeSurface(size * dpr, size * dpr) as Surface;
+  backend.begin(surface.getCanvas());
+  drawScene(backend, doc, PAGE, { viewport: { zoom: 1, panX: 0, panY: 0 }, dpr, cssWidth: size, cssHeight: size });
+  surface.flush();
+  const info = {
+    width: size * dpr,
+    height: size * dpr,
+    colorType: ck.ColorType.RGBA_8888,
+    alphaType: ck.AlphaType.Unpremul,
+    colorSpace: ck.ColorSpace.SRGB,
+  };
+  const pixels = surface.getCanvas().readPixels(0, 0, info) as Uint8Array;
+  backend.end();
+  surface.delete();
+  return {
+    px(x: number, y: number): Px {
+      const i = (Math.floor(y * dpr) * size * dpr + Math.floor(x * dpr)) * 4;
+      return [pixels[i] ?? -1, pixels[i + 1] ?? -1, pixels[i + 2] ?? -1, pixels[i + 3] ?? -1];
+    },
+  };
+}
+
+function expectColor(actual: Px, expected: Px, tolerance = 3): void {
+  actual.forEach((v, i) => expect(Math.abs(v - (expected[i] as number))).toBeLessThanOrEqual(tolerance));
+}
+
+const PASTEBOARD: Px = [0xe5, 0xe5, 0xe5, 255];
+const RED: Px = [255, 0, 0, 255];
+const BLACK: Px = [0, 0, 0, 255];
+
+function one(t: TestDoc) {
+  return render(t.doc);
+}
+
+describe('CanvasKitBackend (CPU surface)', () => {
+  it('draws the pasteboard and a filled rect', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 40, height: 40, fills: fill(), strokes: [], transform: translateM(10, 10) });
+    const r = one(t);
+    expectColor(r.px(5, 5), PASTEBOARD);
+    expectColor(r.px(30, 30), RED);
+    expectColor(r.px(60, 60), PASTEBOARD);
+  });
+
+  it('scales to the device pixel ratio', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 40, height: 40, fills: fill(), strokes: [], transform: translateM(10, 10) });
+    const r = render(t.doc, 100, 2);
+    expectColor(r.px(30, 30), RED);
+    expectColor(r.px(9, 30), PASTEBOARD);
+    expectColor(r.px(51, 30), PASTEBOARD);
+  });
+
+  it('rounds corners and clamps overlapping radii', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 60, height: 60, cornerRadius: [30, 30, 30, 30], fills: fill(), strokes: [] });
+    t.add('rectangle', 'big', {
+      width: 40,
+      height: 20,
+      cornerRadius: [500, 500, 500, 500],
+      fills: fill(),
+      strokes: [],
+      transform: translateM(0, 70),
+    });
+    const r = one(t);
+    expectColor(r.px(1, 1), PASTEBOARD);
+    expectColor(r.px(30, 30), RED);
+    expectColor(r.px(1, 71), PASTEBOARD);
+    expectColor(r.px(20, 71), RED);
+    expectColor(r.px(20, 80), RED);
+  });
+
+  it('draws inside, center and outside strokes in their bands', () => {
+    const t = makeDoc();
+    const box = (id: string, x: number, align: 'inside' | 'center' | 'outside') =>
+      t.add('rectangle', id, {
+        width: 30,
+        height: 30,
+        fills: [],
+        strokes: [stroke(10, align)],
+        transform: translateM(x, 35),
+      });
+    box('in', 20, 'inside');
+    box('mid', 60, 'center');
+    box('out', 120, 'outside');
+    const r = render(t.doc, 200);
+    // Inside: band [20, 30) of the left edge at x=20; nothing left of the edge.
+    expectColor(r.px(24, 50), BLACK);
+    expectColor(r.px(16, 50), PASTEBOARD);
+    expectColor(r.px(35, 50), PASTEBOARD);
+    // Center: band 55..65 around the edge x=60.
+    expectColor(r.px(57, 50), BLACK);
+    expectColor(r.px(63, 50), BLACK);
+    expectColor(r.px(52, 50), PASTEBOARD);
+    expectColor(r.px(68, 50), PASTEBOARD);
+    // Outside: band 110..120 left of x=120, nothing inside.
+    expectColor(r.px(115, 50), BLACK);
+    expectColor(r.px(125, 50), PASTEBOARD);
+    expectColor(r.px(105, 50), PASTEBOARD);
+  });
+
+  it('clips to a mask and paints a radial gradient from its center', () => {
+    const t = makeDoc();
+    t.add('group', 'g');
+    t.add('ellipse', 'm', { width: 40, height: 40, fills: fill(), strokes: [], transform: translateM(30, 30) }, 'g');
+    t.add(
+      'rectangle',
+      'r',
+      {
+        width: 100,
+        height: 100,
+        strokes: [],
+        fills: [
+          {
+            type: 'radial',
+            visible: true,
+            center: [0.5, 0.5],
+            radius: [0.5, 0.5],
+            stops: [
+              { offset: 0, color: '#ff0000ff' },
+              { offset: 1, color: '#0000ffff' },
+            ],
+          },
+        ],
+      },
+      'g',
+    );
+    (t.doc.nodes.g as { maskId?: string }).maskId = 'm';
+    const r = one(t);
+    expectColor(r.px(50, 50), [255, 0, 0, 255], 8);
+    expectColor(r.px(10, 10), PASTEBOARD);
+    expectColor(r.px(50, 5), PASTEBOARD);
+  });
+
+  it('blends a translucent group', () => {
+    const t = makeDoc();
+    t.add('group', 'g', { opacity: 0.5 });
+    t.add('rectangle', 'r', { width: 50, height: 50, fills: fill(), strokes: [] }, 'g');
+    const p = one(t).px(25, 25);
+    // 50% red over the pasteboard.
+    expectColor(p, [Math.round((255 + 0xe5) / 2), Math.round(0xe5 / 2), Math.round(0xe5 / 2), 255]);
+  });
+
+  it('fills a path with the even-odd rule', () => {
+    const t = makeDoc();
+    t.add('path', 'p', {
+      d: 'M 0 0 L 60 0 L 60 60 L 0 60 Z M 15 15 L 45 15 L 45 45 L 15 45 Z',
+      fills: fill(),
+      strokes: [],
+      fillRule: 'evenodd',
+    });
+    const r = one(t);
+    expectColor(r.px(5, 5), RED);
+    expectColor(r.px(30, 30), PASTEBOARD);
+  });
+
+  it('draws dashed lines and clips artboard content', () => {
+    const t = makeDoc();
+    t.add('artboard', 'a', { width: 50, height: 50, fills: [solidPaint('#ffffffff')], strokes: [], clipContent: true });
+    t.add(
+      'rectangle',
+      'over',
+      { width: 200, height: 20, fills: fill(), strokes: [], transform: translateM(0, 10) },
+      'a',
+    );
+    t.add('line', 'l', {
+      x1: 0,
+      y1: 0,
+      x2: 100,
+      y2: 0,
+      strokes: [{ ...stroke(4, 'center'), dash: [10, 10] }],
+      transform: translateM(0, 80),
+    });
+    const r = one(t);
+    expectColor(r.px(25, 20), RED);
+    expectColor(r.px(75, 20), PASTEBOARD);
+    expectColor(r.px(25, 40), [255, 255, 255, 255]);
+    expectColor(r.px(5, 80), BLACK);
+    expectColor(r.px(15, 80), PASTEBOARD);
+  });
+
+  it('leaves no CanvasKit objects behind after a frame, and none after dispose', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { fills: fill(), strokes: [stroke(4, 'inside')] });
+    t.add('path', 'p', { d: 'M 0 0 L 50 50 L 0 50 Z', fills: fill(), strokes: [stroke(2)] });
+    t.add('group', 'g', { opacity: 0.5 });
+    t.add('rectangle', 'r2', { fills: fill(), strokes: [], transform: translateM(50, 50) }, 'g');
+    const backend = new CanvasKitBackend(ck);
+    render(t.doc, 100, 1, backend);
+    // Only the cached paths remain (the path node's fill/stroke shapes share one entry).
+    expect(backend.liveObjects).toBe(1);
+    backend.dispose();
+    expect(backend.liveObjects).toBe(0);
+  });
+
+  it('refuses to draw outside a frame', () => {
+    expect(() => new CanvasKitBackend(ck).save()).toThrow('outside a frame');
+  });
+
+  it('drops cached paths that went unused once the cache is large', () => {
+    const backend = new CanvasKitBackend(ck);
+    const surface = ck.MakeSurface(10, 10) as Surface;
+    const keys = Array.from({ length: 600 }, () => ({}));
+    const shape = (key: object) => ({
+      kind: 'path' as const,
+      key,
+      commands: [
+        { type: 'M' as const, x: 0, y: 0 },
+        { type: 'L' as const, x: 5, y: 5 },
+      ],
+      fillRule: 'nonzero' as const,
+    });
+    const paint = {
+      style: 'fill' as const,
+      shader: { type: 'solid' as const, color: [1, 0, 0, 1] as [number, number, number, number] },
+      opacity: 1,
+    };
+    backend.begin(surface.getCanvas());
+    keys.forEach((k) => backend.drawShape(shape(k), paint));
+    backend.end();
+    expect(backend.liveObjects).toBe(600);
+    backend.begin(surface.getCanvas());
+    backend.drawShape(shape(keys[0] as object), paint);
+    backend.end();
+    expect(backend.liveObjects).toBe(1);
+    backend.dispose();
+    surface.delete();
+  });
+});
+
+afterAll(() => undefined);

@@ -1,0 +1,688 @@
+{
+  "id": "render-basic",
+  "nodes": {
+    "board": {
+      "blendMode": "normal",
+      "children": [
+        "solid",
+        "rounded",
+        "oval",
+        "rotated",
+        "strokeInside",
+        "strokeCenter",
+        "strokeOutside",
+        "gradient",
+        "halfGroup",
+        "hidden",
+        "masked",
+        "grid",
+        "overflow"
+      ],
+      "clipContent": true,
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ffffffff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 500,
+      "id": "board",
+      "locked": false,
+      "name": "Artboard",
+      "opacity": 1,
+      "strokes": [
+        {
+          "align": "inside",
+          "cap": "butt",
+          "dash": [],
+          "dashOffset": 0,
+          "join": "miter",
+          "miterLimit": 4,
+          "paint": {
+            "color": "#000000ff",
+            "type": "solid",
+            "visible": true
+          },
+          "visible": true,
+          "width": 4
+        }
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        100,
+        100
+      ],
+      "type": "artboard",
+      "visible": true,
+      "width": 600
+    },
+    "cell": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff00ffff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 35,
+      "id": "cell",
+      "locked": false,
+      "name": "cell",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 80
+    },
+    "gradient": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "end": [
+            1,
+            0.5
+          ],
+          "start": [
+            0,
+            0.5
+          ],
+          "stops": [
+            {
+              "color": "#ff0000ff",
+              "offset": 0
+            },
+            {
+              "color": "#0000ffff",
+              "offset": 1
+            }
+          ],
+          "type": "linear",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "gradient",
+      "locked": false,
+      "name": "gradient",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        20,
+        240
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 100
+    },
+    "grid": {
+      "blendMode": "normal",
+      "children": [
+        "cell"
+      ],
+      "colGap": 20,
+      "columns": 3,
+      "effects": [],
+      "height": 100,
+      "id": "grid",
+      "locked": false,
+      "name": "grid",
+      "opacity": 1,
+      "overrides": {},
+      "rowGap": 10,
+      "rows": 2,
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        20,
+        340
+      ],
+      "type": "repeatGrid",
+      "visible": true,
+      "width": 300
+    },
+    "halfGroup": {
+      "blendMode": "normal",
+      "children": [
+        "halfRect"
+      ],
+      "effects": [],
+      "id": "halfGroup",
+      "locked": false,
+      "name": "halfGroup",
+      "opacity": 0.5,
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        160,
+        240
+      ],
+      "type": "group",
+      "visible": true
+    },
+    "halfRect": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff0000ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "halfRect",
+      "locked": false,
+      "name": "halfRect",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 60
+    },
+    "hidden": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff0000ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "hidden",
+      "locked": false,
+      "name": "hidden",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        260,
+        240
+      ],
+      "type": "rectangle",
+      "visible": false,
+      "width": 60
+    },
+    "loose": {
+      "blendMode": "normal",
+      "effects": [],
+      "fills": [
+        {
+          "color": "#00aaffff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 100,
+      "id": "loose",
+      "locked": false,
+      "name": "loose",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        900,
+        200
+      ],
+      "type": "ellipse",
+      "visible": true,
+      "width": 100
+    },
+    "maskShape": {
+      "blendMode": "normal",
+      "effects": [],
+      "fills": [
+        {
+          "color": "#0000ffff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "maskShape",
+      "locked": false,
+      "name": "maskShape",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "type": "ellipse",
+      "visible": true,
+      "width": 60
+    },
+    "masked": {
+      "blendMode": "normal",
+      "children": [
+        "maskedRect",
+        "maskShape"
+      ],
+      "effects": [],
+      "id": "masked",
+      "locked": false,
+      "maskId": "maskShape",
+      "name": "masked",
+      "opacity": 1,
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        340,
+        240
+      ],
+      "type": "group",
+      "visible": true
+    },
+    "maskedRect": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff0000ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "maskedRect",
+      "locked": false,
+      "name": "maskedRect",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 100
+    },
+    "oval": {
+      "blendMode": "normal",
+      "effects": [],
+      "fills": [
+        {
+          "color": "#0000ffff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "oval",
+      "locked": false,
+      "name": "oval",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        220,
+        20
+      ],
+      "type": "ellipse",
+      "visible": true,
+      "width": 80
+    },
+    "overflow": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff0000ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 100,
+      "id": "overflow",
+      "locked": false,
+      "name": "overflow",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        560,
+        440
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 100
+    },
+    "rotated": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff8800ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "rotated",
+      "locked": false,
+      "name": "rotated",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        0.7071067811865476,
+        0.7071067811865476,
+        -0.7071067811865476,
+        0.7071067811865476,
+        350,
+        7.573593128807147
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 60
+    },
+    "rounded": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        20,
+        20,
+        20,
+        20
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#00c800ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "rounded",
+      "locked": false,
+      "name": "rounded",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        120,
+        20
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 80
+    },
+    "solid": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [
+        {
+          "color": "#ff0000ff",
+          "type": "solid",
+          "visible": true
+        }
+      ],
+      "height": 60,
+      "id": "solid",
+      "locked": false,
+      "name": "solid",
+      "opacity": 1,
+      "strokes": [],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        20,
+        20
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 80
+    },
+    "strokeCenter": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [],
+      "height": 60,
+      "id": "strokeCenter",
+      "locked": false,
+      "name": "strokeCenter",
+      "opacity": 1,
+      "strokes": [
+        {
+          "align": "center",
+          "cap": "butt",
+          "dash": [],
+          "dashOffset": 0,
+          "join": "miter",
+          "miterLimit": 4,
+          "paint": {
+            "color": "#000000ff",
+            "type": "solid",
+            "visible": true
+          },
+          "visible": true,
+          "width": 10
+        }
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        140,
+        120
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 80
+    },
+    "strokeInside": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [],
+      "height": 60,
+      "id": "strokeInside",
+      "locked": false,
+      "name": "strokeInside",
+      "opacity": 1,
+      "strokes": [
+        {
+          "align": "inside",
+          "cap": "butt",
+          "dash": [],
+          "dashOffset": 0,
+          "join": "miter",
+          "miterLimit": 4,
+          "paint": {
+            "color": "#000000ff",
+            "type": "solid",
+            "visible": true
+          },
+          "visible": true,
+          "width": 10
+        }
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        20,
+        120
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 80
+    },
+    "strokeOutside": {
+      "blendMode": "normal",
+      "cornerRadius": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "effects": [],
+      "fills": [],
+      "height": 60,
+      "id": "strokeOutside",
+      "locked": false,
+      "name": "strokeOutside",
+      "opacity": 1,
+      "strokes": [
+        {
+          "align": "outside",
+          "cap": "butt",
+          "dash": [],
+          "dashOffset": 0,
+          "join": "miter",
+          "miterLimit": 4,
+          "paint": {
+            "color": "#000000ff",
+            "type": "solid",
+            "visible": true
+          },
+          "visible": true,
+          "width": 10
+        }
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        1,
+        280,
+        120
+      ],
+      "type": "rectangle",
+      "visible": true,
+      "width": 80
+    }
+  },
+  "pages": [
+    {
+      "children": [
+        "board",
+        "loose"
+      ],
+      "id": "page1",
+      "name": "Page 1"
+    }
+  ],
+  "resources": {},
+  "schemaVersion": 1
+}
