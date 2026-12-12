@@ -6,6 +6,15 @@ import { parseColor } from './paint';
 /** Model blur values become Gaussian sigmas with this factor (CSS: blur radius = 2 sigma). ADR 0006 §1. */
 export const BLUR_SIGMA_PER_UNIT = 0.5;
 
+/** Most visible drop shadows, and most inner shadows, drawn per node; later ones are ignored (ADR 0006 §2). */
+export const MAX_SHADOWS_PER_KIND = 4;
+
+/** Sigmas are clamped to this (3 sigma = 300 px of blur covers any real use, and keeps the cost of a frame bounded). */
+export const MAX_SIGMA = 100;
+
+/** Shadow offsets are clamped to +-this many parent units. */
+export const MAX_OFFSET = 100_000;
+
 /** Brightness of a background blur is clamped to this many percent either way. */
 export const MAX_BRIGHTNESS = 100;
 
@@ -41,12 +50,20 @@ const EMPTY: EffectsPlan = { filter: null, backdrop: null, outset: NO_OUTSET };
 
 const cache = new WeakMap<readonly Effect[], EffectsPlan>();
 
+const clamp = (v: number, lo: number, hi: number): number => (Number.isNaN(v) ? 0 : Math.max(lo, Math.min(hi, v)));
+const sigmaOf = (units: number): number => clamp(units * BLUR_SIGMA_PER_UNIT, 0, MAX_SIGMA);
+
 function shadowOf(e: Effect & { type: 'dropShadow' | 'innerShadow' }): ShadowSpec | null {
   const color = parseColor(e.color);
   if (!e.visible || !(color[3] > 0)) {
     return null;
   }
-  return { dx: e.x, dy: e.y, sigma: e.blur * BLUR_SIGMA_PER_UNIT, color };
+  return {
+    dx: clamp(e.x, -MAX_OFFSET, MAX_OFFSET),
+    dy: clamp(e.y, -MAX_OFFSET, MAX_OFFSET),
+    sigma: sigmaOf(e.blur),
+    color,
+  };
 }
 
 function build(effects: readonly Effect[]): EffectsPlan {
@@ -62,20 +79,21 @@ function build(effects: readonly Effect[]): EffectsPlan {
       case 'innerShadow':
       case 'dropShadow': {
         const s = shadowOf(e);
-        if (s !== null) {
-          (e.type === 'innerShadow' ? innerShadows : dropShadows).push(s);
+        const list = e.type === 'innerShadow' ? innerShadows : dropShadows;
+        if (s !== null && list.length < MAX_SHADOWS_PER_KIND) {
+          list.push(s);
         }
         break;
       }
       case 'objectBlur': {
-        const sigma = e.amount * BLUR_SIGMA_PER_UNIT;
+        const sigma = sigmaOf(e.amount);
         variance += sigma * sigma;
         break;
       }
       case 'backgroundBlur':
         if (backdrop === null && e.amount > 0) {
           backdrop = {
-            sigma: e.amount * BLUR_SIGMA_PER_UNIT,
+            sigma: sigmaOf(e.amount),
             brightness: Math.max(-MAX_BRIGHTNESS, Math.min(MAX_BRIGHTNESS, e.brightness)),
             opacity: e.opacity,
           };
@@ -83,7 +101,7 @@ function build(effects: readonly Effect[]): EffectsPlan {
         break;
     }
   }
-  const blurSigma = Math.sqrt(variance);
+  const blurSigma = Math.min(MAX_SIGMA, Math.sqrt(variance));
   const hasFilter = innerShadows.length > 0 || dropShadows.length > 0 || blurSigma > 0;
   if (!hasFilter && backdrop === null) {
     return EMPTY;

@@ -68,6 +68,14 @@ Don't guess. Label the issue or PR `needs-human`, explain the question in a comm
 - **Before merge:** every review comment is addressed (fixed, replied to and resolved) before a PR is labeled `ready-to-merge`. Until CI exists (#4), paste the summary of a local `pnpm lint && pnpm typecheck && pnpm test` run (and `pnpm e2e` once it exists) into the PR; after that, green CI is required.
 - **Merging:** agents never merge. Lance merges. Nobody pushes directly to `main`, force-pushes to it or rewrites published history.
 - **Tests:** every change ships with the tests listed in its issue's **Tests** section, following the conventions in #62.
+- **Golden images:** the renderer is checked against reference PNGs in `packages/render/goldens/`, one per node type, fill, stroke alignment, blend mode and effect. `pnpm test` renders each case on a CPU CanvasKit surface and compares it with its PNG (see [ADR 0006](docs/adr/0006-render-effects-blend-goldens.md)).
+  - **A diff is expected** when you change how something renders on purpose, or when `canvaskit-wasm` is bumped (a bump regenerates every golden in the same PR). Any other diff is a bug.
+  - **To update:** run `pnpm goldens:update`, then open the changed PNGs and check them by eye before you commit; a golden of a wrong render is worse than none. Reviewers open the PNGs too.
+  - **After a failure,** look in `packages/render/.golden-diff/` (git-ignored): `<name>.actual.png` and `<name>.diff.png`. The failure message gives the number of differing pixels.
+  - **Linux is the reference.** Goldens are generated on Linux, and CI (`ubuntu-latest`) is the judge if platforms ever differ.
+  - **Cases are deterministic:** no text and no image resources (fonts and decoders vary), fixed size, zoom 1, DPR 1, fixed ids.
+  - **Size budget:** at most 12 KB per file and 400 KB for the whole folder; the test enforces it.
+  - **A missing golden fails** (nothing is created silently), and so does a PNG that no case uses (a stale file).
 - **Commands** (available once the monorepo scaffold, #3, lands):
   - `pnpm lint && pnpm typecheck && pnpm test` before every PR
   - `pnpm e2e` for the Playwright tests, run against the web and desktop builds in Chromium, WebKit and Firefox. A fresh checkout needs `pnpm exec playwright install` once first (add `--with-deps` on Linux if system packages are missing)

@@ -97,12 +97,12 @@ Viewport math, world transforms, bounds and hit testing (renderer slice 1) are s
 - **Draw.** Each frame:
   1. compute the damaged region: the union of old and new screen bounds of invalidated nodes, or the full viewport after a pan/zoom/resize;
   2. clip to the damaged region (dirty-rect), or clear everything when the region is large; start with full redraws and add dirty-rects once #55 benchmarks justify it;
-  3. walk pages → artboards → nodes in z-order, culling nodes whose bounds miss the clip, and emit CanvasKit calls: paths, fills/strokes/gradients via `Paint`/`Shader`, effects via `ImageFilter`/`MaskFilter`, blend modes, text via the Paragraph API, booleans via PathOps (cached per node);
+  3. walk pages → artboards → nodes in z-order, culling nodes whose bounds miss the clip, and emit CanvasKit calls: paths, fills/strokes/gradients via `Paint`/`Shader`, effects (shadows and blurs) via image and color filters on a layer, not `MaskFilter` ([ADR 0006](adr/0006-render-effects-blend-goldens.md)), blend modes, text via the Paragraph API, booleans via PathOps (cached per node);
   4. draw overlays in screen space on top: selection boxes, handles, guides, smart-guide measurements, hover outlines;
   5. flush.
 - **Caching.** Per-node caches (built paths, paragraphs, optionally recorded `SkPicture`s for complex groups) are keyed by node id and invalidated from patches.
 - **Hit testing.** The pointer position is converted to document coordinates with the inverse view matrix. Candidate nodes come from a spatial index of document-space bounds (rebuilt incrementally from patches), then are tested precisely (path contains, stroke width, text bounds) top-down in z-order. Handle and overlay hits are tested first, in screen space, so handle size is independent of zoom.
-- **Headless.** The same draw code runs against a CPU CanvasKit surface in Node for golden-image tests (#62) and for raster export. Golden images are generated only on pinned Linux CI; on-screen output across webviews is expected to be visually consistent, not bit-exact.
+- **Headless.** The same draw code runs against a CPU CanvasKit surface in Node for golden-image tests (#62) and for raster export. Golden images (`packages/render/goldens`, workflow in [CONTRIBUTING.md](../CONTRIBUTING.md) and [ADR 0006](adr/0006-render-effects-blend-goldens.md)) are generated on Linux, and Linux CI is the reference; on-screen output across webviews is expected to be visually consistent, not bit-exact.
 
 ## Platform abstraction
 

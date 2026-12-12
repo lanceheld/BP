@@ -836,6 +836,29 @@ describe('effects on containers, masks and culling', () => {
     expect(b.draws).toHaveLength(1);
   });
 
+  it('draws a cell whose shadow reaches the screen from off screen, and not one whose shadow misses it', () => {
+    const make = (x: number) => {
+      const t = makeDoc();
+      t.add('rectangle', 'cell', {
+        width: 20,
+        height: 20,
+        fills: fill(),
+        strokes: [],
+        effects: [{ ...SHADOW, x, y: 0, blur: 0 }],
+      });
+      t.doc.pages[0]?.children.splice(0);
+      t.add('repeatGrid', 'grid', { children: ['cell'], width: 100, height: 20, columns: 5, rows: 1 });
+      return t;
+    };
+    const frame = { ...FRAME, viewport: { zoom: 1, panX: -35, panY: 0 } };
+    const layers = (b: RecordingBackend) => b.calls.filter((c) => c.op === 'saveLayer').length;
+    expect(layers(run(make(30), frame))).toBe(5);
+    // Without the shadow reaching right, cell 0 (0..20) is off screen.
+    expect(layers(run(make(0), frame))).toBe(4);
+    // A shadow cast to the left brings in the cells to the right of the view.
+    expect(layers(run(make(-30), { ...frame, cssWidth: 40 }))).toBeGreaterThan(0);
+  });
+
   it('draws the template effects in every repeat grid cell', () => {
     const t = makeDoc();
     t.add('rectangle', 'cell', { width: 20, height: 20, fills: fill(), strokes: [], effects: [SHADOW] });

@@ -1,6 +1,15 @@
 import type { Effect } from '@bp/model';
 import { describe, expect, it } from 'vitest';
-import { BLUR_SIGMA_PER_UNIT, effectOutset, effectsFor, growRect, isZeroOutset } from './effects';
+import {
+  BLUR_SIGMA_PER_UNIT,
+  MAX_OFFSET,
+  MAX_SHADOWS_PER_KIND,
+  MAX_SIGMA,
+  effectOutset,
+  effectsFor,
+  growRect,
+  isZeroOutset,
+} from './effects';
 
 interface ShadowProps {
   visible?: boolean;
@@ -134,5 +143,45 @@ describe('growRect', () => {
       width: 24,
       height: 26,
     });
+  });
+});
+
+describe('limits', () => {
+  it('keeps only the first 4 visible shadows of each kind', () => {
+    const many = [
+      ...Array.from({ length: 1000 }, (_, i) => drop({ x: i })),
+      ...Array.from({ length: 1000 }, (_, i) => inner({ x: i })),
+      drop({ visible: false }),
+    ];
+    const f = effectsFor(many).filter;
+    expect(f?.dropShadows).toHaveLength(MAX_SHADOWS_PER_KIND);
+    expect(f?.innerShadows).toHaveLength(MAX_SHADOWS_PER_KIND);
+    expect(f?.dropShadows[0]?.dx).toBe(0);
+  });
+
+  it('counts hidden shadows before the cap, not after', () => {
+    const list = [...Array.from({ length: 50 }, () => drop({ visible: false })), drop({ x: 7 })];
+    expect(effectsFor(list).filter?.dropShadows).toHaveLength(1);
+  });
+
+  it('clamps huge and non-finite values and keeps the outset finite', () => {
+    const big = 1e308;
+    const plan = effectsFor([
+      drop({ x: big, y: -big, blur: big }),
+      inner({ x: big, y: big, blur: big }),
+      objectBlur(big),
+      objectBlur(big),
+      glass({ amount: big, brightness: big }),
+      drop({ x: Number.NaN, blur: Number.NaN }),
+    ]);
+    expect(plan.filter?.blurSigma).toBe(MAX_SIGMA);
+    expect(plan.backdrop?.sigma).toBe(MAX_SIGMA);
+    for (const s of [...(plan.filter?.dropShadows ?? []), ...(plan.filter?.innerShadows ?? [])]) {
+      expect(Math.abs(s.dx)).toBeLessThanOrEqual(MAX_OFFSET);
+      expect(Math.abs(s.dy)).toBeLessThanOrEqual(MAX_OFFSET);
+      expect(s.sigma).toBeLessThanOrEqual(MAX_SIGMA);
+    }
+    const o = effectOutset([drop({ x: big, blur: big }), objectBlur(big)]);
+    expect(Object.values(o).every(Number.isFinite)).toBe(true);
   });
 });

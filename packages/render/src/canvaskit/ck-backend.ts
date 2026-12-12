@@ -222,20 +222,28 @@ export class CanvasKitBackend implements DrawBackend {
     return cur;
   }
 
-  /** Paints a shadow on the inside edge: the blurred, offset inverse alpha, tinted, clipped to the content. */
-  private innerShadow(s: ShadowSpec, input: ImageFilter | null): ImageFilter {
+  /**
+   * Paints a shadow on the inside edge: the blurred, offset inverse alpha of the layer, tinted, clipped to the
+   * content and put on top of `below`. The shadow reads the layer itself (`null` input), never `below`: compositing
+   * with `SrcATop` keeps the alpha, so the result is the same, and each filter is used once, so the cost stays
+   * linear in the number of shadows instead of doubling with each one.
+   */
+  private innerShadow(s: ShadowSpec, below: ImageFilter | null): ImageFilter {
     const { ck } = this;
     const invert = this.track(ck.ColorFilter.MakeMatrix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 1]));
-    const inverted = this.track(ck.ImageFilter.MakeColorFilter(invert, input));
+    const inverted = this.track(ck.ImageFilter.MakeColorFilter(invert, null));
     const offset = this.track(ck.ImageFilter.MakeOffset(s.dx, s.dy, inverted));
     const blurred = this.track(ck.ImageFilter.MakeBlur(s.sigma, s.sigma, ck.TileMode.Decal, offset));
     const tintFilter = this.track(ck.ColorFilter.MakeBlend(Float32Array.from(s.color), ck.BlendMode.SrcIn));
     const tint = this.track(ck.ImageFilter.MakeColorFilter(tintFilter, blurred));
-    return this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcATop, input, tint));
+    return this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcATop, below, tint));
   }
 
   private track<T extends Deletable>(object: T): T {
-    this.frameObjects.push(object);
+    // Skia returns null for a filter it can't build; there is nothing to delete then.
+    if (object !== null && object !== undefined) {
+      this.frameObjects.push(object);
+    }
     return object;
   }
 

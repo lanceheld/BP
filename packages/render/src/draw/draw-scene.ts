@@ -348,7 +348,15 @@ function drawRepeatGrid(
     return;
   }
   // The visible area in the grid's own space decides which cells to draw.
-  const local = transformRect(inverse, ctx.visible);
+  // Grown by the template's effect outset (flipped: a shadow cast to the right comes from a cell on the left).
+  const out = effectsFor(ctx.doc.nodes[templateId]?.effects ?? []).outset;
+  const seen = transformRect(inverse, ctx.visible);
+  const local = {
+    x: seen.x - out.right,
+    y: seen.y - out.bottom,
+    width: seen.width + out.left + out.right,
+    height: seen.height + out.top + out.bottom,
+  };
   const [c0, c1] = cellRange(local.x, local.x + local.width, layout.x, layout.cellWidth, layout.pitchX, node.columns);
   const [r0, r1] = cellRange(local.y, local.y + local.height, layout.y, layout.cellHeight, layout.pitchY, node.rows);
   inContainer(ctx, node, box, () => {

@@ -372,4 +372,37 @@ describe('CanvasKitBackend effects and blend modes (CPU surface)', () => {
   });
 });
 
+describe('CanvasKitBackend with hostile effects', () => {
+  it('renders 1000 shadows and 1e308 values, and still renders a normal case afterwards', () => {
+    const big = 1e308;
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 30,
+      height: 30,
+      fills: fill(),
+      strokes: [],
+      effects: [
+        { type: 'dropShadow', visible: true, color: '#000000ff', x: big, y: big, blur: big },
+        { type: 'innerShadow', visible: true, color: '#000000ff', x: -big, y: big, blur: big },
+        { type: 'objectBlur', visible: true, amount: big },
+        { type: 'objectBlur', visible: true, amount: big },
+        { type: 'backgroundBlur', visible: true, amount: big, brightness: big, opacity: 1 },
+        ...Array.from({ length: 1000 }, (_, i) => ({
+          type: i % 2 === 0 ? 'dropShadow' : 'innerShadow',
+          visible: true,
+          color: '#000000ff',
+          x: i,
+          y: i,
+          blur: 2,
+        })),
+      ],
+    } as never);
+    expect(() => render(t.doc)).not.toThrow();
+
+    const plain = makeDoc();
+    plain.add('rectangle', 'r', { width: 40, height: 40, fills: fill(), strokes: [], transform: translateM(10, 10) });
+    expectColor(render(plain.doc).px(30, 30), RED);
+  }, 30_000);
+});
+
 afterAll(() => undefined);
