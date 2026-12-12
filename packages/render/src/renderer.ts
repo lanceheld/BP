@@ -151,6 +151,23 @@ export class Renderer {
     return this.scheduler.whenIdle();
   }
 
+  /** The RGBA of one device pixel as the surface holds it, for diagnostics; `null` when there is no surface. */
+  readPixel(x: number, y: number): number[] | null {
+    if (this.handle === null) {
+      return null;
+    }
+    const { ck } = this;
+    const info = {
+      width: 1,
+      height: 1,
+      colorType: ck.ColorType.RGBA_8888,
+      alphaType: ck.AlphaType.Unpremul,
+      colorSpace: ck.ColorSpace.SRGB,
+    };
+    const px = this.handle.surface.getCanvas().readPixels(x, y, info);
+    return px === null || px === undefined ? null : Array.from(px.slice(0, 4) as ArrayLike<number>);
+  }
+
   /** Whether the WebGL context is currently lost. */
   get contextLost(): boolean {
     return this.lost;

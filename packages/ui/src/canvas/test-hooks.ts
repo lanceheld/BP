@@ -11,6 +11,8 @@ export interface BpTestHooks {
   backendKind(): string;
   /** Why the software renderer is in use, or `''`. */
   backendNote(): string;
+  /** The surface's own RGBA at a device pixel (diagnostics for failures that only show in screenshots). */
+  readPixel(x: number, y: number): number[] | null;
   /** Loses the WebGL context, restores it shortly after, and resolves once the renderer has recovered. */
   loseContext(): Promise<void>;
 }
@@ -46,6 +48,7 @@ export function attachTestHooks(renderer: Renderer): void {
     whenIdle: () => require_().whenIdle(),
     backendKind: () => current?.backendKind ?? '',
     backendNote: () => current?.backendNote ?? '',
+    readPixel: (x, y) => require_().readPixel(x, y),
     loseContext() {
       const canvas = require_().element;
       const gl = canvas.getContext('webgl2');

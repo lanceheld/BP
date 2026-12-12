@@ -21,6 +21,7 @@ declare global {
       whenIdle(): Promise<void>;
       backendKind(): string;
       backendNote(): string;
+      readPixel(x: number, y: number): number[] | null;
       loseContext(): Promise<void>;
     };
   }
@@ -68,8 +69,21 @@ async function expectSamples(page: Page, dpr: number): Promise<void> {
       ? [`${s.name}: got ${got.join(',')}, want ${s.rgb.join(',')} at ${points[i]?.x},${points[i]?.y}`]
       : [];
   });
+  let diagnostics: unknown = null;
+  if (failures.length > 0) {
+    // What the surface holds versus what the screenshot shows, and whether waiting for more frames helps.
+    const first = points[0] ?? { x: 0, y: 0 };
+    const surface = await page.evaluate(({ x, y }) => window.__bpTest?.readPixel(x, y), first);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const later = await samplePng(page, await page.getByTestId('canvas').screenshot(), [first]);
+    diagnostics = { point: first, surface, screenshotAfterTwoFrames: later[0] };
+  }
   // Errors from drawing arrive after the frame, so they are checked here rather than in `open`.
-  expect({ errors: pageErrors.get(page), failures }).toEqual({ errors: [], failures: [] });
+  expect({ errors: pageErrors.get(page), failures, diagnostics }).toEqual({
+    errors: [],
+    failures: [],
+    diagnostics: null,
+  });
 }
 
 for (const dpr of [1, 2]) {
