@@ -36,3 +36,11 @@ export {
   type RepeatGridLayout,
 } from './geometry/bounds';
 export { DEFAULT_HIT_TOLERANCE_PX, hitTest, type HitOptions, type HitResult } from './hit-test';
+export { loadCanvasKit } from './canvaskit/load';
+export { Renderer, type DeviceSize, type RendererOptions } from './renderer';
+export type { BackendChoice, BackendKind } from './canvaskit/surface';
+export { FrameScheduler, type SchedulerOptions } from './scheduler';
+export { drawScene } from './draw/draw-scene';
+export { PASTEBOARD_COLOR } from './draw/theme';
+export type { DrawBackend, FrameInfo, PaintSpec, RGBA, ShaderSpec, ShapeSpec, StrokeSpec } from './draw/backend';
+export type { CanvasKit } from 'canvaskit-wasm';

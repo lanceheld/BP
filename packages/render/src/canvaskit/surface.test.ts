@@ -1,0 +1,93 @@
+import type { CanvasKit } from 'canvaskit-wasm';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { fakeKit, FakeCanvas } from './fake-surfaces';
+import { loadNodeCanvasKit } from './node-canvaskit';
+import { createSurface, disposeSurface, resizeSurface } from './surface';
+
+let real: CanvasKit;
+beforeAll(async () => {
+  real = await loadNodeCanvasKit();
+}, 30_000);
+
+afterEach(() => vi.restoreAllMocks());
+
+const asCanvas = (c: FakeCanvas) => c as unknown as HTMLCanvasElement;
+
+describe('createSurface', () => {
+  it('auto picks WebGL when the browser has it', () => {
+    const kit = fakeKit(real, true);
+    const h = createSurface(kit.ck, asCanvas(new FakeCanvas()), 'auto');
+    expect(h?.kind).toBe('webgl');
+    expect(h?.grContext).not.toBeNull();
+  });
+
+  it('auto falls back to software with one warning when WebGL2 is missing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kit = fakeKit(real, false);
+    const h = createSurface(kit.ck, asCanvas(new FakeCanvas()), 'auto');
+    expect(h?.kind).toBe('software');
+    expect(h?.grContext).toBeNull();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('auto falls back when the GPU context exists but its surface cannot be made', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kit = fakeKit(real, true);
+    const failing = new Proxy(kit.ck, {
+      get: (t, p, r) => (p === 'MakeOnScreenGLSurface' ? () => null : Reflect.get(t, p, r)),
+    });
+    expect(createSurface(failing, asCanvas(new FakeCanvas()), 'auto')?.kind).toBe('software');
+    expect(kit.deleted.grContexts).toBe(1);
+  });
+
+  it('software never touches WebGL', () => {
+    const kit = fakeKit(real, true);
+    expect(createSurface(kit.ck, asCanvas(new FakeCanvas()), 'software')?.kind).toBe('software');
+  });
+
+  it('webgl returns null instead of falling back', () => {
+    const kit = fakeKit(real, false);
+    expect(createSurface(kit.ck, asCanvas(new FakeCanvas()), 'webgl')).toBeNull();
+  });
+});
+
+describe('resizeSurface and disposeSurface', () => {
+  it('makes a same-kind surface of the new canvas size on the same GPU context', () => {
+    const kit = fakeKit(real, true);
+    const canvas = new FakeCanvas();
+    const first = createSurface(kit.ck, asCanvas(canvas), 'auto');
+    canvas.width = 64;
+    canvas.height = 32;
+    const next = first === null ? null : resizeSurface(kit.ck, asCanvas(canvas), first);
+    expect(next?.kind).toBe('webgl');
+    expect(next?.grContext).toBe(first?.grContext);
+    expect(next?.surface.width()).toBe(64);
+    expect(first?.surface.isDeleted()).toBe(true);
+    expect(kit.deleted.grContexts).toBe(0);
+  });
+
+  it('resizes a software surface', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kit = fakeKit(real, false);
+    const canvas = new FakeCanvas();
+    const first = createSurface(kit.ck, asCanvas(canvas), 'auto');
+    canvas.width = 20;
+    const next = first === null ? null : resizeSurface(kit.ck, asCanvas(canvas), first);
+    expect(next?.kind).toBe('software');
+    expect(next?.surface.width()).toBe(20);
+  });
+
+  it('disposes the GPU context only when asked, and survives a context that is already gone', () => {
+    const kit = fakeKit(real, true);
+    const h = createSurface(kit.ck, asCanvas(new FakeCanvas()), 'auto');
+    if (h === null) {
+      throw new Error('no surface');
+    }
+    disposeSurface(h, false);
+    expect(kit.deleted.grContexts).toBe(0);
+    disposeSurface(h, true);
+    expect(kit.deleted.grContexts).toBe(1);
+    // Deleting twice throws inside CanvasKit; it must not escape.
+    expect(() => disposeSurface(h, true)).not.toThrow();
+  });
+});
