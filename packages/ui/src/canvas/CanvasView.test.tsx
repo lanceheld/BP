@@ -54,7 +54,7 @@ describe('CanvasView states', () => {
     const cause = new Error('network');
     render(<CanvasView load={() => Promise.reject(cause)} />);
     await settle();
-    expect(screen.getByTestId('canvas-error').textContent).toMatch(/could not start/);
+    expect(screen.getByTestId('canvas-error').textContent).toMatch(/Blank Page couldn't start the canvas/);
     expect(screen.getByTestId('canvas')).toBeTruthy();
     expect(console.error).toHaveBeenCalledWith(expect.any(String), cause);
   });

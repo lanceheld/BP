@@ -155,24 +155,27 @@ Test builds of the web app may inject a **test platform** that replaces `fs` (in
 
 ## Test hook: `window.__bpTest`
 
-Test builds expose a small object so Playwright tests can assert on the model rather than pixels (#62):
+Test builds expose a small object so Playwright tests can assert on rendered output without sleeps (#62). The renderer slice ships these members (`packages/ui/src/canvas/test-hooks.ts`):
 
 ```ts
-interface BpTestHook {
-  getDocument(): Document; // current JSON document
-  getSelection(): NodeId[];
-  getActiveTool(): ToolId;
-  getViewport(): { zoom: number; pan: { x: number; y: number } };
-  getLastCommand(): Command | null;
-  loadFixture(doc: Document): Promise<void>; // dispatches the document-load command
-  whenRenderIdle(): Promise<void>; // resolves once no frame is pending, so screenshot tests need no sleeps
-  docToScreen(p: Point): Point; // used by canvas helpers such as canvas.toScreen()
+interface BpTestHooks {
+  loadDocument(json: string): void; // deserialize (validate + migrate), then show the first page
+  setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
+  whenIdle(): Promise<void>; // resolves once no frame is pending, so screenshot tests need no sleeps
+  backendKind(): string; // 'webgl' | 'software', or '' while CanvasKit is loading
+  loseContext(): Promise<void>; // loses and restores the WebGL context, resolves once recovered
+  // Diagnostics for failures that only show in screenshots:
+  backendNote(): string; // why software is in use, or ''
+  readPixel(x: number, y: number): number[] | null; // the surface's own RGBA at a device pixel
+  renderAndRead(x: number, y: number): number[] | null; // draws now, reads before the browser presents
 }
 ```
 
-It is installed by the app composition root, reads from the same stores the UI uses and dispatches through the normal command bus (`loadFixture` goes through the same document-load command as File > Open), so tests cannot bypass the real data flow.
+The document, selection, tool, last-command and `docToScreen` members described in earlier drafts arrive with the slices that own that state (#6, #7); they are not shipped yet. The hook reads from the renderer and goes through `deserialize`, so tests cannot bypass validation.
 
-The hook is enabled only when the app is built with `BP_TEST_HOOKS=1`, which Vite exposes as the compile-time constant `__BP_TEST_HOOKS__`; the hook module is imported behind that constant so it is tree-shaken otherwise. **Release bundles must not contain the hook**; the release build (#4, #57) should fail if the string `__bpTest` appears in its output.
+**It exists only in `--mode e2e` builds** (`import.meta.env.MODE === 'e2e'`, loaded by a dynamic import that production builds drop; Playwright builds the web app with `vite build --mode e2e`).
+
+**Release bundles must not contain the hook**; the release build (#4, #57) should fail if the string `__bpTest` appears in its output.
 
 ## Related issues
 

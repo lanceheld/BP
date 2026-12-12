@@ -132,7 +132,7 @@ export function CanvasView({
       <canvas key={generation} ref={canvasRef} data-testid="canvas" className="bp-canvas" />
       {status === 'error' && (
         <div data-testid="canvas-error" role="alert" className="bp-canvas-error">
-          The canvas could not start. Reload the page to try again.
+          Blank Page couldn't start the canvas. Reload this page, or restart the app, and try again.
         </div>
       )}
     </div>
