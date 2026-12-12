@@ -9,5 +9,8 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@bp/model": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }
