@@ -1,5 +1,8 @@
 import type { Outline } from './outline-types';
 
+/** Counts calls, so tests can prove that cheap rejects skip the exact passes. */
+export const distanceStats = { distanceCalls: 0, containmentCalls: 0 };
+
 export type Cap = 'butt' | 'round' | 'square';
 
 export interface Distances {
@@ -17,6 +20,7 @@ export interface Distances {
  * line and across it separately (Chebyshev), `round` is plain Euclidean.
  */
 export function outlineDistances(outline: Outline, px: number, py: number, cap: Cap, tol: number): Distances {
+  distanceStats.distanceCalls += 1;
   let closed = Infinity;
   let open = Infinity;
   let fill = Infinity;
@@ -69,6 +73,7 @@ export function outlineDistances(outline: Outline, px: number, py: number, cap: 
 
 /** Point containment with every contour treated as closed. */
 export function pointInOutline(outline: Outline, px: number, py: number, rule: 'nonzero' | 'evenodd'): boolean {
+  distanceStats.containmentCalls += 1;
   let winding = 0;
   let crossings = 0;
   for (const contour of outline.contours) {

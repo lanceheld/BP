@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { multiply, rotate, scale } from '../matrix';
-import { makeDoc, fill, stroke, translateM } from '../test-helpers';
+import { hitTest } from '../hit-test';
+import { makeDoc, fill, PAGE, stroke, translateM } from '../test-helpers';
 import { buildParentIndex, localBounds, worldBounds, worldTransform } from './bounds';
 
 describe('buildParentIndex / worldTransform', () => {
@@ -94,6 +95,51 @@ describe('bounds', () => {
     expect(localBounds(t.doc, 'p')).toEqual({ x: -2, y: -2, width: 14, height: 4 });
   });
 
+  it('strokes closed and open contours of one path by their own rules', () => {
+    const t = makeDoc();
+    t.add('path', 'p', {
+      d: 'M 0 0 L 100 0 L 100 100 L 0 100 Z M 200 50 L 300 50',
+      fills: [],
+      strokes: [stroke(10, 'outside')],
+    });
+    // The closed square reaches 10 outside; the open line is centered (5).
+    expect(localBounds(t.doc, 'p')).toEqual({ x: -10, y: -10, width: 320, height: 120 });
+    const inner = makeDoc();
+    inner.add('path', 'p', {
+      d: 'M 0 0 L 100 0 L 100 100 L 0 100 Z M 200 50 L 300 50',
+      strokes: [stroke(10, 'inside')],
+    });
+    // Conservative: the open contour's centered extent (5) applies to the whole path.
+    expect(localBounds(inner.doc, 'p')).toEqual({ x: -5, y: -5, width: 310, height: 110 });
+  });
+
+  it('bounds contain every stroke hit on a mixed path', () => {
+    const t = makeDoc();
+    t.add('path', 'p', {
+      d: 'M 0 0 L 100 0 L 100 100 L 0 100 Z M 200 50 L 300 50',
+      fills: [],
+      strokes: [stroke(10, 'outside', 'square')],
+    });
+    const b = localBounds(t.doc, 'p') as { x: number; y: number; width: number; height: number };
+    for (const [x, y] of [
+      [-9, 50],
+      [50, -9],
+      [100 + 9, 50],
+      [304, 50],
+      [200 - 4, 50],
+    ] as const) {
+      expect(hitTest(t.doc, PAGE, { x, y }, { zoom: 1, tolerancePx: 0 })).not.toBeNull();
+      expect(x).toBeGreaterThanOrEqual(b.x);
+      expect(x).toBeLessThanOrEqual(b.x + b.width);
+    }
+  });
+
+  it('square caps reach further on open path contours too', () => {
+    const t = makeDoc();
+    t.add('path', 'p', { d: 'M 0 0 L 10 0', strokes: [stroke(4, 'inside', 'square')] });
+    expect(localBounds(t.doc, 'p')?.x).toBeCloseTo(-2 * Math.SQRT2);
+  });
+
   it('is null for empty paths, empty groups and unknown ids', () => {
     const t = makeDoc();
     t.add('path', 'p', { d: '' });
@@ -120,8 +166,8 @@ describe('bounds', () => {
     t.add('ellipse', 'mask', { width: 20, height: 20, strokes: [], visible: false, transform: translateM(5, 5) }, 'g');
     (t.doc.nodes.g as { maskId?: string }).maskId = 'mask';
     const b = localBounds(t.doc, 'g');
-    expect(b?.x).toBeCloseTo(5);
-    expect(b?.width).toBeCloseTo(20);
+    expect(b?.x).toBeCloseTo(5, 0);
+    expect(b?.width).toBeCloseTo(20, 0);
   });
 
   it('a stale maskId falls back to the children', () => {

@@ -1,21 +1,25 @@
 import type { Matrix } from '@bp/model';
 import { multiply, scale } from './matrix';
 
-/** Pan and zoom of the canvas view. Pan is in screen pixels. */
+/** Pan and zoom of the canvas view. Pan is in CSS pixels. */
 export interface Viewport {
   readonly zoom: number;
   readonly panX: number;
   readonly panY: number;
 }
 
+/** A point as `{ x, y }`; in document or CSS pixel space depending on the function. */
 export interface Point {
   readonly x: number;
   readonly y: number;
 }
 
+/** The lowest zoom: 2.5%. */
 export const MIN_ZOOM = 0.025;
+/** The highest zoom: 6400%. */
 export const MAX_ZOOM = 64;
 
+/** 100% zoom with no pan. */
 export const DEFAULT_VIEWPORT: Viewport = { zoom: 1, panX: 0, panY: 0 };
 
 /** Clamps to [MIN_ZOOM, MAX_ZOOM]; NaN becomes 1. */
@@ -59,6 +63,7 @@ export function zoomAt(viewport: Viewport, screen: Point, zoom: number): Viewpor
   return { zoom: z, panX: screen.x - d.x * z, panY: screen.y - d.y * z };
 }
 
+/** Moves the view by `dx`, `dy` CSS pixels; the zoom is kept as given. */
 export function panBy(viewport: Viewport, dx: number, dy: number): Viewport {
   return { ...viewport, panX: viewport.panX + dx, panY: viewport.panY + dy };
 }

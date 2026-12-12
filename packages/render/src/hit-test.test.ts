@@ -1,5 +1,6 @@
 import type { Matrix } from '@bp/model';
 import { describe, expect, it } from 'vitest';
+import { distanceStats } from './geometry/distance';
 import { applyToPoint, multiply, rotate, scale, transformRect } from './matrix';
 import { fill, makeDoc, PAGE, stroke, translateM, type TestDoc } from './test-helpers';
 import { DEFAULT_HIT_TOLERANCE_PX, hitTest, type HitOptions } from './hit-test';
@@ -652,5 +653,117 @@ describe('result paths', () => {
     t.add('rectangle', 'src', { width: 10, height: 10, strokes: [] }, 'master');
     expect(hit(t, 5, 5)?.path).toEqual(['inst', 'copy']);
     expect(hit(t, 505, 5)?.path).toEqual(['master', 'src']);
+  });
+});
+
+describe('cheap rejection', () => {
+  function crowd() {
+    const t = makeDoc();
+    for (let i = 0; i < 20; i += 1) {
+      t.add('ellipse', `e${i}`, { width: 50, height: 50, strokes: [stroke(4)], transform: translateM(i * 100, 0) });
+      t.add('path', `p${i}`, {
+        d: 'M 0 100 C 0 150 50 150 50 100',
+        fills: fill(),
+        strokes: [stroke(2)],
+        transform: translateM(i * 100, 0),
+      });
+    }
+    return t;
+  }
+
+  it('does no exact distance or containment work for points far from every shape', () => {
+    const t = crowd();
+    hit(t, 0, 0); // warm the caches
+    distanceStats.distanceCalls = 0;
+    distanceStats.containmentCalls = 0;
+    expect(hit(t, -500, -500)).toBeNull();
+    expect(hit(t, 25, 500)).toBeNull();
+    expect(distanceStats.distanceCalls).toBe(0);
+    expect(distanceStats.containmentCalls).toBe(0);
+  });
+
+  it('runs the exact test only for shapes whose box (grown by stroke and tolerance) holds the point', () => {
+    const t = crowd();
+    hit(t, 0, 0);
+    distanceStats.distanceCalls = 0;
+    expect(hit(t, 25, 25)?.id).toBe('e0');
+    expect(distanceStats.distanceCalls).toBe(1);
+    // 6 units left of the ellipse box: stroke reach 2 + tolerance 3 does not get there.
+    distanceStats.distanceCalls = 0;
+    expect(hit(t, 94.5, 25, { tolerancePx: 3 })).toBeNull();
+    expect(distanceStats.distanceCalls).toBe(0);
+    // Within stroke reach + tolerance of an ellipse box corner region: the exact test runs.
+    distanceStats.distanceCalls = 0;
+    hit(t, 54, 25, { tolerancePx: 3 });
+    expect(distanceStats.distanceCalls).toBeGreaterThan(0);
+  });
+});
+
+describe('degenerate input', () => {
+  it('returns null for a NaN point', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 10, height: 10 });
+    expect(hit(t, Number.NaN, 5)).toBeNull();
+    expect(hit(t, 5, Number.NaN)).toBeNull();
+  });
+
+  it('treats a NaN zoom as 1', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 10, height: 10, strokes: [] });
+    expect(hit(t, 5, 5, { zoom: Number.NaN })?.id).toBe('r');
+    expect(hit(t, 12, 5, { zoom: Number.NaN, tolerancePx: 3 })?.id).toBe('r');
+    expect(hit(t, 14, 5, { zoom: Number.NaN, tolerancePx: 3 })).toBeNull();
+  });
+});
+
+describe('repeat grid edge cases', () => {
+  it('reaches the cell on the other side of a gap narrower than the tolerance', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'tpl', { width: 20, height: 20, strokes: [] });
+    t.doc.pages[0]?.children.splice(0);
+    t.add('repeatGrid', 'rg', {
+      children: ['tpl'],
+      width: 100,
+      height: 100,
+      columns: 3,
+      rows: 1,
+      colGap: 2,
+      rowGap: 0,
+    });
+    // Pitch 22; x = 43 is in column 1's box start (22..42)? No: it is 1 right of it, in the gap before column 2.
+    expect(hit(t, 21, 10, { tolerancePx: 3 })).toMatchObject({ cell: { col: 1, row: 0 } });
+    expect(hit(t, 43, 10, { tolerancePx: 3 })).toMatchObject({ cell: { col: 2, row: 0 } });
+    expect(hit(t, 43, 10)).toBeNull();
+  });
+
+  it('reports the innermost cell for nested grids', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'leaf', { width: 10, height: 10, strokes: [] });
+    t.doc.pages[0]?.children.splice(0);
+    t.add('repeatGrid', 'inner', {
+      children: ['leaf'],
+      width: 30,
+      height: 10,
+      columns: 3,
+      rows: 1,
+      colGap: 5,
+      rowGap: 0,
+    });
+    t.doc.pages[0]?.children.splice(0);
+    t.add('repeatGrid', 'outer', {
+      children: ['inner'],
+      width: 200,
+      height: 100,
+      columns: 2,
+      rows: 2,
+      colGap: 10,
+      rowGap: 10,
+    });
+    // inner's box is 30x10 at (0,0): outer pitch is 40x20. Inner cells have pitch 15.
+    expect(hit(t, 40 + 15 + 5, 20 + 5)).toMatchObject({
+      id: 'leaf',
+      path: ['outer', 'inner', 'leaf'],
+      cell: { col: 1, row: 0 },
+    });
   });
 });

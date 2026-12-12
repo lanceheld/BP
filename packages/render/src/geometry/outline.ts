@@ -4,6 +4,7 @@ import type { Contour, Outline } from './outline-types';
 
 export type { Contour, Outline } from './outline-types';
 
+/** Measures a text node's box in local units. Tests pass a fixed one; slice 2 uses CanvasKit's Paragraph. */
 export type TextMeasurer = (node: TextNode) => { width: number; height: number };
 
 /**
@@ -113,7 +114,13 @@ function polygon(width: number, height: number, sides: number, starRatio: number
   return closed(pts);
 }
 
-const cache = new WeakMap<Node, Map<number, Outline | null>>();
+interface CacheEntry {
+  readonly byTol: Map<number, Outline | null>;
+  lastTol: number;
+  lastOutline: Outline | null;
+}
+
+const cache = new WeakMap<Node, CacheEntry>();
 
 function quantize(tolerance: number): number {
   const tol = tolerance > 0 && Number.isFinite(tolerance) ? tolerance : 1e-6;
@@ -154,16 +161,21 @@ export function localOutline(node: Node, tolerance: number, measure: TextMeasure
   if (node.type === 'text') {
     return build(node, tolerance, measure);
   }
+  let entry = cache.get(node);
+  if (entry?.lastTol === tolerance) {
+    return entry.lastOutline;
+  }
   const key = quantize(tolerance);
-  let byTol = cache.get(node);
-  if (byTol === undefined) {
-    byTol = new Map();
-    cache.set(node, byTol);
+  if (entry === undefined) {
+    entry = { byTol: new Map(), lastTol: tolerance, lastOutline: null };
+    cache.set(node, entry);
   }
-  if (byTol.has(key)) {
-    return byTol.get(key) ?? null;
+  let outline = entry.byTol.get(key);
+  if (outline === undefined) {
+    outline = build(node, key, measure);
+    entry.byTol.set(key, outline);
   }
-  const outline = build(node, key, measure);
-  byTol.set(key, outline);
+  entry.lastTol = tolerance;
+  entry.lastOutline = outline;
   return outline;
 }

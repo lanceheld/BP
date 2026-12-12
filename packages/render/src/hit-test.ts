@@ -1,18 +1,20 @@
 import type { BpDocument, BooleanGroupNode, Id, Matrix, Node, NodeId } from '@bp/model';
-import { getNode, boundsInSpace } from './geometry/bounds';
+import { getNode, outlineBox, repeatGridLayout, strokeExtent, type Box } from './geometry/bounds';
 import { outlineDistances, pointInOutline } from './geometry/distance';
-import { estimateTextSize, localOutline, type TextMeasurer } from './geometry/outline';
-import { applyToPoint, invert, matrixScale } from './matrix';
+import { estimateTextSize, localOutline, type Outline, type TextMeasurer } from './geometry/outline';
 import { clampZoom, type Point } from './viewport';
 
+/** Default hit tolerance, in screen (CSS) pixels. */
 export const DEFAULT_HIT_TOLERANCE_PX = 3;
 
 export interface HitOptions {
   /** The view zoom; the tolerance is `tolerancePx / zoom` in document units. */
   readonly zoom: number;
+  /** Hit slop in screen (CSS) pixels, divided by `zoom` to get document units. Default {@link DEFAULT_HIT_TOLERANCE_PX}. */
   readonly tolerancePx?: number;
   /** Also hit locked layers (a hover lock badge). Hidden layers are never hit. */
   readonly includeLocked?: boolean;
+  /** Text size source; defaults to {@link estimateTextSize}. Slice 2 passes a CanvasKit-backed one. */
   readonly measureText?: TextMeasurer;
 }
 
@@ -20,7 +22,9 @@ export interface HitResult {
   readonly id: NodeId;
   /** From the root (artboard or pasteboard object) down to `id`, both included. */
   readonly path: readonly NodeId[];
+  /** What was hit: the fill, a stroke band, or an artboard's empty background. */
   readonly part: 'fill' | 'stroke' | 'background';
+  /** Set when the hit is inside a repeat grid: the zero-based cell (innermost grid when nested). */
   readonly cell?: { readonly col: number; readonly row: number };
 }
 
@@ -30,6 +34,8 @@ interface Ctx {
   readonly tolDoc: number;
   readonly includeLocked: boolean;
   readonly measure: TextMeasurer;
+  /** Ids from the root to the node being tested; copied into a result only on a hit. */
+  readonly stack: NodeId[];
 }
 
 /** Point in a node's coordinate space plus the accumulated uniform scale to page space. */
@@ -40,13 +46,20 @@ interface Local {
 
 type Part = 'fill' | 'stroke';
 
-function toLocal(transform: Matrix, at: Local): Local | null {
-  const inv = invert(transform);
-  const k = matrixScale(transform);
-  if (inv === null || !(k > 0)) {
+function toLocal(m: Matrix, at: Local): Local | null {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (det === 0 || !Number.isFinite(det)) {
     return null;
   }
-  return { p: applyToPoint(inv, at.p), s: at.s * k };
+  const dx = at.p.x - m[4];
+  const dy = at.p.y - m[5];
+  const x = (m[3] * dx - m[2] * dy) / det;
+  const y = (m[0] * dy - m[1] * dx) / det;
+  const k = Math.sqrt(Math.abs(det));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return null;
+  }
+  return { p: { x, y }, s: at.s * k };
 }
 
 function inRect(p: Point, x: number, y: number, w: number, h: number, pad = 0): boolean {
@@ -176,45 +189,81 @@ function strokeHit(inside: () => boolean, align: string, w: number, d: number, t
   return bandSide ? d <= w + tol : d <= tol;
 }
 
+/** Per-node leaf data for the cheap reject: one WeakMap lookup per leaf. Text is never reused (the measurer varies). */
+interface LeafInfo {
+  readonly flatten: number;
+  readonly outline: Outline | null;
+  readonly box: Box | null;
+  /** Stroke reach plus the flattening error. */
+  readonly reach: number;
+}
+const leafInfos = new WeakMap<Node, LeafInfo>();
+
+function leafInfo(ctx: Ctx, node: Node, s: number): LeafInfo {
+  const flatten = 0.25 / (ctx.zoom * s);
+  const cached = node.type === 'text' ? undefined : leafInfos.get(node);
+  if (cached?.flatten === flatten) {
+    return cached;
+  }
+  const outline = localOutline(node, flatten, ctx.measure);
+  const info: LeafInfo = {
+    flatten,
+    outline,
+    box: outline === null ? null : outlineBox(outline),
+    reach: outline === null ? 0 : strokeExtent(node, outline) + flatten,
+  };
+  leafInfos.set(node, info);
+  return info;
+}
+
 function hitLeaf(ctx: Ctx, node: Node, at: Local): Part | null {
-  const outline = outlineOf(ctx, node, at.s);
-  if (outline === null || outline.contours.length === 0) {
+  const { p, s } = at;
+  const { outline, box, reach: baseReach } = leafInfo(ctx, node, s);
+  if (outline === null || box === null) {
     return null;
   }
-  const { p, s } = at;
   const tol = ctx.tolDoc / s;
+  // Cheap reject: outside the cached outline box grown by stroke reach, tolerance and flattening error.
+  const reach = baseReach + tol;
+  if (p.x < box.minX - reach || p.x > box.maxX + reach || p.y < box.minY - reach || p.y > box.maxY + reach) {
+    return null;
+  }
   const rule = node.type === 'path' ? node.fillRule : 'nonzero';
   let cached: boolean | undefined;
   const inside = (): boolean => (cached ??= pointInOutline(outline, p.x, p.y, rule));
   const strokes = 'strokes' in node ? node.strokes.filter((st) => st.visible && st.width > 0) : [];
+  // One pass serves the fill and every stroke with the first stroke's cap; a different cap needs its own.
+  const baseCap = strokes[0]?.cap ?? 'round';
+  const base = outlineDistances(outline, p.x, p.y, baseCap, tol);
   for (const stroke of strokes) {
-    const d = outlineDistances(outline, p.x, p.y, stroke.cap, tol);
+    const d = stroke.cap === baseCap ? base : outlineDistances(outline, p.x, p.y, stroke.cap, tol);
     const w = stroke.width;
     if (d.open <= w / 2 + tol || strokeHit(inside, stroke.align, w, d.closed, tol)) {
       return 'stroke';
     }
   }
-  if (isFilled(node) && (inside() || outlineDistances(outline, p.x, p.y, 'round', tol).fill <= tol)) {
-    return 'fill';
-  }
-  return null;
+  return isFilled(node) && (inside() || base.fill <= tol) ? 'fill' : null;
 }
 
 function hitBooleanGroup(ctx: Ctx, node: BooleanGroupNode, at: Local): Part | null {
   const tol = ctx.tolDoc / at.s;
   const contains = (): boolean => booleanContains(ctx, node, at);
-  const d = operandDistance(ctx, node, at);
+  let d: number | undefined;
   for (const stroke of node.strokes) {
-    if (stroke.visible && stroke.width > 0 && strokeHit(contains, stroke.align, stroke.width, d, tol)) {
+    if (!stroke.visible || stroke.width <= 0) {
+      continue;
+    }
+    d ??= operandDistance(ctx, node, at);
+    if (strokeHit(contains, stroke.align, stroke.width, d, tol)) {
       return 'stroke';
     }
   }
   return node.fills.some((f) => f.visible) && contains() ? 'fill' : null;
 }
 
-function hitList(ctx: Ctx, ids: readonly NodeId[], at: Local, path: readonly NodeId[]): HitResult | null {
+function hitList(ctx: Ctx, ids: readonly NodeId[], at: Local): HitResult | null {
   for (let i = ids.length - 1; i >= 0; i -= 1) {
-    const hit = hitChild(ctx, ids[i] as NodeId, at, path);
+    const hit = hitChild(ctx, ids[i] as NodeId, at);
     if (hit !== null) {
       return hit;
     }
@@ -222,54 +271,89 @@ function hitList(ctx: Ctx, ids: readonly NodeId[], at: Local, path: readonly Nod
   return null;
 }
 
-function hitChild(ctx: Ctx, id: NodeId, at: Local, path: readonly NodeId[]): HitResult | null {
+function hitChild(ctx: Ctx, id: NodeId, at: Local): HitResult | null {
   const node = getNode(ctx.doc, id);
   if (node === undefined || !node.visible || (node.locked && !ctx.includeLocked)) {
     return null;
   }
+  if (!isContainerType(node.type)) {
+    // Leaf fast path: reject by the cached box before allocating the local point.
+    const m = node.transform;
+    const det = m[0] * m[3] - m[1] * m[2];
+    if (det === 0 || !Number.isFinite(det)) {
+      return null;
+    }
+    const s = at.s * Math.sqrt(Math.abs(det));
+    const { box, reach } = leafInfo(ctx, node, s);
+    if (box === null) {
+      return null;
+    }
+    const dx = at.p.x - m[4];
+    const dy = at.p.y - m[5];
+    const x = (m[3] * dx - m[2] * dy) / det;
+    const y = (m[0] * dy - m[1] * dx) / det;
+    const pad = reach + ctx.tolDoc / s;
+    if (!(x >= box.minX - pad && x <= box.maxX + pad && y >= box.minY - pad && y <= box.maxY + pad)) {
+      return null;
+    }
+  }
   const local = toLocal(node.transform, at);
-  return local === null ? null : hitNode(ctx, node, local, path);
+  return local === null ? null : hitNode(ctx, node, local);
 }
 
-function hitRepeatGrid(
-  ctx: Ctx,
-  node: Node & { type: 'repeatGrid' },
-  at: Local,
-  path: readonly NodeId[],
-): HitResult | null {
+function isContainerType(type: Node['type']): boolean {
+  return (
+    type === 'group' ||
+    type === 'artboard' ||
+    type === 'scrollGroup' ||
+    type === 'repeatGrid' ||
+    type === 'booleanGroup' ||
+    type === 'symbolMaster' ||
+    type === 'symbolInstance'
+  );
+}
+
+function hitRepeatGrid(ctx: Ctx, node: Node & { type: 'repeatGrid' }, at: Local): HitResult | null {
   const { p } = at;
   const tol = ctx.tolDoc / at.s;
   const templateId = node.children[0];
-  const template = templateId === undefined ? undefined : getNode(ctx.doc, templateId);
-  if (template === undefined || !inRect(p, 0, 0, node.width, node.height, tol)) {
+  if (templateId === undefined || !inRect(p, 0, 0, node.width, node.height, tol)) {
     return null;
   }
-  const box = boundsInSpace(ctx.doc, template, template.transform, ctx.measure);
-  if (box === null) {
+  const layout = repeatGridLayout(ctx.doc, node, ctx.measure);
+  if (layout === null) {
     return null;
   }
-  const pitchX = box.width + node.colGap;
-  const pitchY = box.height + node.rowGap;
+  const { pitchX, pitchY } = layout;
+  // The cell under the point and both neighbors: tolerance can reach into a cell next door.
   const axis = (v: number, origin: number, pitch: number, count: number): number[] => {
     const k = pitch > 0 ? Math.floor((v - origin) / pitch) : 0;
-    return [k + 1, k].filter((c) => c >= 0 && c < count);
+    return [k + 1, k, k - 1].filter((c) => c >= 0 && c < count);
   };
-  const cols = axis(p.x, box.x, pitchX, node.columns);
-  const rows = axis(p.y, box.y, pitchY, node.rows);
-  // Later cells are painted on top, so test them first.
+  const cols = axis(p.x, layout.x, pitchX, node.columns);
+  const rows = axis(p.y, layout.y, pitchY, node.rows);
+  // Cells paint in row-major order, so later cells are on top and are tested first.
   const cells = rows.flatMap((row) => cols.map((col) => ({ col, row }))).sort((a, b) => b.row - a.row || b.col - a.col);
   for (const { col, row } of cells) {
     const shifted: Local = { p: { x: p.x - col * pitchX, y: p.y - row * pitchY }, s: at.s };
-    const hit = hitChild(ctx, template.id, shifted, path);
+    const hit = hitChild(ctx, templateId, shifted);
     if (hit !== null) {
-      return { ...hit, cell: { col, row } };
+      // A grid nested in a template reports its own (innermost) cell.
+      return hit.cell === undefined ? { ...hit, cell: { col, row } } : hit;
     }
   }
   return null;
 }
 
-function hitNode(ctx: Ctx, node: Node, at: Local, parentPath: readonly NodeId[]): HitResult | null {
-  const path = [...parentPath, node.id];
+function hitNode(ctx: Ctx, node: Node, at: Local): HitResult | null {
+  ctx.stack.push(node.id);
+  const result = hitNodeInner(ctx, node, at);
+  ctx.stack.pop();
+  return result;
+}
+
+function hitNodeInner(ctx: Ctx, node: Node, at: Local): HitResult | null {
+  const path = (): NodeId[] => ctx.stack.slice();
   const { p } = at;
   switch (node.type) {
     case 'group':
@@ -279,29 +363,29 @@ function hitNode(ctx: Ctx, node: Node, at: Local, parentPath: readonly NodeId[])
       if (mask !== undefined && !insideMask(ctx, mask, at)) {
         return null;
       }
-      return hitList(ctx, rest, at, path);
+      return hitList(ctx, rest, at);
     }
     case 'artboard': {
       const inside = inRect(p, 0, 0, node.width, node.height);
       if (node.clipContent && !inside) {
         return null;
       }
-      const hit = hitList(ctx, node.children, at, path);
-      return hit ?? (inside ? { id: node.id, path, part: 'background' } : null);
+      const hit = hitList(ctx, node.children, at);
+      return hit ?? (inside ? { id: node.id, path: path(), part: 'background' } : null);
     }
     case 'scrollGroup': {
       const v = node.viewport;
-      return inRect(p, v.x, v.y, v.width, v.height) ? hitList(ctx, node.children, at, path) : null;
+      return inRect(p, v.x, v.y, v.width, v.height) ? hitList(ctx, node.children, at) : null;
     }
     case 'repeatGrid':
-      return hitRepeatGrid(ctx, node, at, path);
+      return hitRepeatGrid(ctx, node, at);
     case 'booleanGroup': {
       const part = hitBooleanGroup(ctx, node, at);
-      return part === null ? null : { id: node.id, path, part };
+      return part === null ? null : { id: node.id, path: path(), part };
     }
     default: {
       const part = hitLeaf(ctx, node, at);
-      return part === null ? null : { id: node.id, path, part };
+      return part === null ? null : { id: node.id, path: path(), part };
     }
   }
 }
@@ -321,7 +405,8 @@ export function hitTest(doc: BpDocument, pageId: Id, point: Point, options: HitO
     zoom,
     tolDoc: (options.tolerancePx ?? DEFAULT_HIT_TOLERANCE_PX) / zoom,
     includeLocked: options.includeLocked ?? false,
+    stack: [],
     measure: options.measureText ?? estimateTextSize,
   };
-  return hitList(ctx, page.children, { p: point, s: 1 }, []);
+  return hitList(ctx, page.children, { p: point, s: 1 });
 }

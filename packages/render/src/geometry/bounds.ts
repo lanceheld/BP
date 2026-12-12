@@ -1,7 +1,8 @@
 import { IDENTITY, type BpDocument, type Matrix, type Node, type NodeId, type Stroke } from '@bp/model';
 import { matrixScale, multiply, transformRect, unionRect, type Rect } from '../matrix';
-import { estimateTextSize, localOutline, type TextMeasurer } from './outline';
+import { estimateTextSize, localOutline, type Outline, type TextMeasurer } from './outline';
 
+/** Maps each node reachable from a page to its parent id (`null` for page roots). */
 export type ParentIndex = ReadonlyMap<NodeId, NodeId | null>;
 
 export function getNode(doc: BpDocument, id: NodeId): Node | undefined {
@@ -55,20 +56,91 @@ function visibleStrokes(node: Node): Stroke[] {
   return 'strokes' in node ? node.strokes.filter((s) => s.visible && s.width > 0) : [];
 }
 
-/** How far strokes reach beyond the geometry, in local units. `forceCenter` is for open contours. */
-export function strokeExtent(node: Node, forceCenter: boolean): number {
+const extents = new WeakMap<Node, number>();
+
+/**
+ * How far visible strokes reach beyond the geometry, in local units, per contour: closed contours use each
+ * stroke's alignment, open contours (and lines) are centered and a `square` cap reaches `w/2·√2`. With no
+ * outline (boolean groups) every contour counts as closed.
+ */
+export function strokeExtent(node: Node, outline: Outline | null): number {
+  const cached = extents.get(node);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const extent = computeExtent(node, outline);
+  extents.set(node, extent);
+  return extent;
+}
+
+function computeExtent(node: Node, outline: Outline | null): number {
+  const strokes = visibleStrokes(node);
+  if (strokes.length === 0) {
+    return 0;
+  }
+  const hasClosed = outline === null || outline.contours.some((c) => c.closed);
+  const hasOpen = outline !== null && outline.contours.some((c) => !c.closed);
   let extent = 0;
-  for (const stroke of visibleStrokes(node)) {
+  for (const stroke of strokes) {
     const w = stroke.width;
-    if (node.type === 'line') {
+    if (hasClosed) {
+      extent = Math.max(extent, stroke.align === 'center' ? w / 2 : stroke.align === 'outside' ? w : 0);
+    }
+    if (hasOpen) {
       extent = Math.max(extent, stroke.cap === 'square' ? (w / 2) * Math.SQRT2 : w / 2);
-    } else if (forceCenter || stroke.align === 'center') {
-      extent = Math.max(extent, w / 2);
-    } else if (stroke.align === 'outside') {
-      extent = Math.max(extent, w);
     }
   }
   return extent;
+}
+
+export interface Box {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+const boxes = new WeakMap<Outline, Box | null>();
+
+/** The axis-aligned box of an outline's points (no stroke), cached per outline object; `null` when empty. */
+export function outlineBox(outline: Outline): Box | null {
+  if (boxes.has(outline)) {
+    return boxes.get(outline) ?? null;
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const contour of outline.contours) {
+    const p = contour.points;
+    for (let i = 0; i + 1 < p.length; i += 2) {
+      const x = p[i] as number;
+      const y = p[i + 1] as number;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  const box = minX === Infinity ? null : { minX, minY, maxX, maxY };
+  boxes.set(outline, box);
+  return box;
+}
+
+/** Flattened bounds can sit this far (target-space units) inside the true curve extent. */
+export const BOUNDS_FLATTEN_TOLERANCE = 0.1;
+
+function isCurved(node: Node): boolean {
+  switch (node.type) {
+    case 'ellipse':
+      return true;
+    case 'rectangle':
+      return node.cornerRadius.some((r) => r > 0);
+    case 'path':
+      return /[CQ]/.test(node.d);
+    default:
+      return false;
+  }
 }
 
 function expand(r: Rect, e: number): Rect {
@@ -120,7 +192,7 @@ export function boundsInSpace(
       return unionChildren(node.children);
     case 'booleanGroup': {
       const union = unionChildren(node.children);
-      return union === null ? null : expand(union, strokeExtent(node, false) * s);
+      return union === null ? null : expand(union, strokeExtent(node, null) * s);
     }
     default: {
       const outline = localOutline(node, 0.1 / (s > 0 ? s : 1), measure);
@@ -131,9 +203,7 @@ export function boundsInSpace(
       let minY = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
-      let hasOpen = false;
       for (const contour of outline.contours) {
-        hasOpen ||= !contour.closed;
         const p = contour.points;
         for (let i = 0; i + 1 < p.length; i += 2) {
           const x = p[i] as number;
@@ -149,7 +219,8 @@ export function boundsInSpace(
       if (minX === Infinity) {
         return null;
       }
-      return expand({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, strokeExtent(node, hasOpen) * s);
+      const pad = strokeExtent(node, outline) * s + (isCurved(node) ? BOUNDS_FLATTEN_TOLERANCE : 0);
+      return expand({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pad);
     }
   }
 }
@@ -164,4 +235,42 @@ export function localBounds(doc: BpDocument, id: NodeId, measure?: TextMeasurer)
 export function worldBounds(doc: BpDocument, parents: ParentIndex, id: NodeId, measure?: TextMeasurer): Rect | null {
   const node = getNode(doc, id);
   return node === undefined ? null : boundsInSpace(doc, node, worldTransform(doc, parents, id), measure);
+}
+
+/** Where a repeat grid's cells go: the template's geometry bounds (stroke included) and the cell pitch. */
+export interface RepeatGridLayout {
+  /** Template bounds in the grid's local space: the first cell's box. */
+  readonly x: number;
+  readonly y: number;
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+  /** `cellWidth + colGap`, `cellHeight + rowGap`. */
+  readonly pitchX: number;
+  readonly pitchY: number;
+}
+
+/**
+ * The cell layout of a repeat grid, shared by hit testing and drawing. Cell `(col, row)` is the template
+ * shifted by `(col·pitchX, row·pitchY)`; cells paint in row-major order, so later cells are on top.
+ * `null` when the grid has no template or the template has no geometry.
+ */
+export function repeatGridLayout(
+  doc: BpDocument,
+  grid: Node & { type: 'repeatGrid' },
+  measure?: TextMeasurer,
+): RepeatGridLayout | null {
+  const templateId = grid.children[0];
+  const template = templateId === undefined ? undefined : getNode(doc, templateId);
+  const box = template === undefined ? null : boundsInSpace(doc, template, template.transform, measure);
+  if (box === null) {
+    return null;
+  }
+  return {
+    x: box.x,
+    y: box.y,
+    cellWidth: box.width,
+    cellHeight: box.height,
+    pitchX: box.width + grid.colGap,
+    pitchY: box.height + grid.rowGap,
+  };
 }

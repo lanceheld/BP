@@ -21,6 +21,7 @@ export function multiply(a: Matrix, b: Matrix): Matrix {
   ];
 }
 
+/** `a·d − b·c`; zero when the matrix flattens space. */
 export function determinant(m: Matrix): number {
   return m[0] * m[3] - m[1] * m[2];
 }
@@ -42,20 +43,24 @@ export function invert(m: Matrix): Matrix | null {
   return inv.every(Number.isFinite) ? inv : null;
 }
 
+/** A pure translation. */
 export function translate(tx: number, ty: number): Matrix {
   return [1, 0, 0, 1, tx, ty];
 }
 
+/** A scale about the origin; `sy` defaults to `sx`. */
 export function scale(sx: number, sy: number = sx): Matrix {
   return [sx, 0, 0, sy, 0, 0];
 }
 
+/** A rotation about the origin, clockwise on screen for positive radians (y points down). */
 export function rotate(radians: number): Matrix {
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
   return [cos, sin, -sin, cos, 0, 0];
 }
 
+/** Maps a point through `m`: `x' = a·x + c·y + e`, `y' = b·x + d·y + f`. */
 export function applyToPoint(m: Matrix, p: Point): Point {
   return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
 }
@@ -75,6 +80,7 @@ export function transformRect(m: Matrix, r: Rect): Rect {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** The smallest rect holding both; a `null` side is nothing, and two nulls give `null`. */
 export function unionRect(a: Rect | null, b: Rect | null): Rect | null {
   if (a === null) {
     return b;
