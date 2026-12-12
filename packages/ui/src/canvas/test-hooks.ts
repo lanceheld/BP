@@ -9,6 +9,8 @@ export interface BpTestHooks {
   whenIdle(): Promise<void>;
   /** `webgl`, `software`, or `''` while CanvasKit is still loading. */
   backendKind(): string;
+  /** Why the software renderer is in use, or `''`. */
+  backendNote(): string;
   /** Loses the WebGL context, restores it shortly after, and resolves once the renderer has recovered. */
   loseContext(): Promise<void>;
 }
@@ -43,6 +45,7 @@ export function attachTestHooks(renderer: Renderer): void {
     setViewport: (viewport) => require_().setViewport(viewport),
     whenIdle: () => require_().whenIdle(),
     backendKind: () => current?.backendKind ?? '',
+    backendNote: () => current?.backendNote ?? '',
     loseContext() {
       const canvas = require_().element;
       const gl = canvas.getContext('webgl2');

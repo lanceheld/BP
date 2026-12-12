@@ -30,6 +30,8 @@ export interface DeviceSize {
 /** Owns the CanvasKit surface, the view state and the on-demand frame loop for one canvas element. */
 export class Renderer {
   readonly backendKind: BackendKind;
+  /** Why the software renderer is in use when WebGL was wanted, else `null`. */
+  readonly backendNote: string | null;
   private handle: SurfaceHandle | null;
   private backend: CanvasKitBackend;
   private readonly scheduler: FrameScheduler;
@@ -73,6 +75,7 @@ export class Renderer {
   ) {
     this.handle = handle;
     this.backendKind = handle.kind;
+    this.backendNote = handle.note;
     this.backend = new CanvasKitBackend(ck);
     this.scheduler = new FrameScheduler(() => this.drawFrame());
     canvas.addEventListener('webglcontextlost', this.onLost);

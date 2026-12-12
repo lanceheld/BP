@@ -20,6 +20,7 @@ declare global {
       setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
       whenIdle(): Promise<void>;
       backendKind(): string;
+      backendNote(): string;
       loseContext(): Promise<void>;
     };
   }
@@ -43,7 +44,9 @@ async function open(page: Page, url: string): Promise<string> {
     { json: fixture, viewport: spec.viewport },
   );
   const kind = await page.evaluate(() => window.__bpTest?.backendKind() ?? '');
-  test.info().annotations.push({ type: 'backend', description: kind });
+  const note = await page.evaluate(() => window.__bpTest?.backendNote() ?? '');
+  test.info().annotations.push({ type: 'backend', description: note === '' ? kind : `${kind} (${note})` });
+  console.log(`backend: ${kind} ${note}`);
   expect(errors).toEqual([]);
   return kind;
 }

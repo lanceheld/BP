@@ -1,4 +1,4 @@
-import type { CanvasKit } from 'canvaskit-wasm';
+import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeKit, FakeCanvas } from './fake-surfaces';
 import { loadNodeCanvasKit } from './node-canvaskit';
@@ -38,6 +38,39 @@ describe('createSurface', () => {
     });
     expect(createSurface(failing, asCanvas(new FakeCanvas()), 'auto')?.kind).toBe('software');
     expect(kit.deleted.grContexts).toBe(1);
+  });
+
+  it('treats a WebGL surface that cannot draw as unavailable', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kit = fakeKit(real, true);
+    // A surface that clears but whose draws never land, like headless WebKit's.
+    const broken = new Proxy(kit.ck, {
+      get: (t, p, r) => {
+        if (p !== 'MakeOnScreenGLSurface') {
+          return Reflect.get(t, p, r);
+        }
+        return (...args: unknown[]) => {
+          const surface = (Reflect.get(t, p, r) as (...a: unknown[]) => Surface)(...args);
+          return new Proxy(surface, {
+            get: (st, sp) => {
+              if (sp !== 'getCanvas') {
+                const v = Reflect.get(st, sp, st);
+                return typeof v === 'function' ? v.bind(st) : v;
+              }
+              return () =>
+                new Proxy(st.getCanvas(), {
+                  get: (c, cp) => (cp === 'drawRect' ? () => {} : (Reflect.get(c, cp, c) as unknown)),
+                });
+            },
+          });
+        };
+      },
+    });
+    const h = createSurface(broken, asCanvas(new FakeCanvas()), 'auto');
+    expect(h?.kind).toBe('software');
+    expect(h?.note).toMatch(/did not draw/);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(createSurface(broken, asCanvas(new FakeCanvas()), 'webgl')).toBeNull();
   });
 
   it('software never touches WebGL', () => {
