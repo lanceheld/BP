@@ -1,0 +1,203 @@
+import type { BpDocument, Id } from '@bp/model';
+import {
+  DEFAULT_VIEWPORT,
+  loadCanvasKit,
+  Renderer,
+  type CanvasKit,
+  type RendererOptions,
+  type Viewport,
+} from '@bp/render';
+import { useEffect, useRef, useState } from 'react';
+
+/** How long a lost WebGL context may take to come back before the canvas is rebuilt. */
+export const CONTEXT_RESTORE_TIMEOUT_MS = 2000;
+
+type Status = 'loading' | 'ready' | 'error';
+
+export interface CanvasViewProps {
+  /** Loads CanvasKit. Tests inject one that never resolves or fails; defaults to {@link loadCanvasKit}. */
+  readonly load?: () => Promise<CanvasKit>;
+  /** Makes the renderer for a loaded CanvasKit; a test seam, defaults to `Renderer.create`. */
+  readonly createRenderer?: (ck: CanvasKit, canvas: HTMLCanvasElement, options: RendererOptions) => Renderer;
+  readonly doc?: BpDocument;
+  readonly pageId?: Id;
+  readonly viewport?: Viewport;
+}
+
+function defaultCreate(ck: CanvasKit, canvas: HTMLCanvasElement, options: RendererOptions): Renderer {
+  return Renderer.create(ck, canvas, options);
+}
+
+/** The canvas: it paints at once, then CanvasKit loads and draws the page. */
+export function CanvasView({
+  load = loadCanvasKit,
+  createRenderer = defaultCreate,
+  doc,
+  pageId,
+  viewport,
+}: CanvasViewProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<Renderer | null>(null);
+  const [status, setStatus] = useState<Status>('loading');
+  // Bumping it remounts the canvas, which is the way out of a context that never came back.
+  const [generation, setGeneration] = useState(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) {
+      return undefined;
+    }
+    let cancelled = false;
+    let renderer: Renderer | null = null;
+    let restoreTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopWatching: (() => void) | undefined;
+    let detachHooks: (() => void) | undefined;
+    setStatus('loading');
+
+    const fail = (error: unknown): void => {
+      console.error('Blank Page: the canvas could not start.', error);
+      if (!cancelled) {
+        setStatus('error');
+      }
+    };
+
+    load().then((ck) => {
+      if (cancelled) {
+        return;
+      }
+      try {
+        const forceSoftware =
+          import.meta.env.MODE === 'e2e' &&
+          new URLSearchParams(window.location.search).get('bpRenderer') === 'software';
+        renderer = createRenderer(ck, canvas, {
+          ...(forceSoftware ? { backend: 'software' as const } : {}),
+          ...(import.meta.env.MODE === 'e2e'
+            ? {
+                onFrame: (r: Renderer) => {
+                  const w = window as unknown as { __bpFrames?: unknown[] };
+                  (w.__bpFrames ??= []).push({
+                    kind: r.backendKind,
+                    px: r.readPixel(150, 127),
+                    t: Math.round(performance.now()),
+                  });
+                },
+              }
+            : {}),
+          onContextLost: () => {
+            restoreTimer = setTimeout(() => setGeneration((g) => g + 1), CONTEXT_RESTORE_TIMEOUT_MS);
+          },
+          onContextRestored: () => clearTimeout(restoreTimer),
+        });
+        rendererRef.current = renderer;
+        stopWatching = watchSize(canvas, renderer);
+        setStatus('ready');
+        if (import.meta.env.MODE === 'e2e') {
+          const created = renderer;
+          void import('./test-hooks').then((hooks) => {
+            if (!cancelled) {
+              hooks.attachTestHooks(created);
+              detachHooks = () => hooks.detachTestHooks(created);
+            }
+          });
+        }
+      } catch (error) {
+        fail(error);
+      }
+    }, fail);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(restoreTimer);
+      stopWatching?.();
+      detachHooks?.();
+      renderer?.dispose();
+      rendererRef.current = null;
+    };
+  }, [generation, load, createRenderer]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (status !== 'ready' || renderer === null) {
+      return;
+    }
+    renderer.setViewport(viewport ?? DEFAULT_VIEWPORT);
+    const page = pageId ?? doc?.pages[0]?.id;
+    if (doc !== undefined && page !== undefined) {
+      renderer.setDocument(doc, page);
+    }
+  }, [status, doc, pageId, viewport]);
+
+  return (
+    <div className="bp-canvas-host">
+      <canvas key={generation} ref={canvasRef} data-testid="canvas" className="bp-canvas" />
+      {status === 'error' && (
+        <div data-testid="canvas-error" role="alert" className="bp-canvas-error">
+          Blank Page couldn't start the canvas. Reload this page, or restart the app, and try again.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Keeps the renderer sized to the element in device pixels: a `ResizeObserver` (with the exact
+ * `devicePixelContentBoxSize` where the browser has it) plus a `matchMedia` watch for a window moving to a
+ * screen with another pixel ratio. Returns a function that stops both.
+ */
+function watchSize(canvas: HTMLCanvasElement, renderer: Renderer): () => void {
+  const apply = (css?: { width: number; height: number }, device?: { width: number; height: number }): void => {
+    const width = css?.width ?? canvas.clientWidth;
+    const height = css?.height ?? canvas.clientHeight;
+    if (width > 0 && height > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      // Browsers snap the device size to whole pixels (off by at most 1); under device emulation Chromium
+      // reports the CSS size instead, so anything further off than that is ignored.
+      const plausible =
+        device !== undefined &&
+        Math.abs(device.width - width * dpr) <= 1 &&
+        Math.abs(device.height - height * dpr) <= 1;
+      renderer.resize(width, height, dpr, plausible ? device : undefined);
+    }
+  };
+  const cleanups: (() => void)[] = [];
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry === undefined) {
+        return;
+      }
+      const box = entry.contentBoxSize[0];
+      const px = entry.devicePixelContentBoxSize?.[0];
+      apply(
+        box === undefined ? undefined : { width: box.inlineSize, height: box.blockSize },
+        px === undefined ? undefined : { width: px.inlineSize, height: px.blockSize },
+      );
+    });
+    try {
+      observer.observe(canvas, { box: 'device-pixel-content-box' });
+    } catch {
+      // Safari rejects the box option; the CSS size times the pixel ratio is close enough there.
+      observer.observe(canvas);
+    }
+    cleanups.push(() => observer.disconnect());
+  }
+
+  if (typeof window.matchMedia === 'function') {
+    let stop: (() => void) | undefined;
+    const watchRatio = (): void => {
+      const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      const onChange = (): void => {
+        apply();
+        watchRatio();
+      };
+      query.addEventListener('change', onChange, { once: true });
+      stop = () => query.removeEventListener('change', onChange);
+    };
+    watchRatio();
+    cleanups.push(() => stop?.());
+  }
+
+  apply();
+  return () => cleanups.forEach((fn) => fn());
+}

@@ -1,0 +1,220 @@
+{
+  "viewport": {
+    "zoom": 1.25,
+    "panX": -50,
+    "panY": -60
+  },
+  "tolerance": 3,
+  "samples": [
+    {
+      "name": "solid rect",
+      "x": 160,
+      "y": 150,
+      "rgb": [255, 0, 0]
+    },
+    {
+      "name": "rounded rect center",
+      "x": 260,
+      "y": 150,
+      "rgb": [0, 200, 0]
+    },
+    {
+      "name": "rounded rect corner is cut away",
+      "x": 223,
+      "y": 123,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "ellipse center",
+      "x": 360,
+      "y": 150,
+      "rgb": [0, 0, 255]
+    },
+    {
+      "name": "ellipse bbox corner shows the artboard",
+      "x": 323,
+      "y": 123,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "rotated rect center",
+      "x": 450,
+      "y": 150,
+      "rgb": [255, 136, 0]
+    },
+    {
+      "name": "rotated rect bbox corner shows the artboard",
+      "x": 410,
+      "y": 112,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "inside stroke band",
+      "x": 125,
+      "y": 250,
+      "rgb": [0, 0, 0]
+    },
+    {
+      "name": "inside stroke: interior is unfilled",
+      "x": 135,
+      "y": 250,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "inside stroke: outside the edge",
+      "x": 115,
+      "y": 250,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "center stroke band, inner half",
+      "x": 243,
+      "y": 250,
+      "rgb": [0, 0, 0]
+    },
+    {
+      "name": "center stroke band, outer half",
+      "x": 237,
+      "y": 250,
+      "rgb": [0, 0, 0]
+    },
+    {
+      "name": "center stroke: just outside",
+      "x": 230,
+      "y": 250,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "center stroke: interior",
+      "x": 250,
+      "y": 250,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "outside stroke band",
+      "x": 375,
+      "y": 250,
+      "rgb": [0, 0, 0]
+    },
+    {
+      "name": "outside stroke: interior",
+      "x": 385,
+      "y": 250,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "outside stroke: beyond the band",
+      "x": 365,
+      "y": 250,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "gradient start side",
+      "x": 130,
+      "y": 370,
+      "rgb": [230, 0, 26]
+    },
+    {
+      "name": "gradient middle",
+      "x": 170,
+      "y": 370,
+      "rgb": [128, 0, 128]
+    },
+    {
+      "name": "gradient end side",
+      "x": 210,
+      "y": 370,
+      "rgb": [26, 0, 230]
+    },
+    {
+      "name": "50% group over white",
+      "x": 290,
+      "y": 370,
+      "rgb": [255, 128, 128]
+    },
+    {
+      "name": "hidden rect leaves the artboard visible",
+      "x": 390,
+      "y": 370,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "mask keeps the shape (not painted blue)",
+      "x": 470,
+      "y": 370,
+      "rgb": [255, 0, 0]
+    },
+    {
+      "name": "mask cuts the bbox corner",
+      "x": 442,
+      "y": 342,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "mask cuts what is outside the shape",
+      "x": 530,
+      "y": 370,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "repeat grid first cell",
+      "x": 160,
+      "y": 457,
+      "rgb": [255, 0, 255]
+    },
+    {
+      "name": "repeat grid last cell",
+      "x": 360,
+      "y": 502,
+      "rgb": [255, 0, 255]
+    },
+    {
+      "name": "repeat grid column gap",
+      "x": 210,
+      "y": 457,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "repeat grid row gap",
+      "x": 160,
+      "y": 480,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "child inside a clipping artboard",
+      "x": 680,
+      "y": 560,
+      "rgb": [255, 0, 0]
+    },
+    {
+      "name": "overflow is clipped to the pasteboard",
+      "x": 720,
+      "y": 560,
+      "rgb": [229, 229, 229]
+    },
+    {
+      "name": "artboard has no border",
+      "x": 103,
+      "y": 400,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "artboard background",
+      "x": 600,
+      "y": 300,
+      "rgb": [255, 255, 255]
+    },
+    {
+      "name": "loose shape on the pasteboard",
+      "x": 950,
+      "y": 250,
+      "rgb": [0, 170, 255]
+    },
+    {
+      "name": "empty pasteboard",
+      "x": 800,
+      "y": 700,
+      "rgb": [229, 229, 229]
+    }
+  ]
+}

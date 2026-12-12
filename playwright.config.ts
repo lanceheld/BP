@@ -15,7 +15,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `pnpm --filter @bp/web build && pnpm --filter @bp/web exec vite preview --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
+      command: `pnpm --filter @bp/web exec vite build --mode e2e && pnpm --filter @bp/web exec vite preview --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
       url: `http://127.0.0.1:${WEB_PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+import { createDocument } from '@bp/model';
+import type { CanvasKit, Renderer, RendererOptions } from '@bp/render';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CanvasView, CONTEXT_RESTORE_TIMEOUT_MS } from './CanvasView';
+
+const KIT = {} as CanvasKit;
+
+function fakeRenderer() {
+  return {
+    setDocument: vi.fn(),
+    setViewport: vi.fn(),
+    resize: vi.fn(),
+    dispose: vi.fn(),
+    backendKind: 'software',
+  };
+}
+
+type FakeRenderer = ReturnType<typeof fakeRenderer>;
+
+function harness() {
+  const created: { renderer: FakeRenderer; options: RendererOptions }[] = [];
+  const createRenderer = vi.fn((_ck: CanvasKit, _canvas: HTMLCanvasElement, options: RendererOptions) => {
+    const renderer = fakeRenderer();
+    created.push({ renderer, options });
+    return renderer as unknown as Renderer;
+  });
+  return { created, createRenderer };
+}
+
+/** Lets the load promise's callbacks and React's state updates run. */
+const settle = () => act(async () => {});
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('CanvasView states', () => {
+  it('shows the canvas at once while CanvasKit loads, with no error', () => {
+    render(<CanvasView load={() => new Promise(() => {})} />);
+    expect(screen.getByTestId('canvas').tagName).toBe('CANVAS');
+    expect(screen.queryByTestId('canvas-error')).toBeNull();
+  });
+
+  it('shows an error over the canvas when loading fails, and logs the cause', async () => {
+    const cause = new Error('network');
+    render(<CanvasView load={() => Promise.reject(cause)} />);
+    await settle();
+    expect(screen.getByTestId('canvas-error').textContent).toMatch(/Blank Page couldn't start the canvas/);
+    expect(screen.getByTestId('canvas')).toBeTruthy();
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), cause);
+  });
+
+  it('shows the error when the renderer cannot be created', async () => {
+    const createRenderer = vi.fn(() => {
+      throw new Error('no surface');
+    });
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    expect(screen.getByTestId('canvas-error')).toBeTruthy();
+  });
+
+  it('creates the renderer once CanvasKit is ready and disposes it on unmount', async () => {
+    const { created, createRenderer } = harness();
+    const { unmount } = render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    expect(created).toHaveLength(1);
+    expect(createRenderer).toHaveBeenCalledWith(KIT, screen.getByTestId('canvas'), expect.any(Object));
+    expect(screen.queryByTestId('canvas-error')).toBeNull();
+    unmount();
+    expect(created[0]?.renderer.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('does not create a renderer when unmounted before CanvasKit arrives', async () => {
+    const { createRenderer } = harness();
+    let resolve: (ck: CanvasKit) => void = () => {};
+    const { unmount } = render(
+      <CanvasView load={() => new Promise((r) => (resolve = r))} createRenderer={createRenderer} />,
+    );
+    unmount();
+    resolve(KIT);
+    await settle();
+    expect(createRenderer).not.toHaveBeenCalled();
+  });
+
+  it('passes the document, page and viewport to the renderer', async () => {
+    const { created, createRenderer } = harness();
+    const doc = createDocument(() => 'id');
+    const page = doc.pages[0]?.id;
+    const viewport = { zoom: 2, panX: 3, panY: 4 };
+    render(
+      <CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} doc={doc} viewport={viewport} />,
+    );
+    await settle();
+    expect(created[0]?.renderer.setViewport).toHaveBeenCalledWith(viewport);
+    expect(created[0]?.renderer.setDocument).toHaveBeenCalledWith(doc, page);
+  });
+
+  it('rebuilds the canvas when a lost context does not come back in time', async () => {
+    vi.useFakeTimers();
+    const { created, createRenderer } = harness();
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    const first = screen.getByTestId('canvas');
+    act(() => created[0]?.options.onContextLost?.());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CONTEXT_RESTORE_TIMEOUT_MS + 10);
+    });
+    expect(created).toHaveLength(2);
+    expect(created[0]?.renderer.dispose).toHaveBeenCalled();
+    expect(screen.getByTestId('canvas')).not.toBe(first);
+  });
+
+  it('keeps the canvas when the context is restored in time', async () => {
+    vi.useFakeTimers();
+    const { created, createRenderer } = harness();
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    act(() => created[0]?.options.onContextLost?.());
+    act(() => created[0]?.options.onContextRestored?.());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CONTEXT_RESTORE_TIMEOUT_MS * 2);
+    });
+    expect(created).toHaveLength(1);
+  });
+});
+
+describe('CanvasView sizing', () => {
+  class FakeObserver {
+    static instances: FakeObserver[] = [];
+    observed: unknown[] = [];
+    disconnect = vi.fn();
+    constructor(readonly callback: ResizeObserverCallback) {
+      FakeObserver.instances.push(this);
+    }
+    observe(_target: Element, options?: ResizeObserverOptions) {
+      if (FakeObserver.rejectBox && options?.box !== undefined) {
+        throw new TypeError('unsupported box');
+      }
+      this.observed.push(options);
+    }
+    static rejectBox = false;
+  }
+
+  beforeEach(() => {
+    FakeObserver.instances = [];
+    FakeObserver.rejectBox = false;
+    vi.stubGlobal('ResizeObserver', FakeObserver);
+    vi.stubGlobal('devicePixelRatio', 2);
+  });
+
+  const entry = (device: boolean) =>
+    ({
+      contentBoxSize: [{ inlineSize: 300.5, blockSize: 150 }],
+      devicePixelContentBoxSize: device ? [{ inlineSize: 601, blockSize: 300 }] : undefined,
+    }) as unknown as ResizeObserverEntry;
+
+  it('resizes with the CSS size, the pixel ratio and the exact device size', async () => {
+    const { created, createRenderer } = harness();
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    const [observer] = FakeObserver.instances;
+    expect(observer?.observed).toEqual([{ box: 'device-pixel-content-box' }]);
+    observer?.callback([entry(true)], observer as unknown as ResizeObserver);
+    expect(created[0]?.renderer.resize).toHaveBeenLastCalledWith(300.5, 150, 2, { width: 601, height: 300 });
+  });
+
+  it('ignores a device size that does not match the CSS size times the pixel ratio', async () => {
+    const { created, createRenderer } = harness();
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    const [observer] = FakeObserver.instances;
+    const emulated = {
+      contentBoxSize: [{ inlineSize: 300, blockSize: 150 }],
+      devicePixelContentBoxSize: [{ inlineSize: 300, blockSize: 150 }],
+    } as unknown as ResizeObserverEntry;
+    observer?.callback([emulated], observer as unknown as ResizeObserver);
+    expect(created[0]?.renderer.resize).toHaveBeenLastCalledWith(300, 150, 2, undefined);
+  });
+
+  it('leaves the device size to the renderer when the browser does not report one', async () => {
+    const { created, createRenderer } = harness();
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    const [observer] = FakeObserver.instances;
+    observer?.callback([entry(false)], observer as unknown as ResizeObserver);
+    expect(created[0]?.renderer.resize).toHaveBeenLastCalledWith(300.5, 150, 2, undefined);
+    observer?.callback([], observer as unknown as ResizeObserver);
+  });
+
+  it('falls back to plain observation where the device-pixel box is rejected, and disconnects on unmount', async () => {
+    FakeObserver.rejectBox = true;
+    const { createRenderer } = harness();
+    const { unmount } = render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    const [observer] = FakeObserver.instances;
+    expect(observer?.observed).toEqual([undefined]);
+    unmount();
+    expect(observer?.disconnect).toHaveBeenCalled();
+  });
+
+  it('re-measures when the pixel ratio changes', async () => {
+    let change: () => void = () => {};
+    const matchMedia = vi.fn((query: string) => ({
+      query,
+      addEventListener: (_: string, fn: () => void) => (change = fn),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    const { created, createRenderer } = harness();
+    const canvasSize = vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLCanvasElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    render(<CanvasView load={() => Promise.resolve(KIT)} createRenderer={createRenderer} />);
+    await settle();
+    expect(matchMedia).toHaveBeenCalledWith('(resolution: 2dppx)');
+    vi.stubGlobal('devicePixelRatio', 1);
+    change();
+    expect(created[0]?.renderer.resize).toHaveBeenLastCalledWith(200, 100, 1, undefined);
+    expect(matchMedia).toHaveBeenLastCalledWith('(resolution: 1dppx)');
+    canvasSize.mockRestore();
+  });
+});

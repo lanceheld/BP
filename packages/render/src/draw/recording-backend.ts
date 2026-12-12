@@ -1,0 +1,65 @@
+import type { Matrix } from '@bp/model';
+import type { Rect } from '../matrix';
+import type { DrawBackend, PaintSpec, RGBA, ShapeSpec } from './backend';
+
+/** One recorded call, as a plain object so tests can match it with `toEqual`/`toMatchObject`. */
+export type Call =
+  | { readonly op: 'save' }
+  | { readonly op: 'restore' }
+  | { readonly op: 'concat'; readonly m: Matrix }
+  | { readonly op: 'clear'; readonly color: RGBA }
+  | { readonly op: 'clipRect'; readonly r: Rect }
+  | { readonly op: 'clipShape'; readonly shape: ShapeSpec; readonly clip: 'intersect' | 'difference' }
+  | { readonly op: 'saveLayer'; readonly opacity: number; readonly bounds: Rect | null }
+  | { readonly op: 'drawShape'; readonly shape: ShapeSpec; readonly paint: PaintSpec };
+
+/** A {@link DrawBackend} that only records what it is asked to draw. Used by tests, never shipped. */
+export class RecordingBackend implements DrawBackend {
+  readonly calls: Call[] = [];
+
+  save(): void {
+    this.calls.push({ op: 'save' });
+  }
+  restore(): void {
+    this.calls.push({ op: 'restore' });
+  }
+  concat(m: Matrix): void {
+    this.calls.push({ op: 'concat', m });
+  }
+  clear(color: RGBA): void {
+    this.calls.push({ op: 'clear', color });
+  }
+  clipRect(r: Rect): void {
+    this.calls.push({ op: 'clipRect', r });
+  }
+  clipShape(shape: ShapeSpec, clip: 'intersect' | 'difference'): void {
+    this.calls.push({ op: 'clipShape', shape, clip });
+  }
+  saveLayer(opacity: number, bounds: Rect | null): void {
+    this.calls.push({ op: 'saveLayer', opacity, bounds });
+  }
+  drawShape(shape: ShapeSpec, paint: PaintSpec): void {
+    this.calls.push({ op: 'drawShape', shape, paint });
+  }
+
+  /** Every `drawShape` call, in order. */
+  get draws(): Extract<Call, { op: 'drawShape' }>[] {
+    return this.calls.filter((c): c is Extract<Call, { op: 'drawShape' }> => c.op === 'drawShape');
+  }
+
+  /** Calls are balanced when every `save`/`saveLayer` has a `restore`. */
+  get balanced(): boolean {
+    let depth = 0;
+    for (const c of this.calls) {
+      if (c.op === 'save' || c.op === 'saveLayer') {
+        depth += 1;
+      } else if (c.op === 'restore') {
+        depth -= 1;
+        if (depth < 0) {
+          return false;
+        }
+      }
+    }
+    return depth === 0;
+  }
+}
