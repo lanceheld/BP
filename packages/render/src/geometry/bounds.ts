@@ -195,7 +195,7 @@ export function boundsInSpace(
       return union === null ? null : expand(union, strokeExtent(node, null) * s);
     }
     default: {
-      const outline = localOutline(node, 0.1 / (s > 0 ? s : 1), measure);
+      const outline = localOutline(node, BOUNDS_FLATTEN_TOLERANCE / (s > 0 ? s : 1), measure);
       if (outline === null) {
         return null;
       }

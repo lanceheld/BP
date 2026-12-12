@@ -1,4 +1,5 @@
-// Run with `pnpm vitest bench --run --project @bp/render`. Not part of `pnpm test`.
+// Run with `pnpm vitest bench --run packages/render --silent=false` (the project filter does not match in bench
+// mode, and the results are logged to the console). Not part of `pnpm test`.
 // Budgets from ADR 0004: hitTest under 1 ms on 5k leaves (warm), buildParentIndex on 20k nodes under 5 ms.
 import { describe, test } from 'vitest';
 import { multiply, rotate, translate } from './matrix';

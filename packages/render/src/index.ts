@@ -26,5 +26,13 @@ export {
 } from './viewport';
 export { flattenPath, parsePathData, type PathCommand } from './geometry/path-data';
 export { estimateTextSize, localOutline, type Contour, type Outline, type TextMeasurer } from './geometry/outline';
-export { buildParentIndex, localBounds, worldBounds, worldTransform, type ParentIndex } from './geometry/bounds';
+export {
+  buildParentIndex,
+  localBounds,
+  repeatGridLayout,
+  worldBounds,
+  worldTransform,
+  type ParentIndex,
+  type RepeatGridLayout,
+} from './geometry/bounds';
 export { DEFAULT_HIT_TOLERANCE_PX, hitTest, type HitOptions, type HitResult } from './hit-test';

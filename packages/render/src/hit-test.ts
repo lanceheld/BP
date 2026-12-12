@@ -224,7 +224,8 @@ function hitLeaf(ctx: Ctx, node: Node, at: Local): Part | null {
   }
   const tol = ctx.tolDoc / s;
   // Cheap reject: outside the cached outline box grown by stroke reach, tolerance and flattening error.
-  const reach = baseReach + tol;
+  // A square cap reaches (w/2 + tol)·√2 at its corners, so grow the tolerance by √2.
+  const reach = baseReach + tol * Math.SQRT2;
   if (p.x < box.minX - reach || p.x > box.maxX + reach || p.y < box.minY - reach || p.y > box.maxY + reach) {
     return null;
   }
@@ -292,7 +293,7 @@ function hitChild(ctx: Ctx, id: NodeId, at: Local): HitResult | null {
     const dy = at.p.y - m[5];
     const x = (m[3] * dx - m[2] * dy) / det;
     const y = (m[0] * dy - m[1] * dx) / det;
-    const pad = reach + ctx.tolDoc / s;
+    const pad = reach + (ctx.tolDoc / s) * Math.SQRT2;
     if (!(x >= box.minX - pad && x <= box.maxX + pad && y >= box.minY - pad && y <= box.maxY + pad)) {
       return null;
     }

@@ -690,12 +690,24 @@ describe('cheap rejection', () => {
     expect(distanceStats.distanceCalls).toBe(1);
     // 6 units left of the ellipse box: stroke reach 2 + tolerance 3 does not get there.
     distanceStats.distanceCalls = 0;
-    expect(hit(t, 94.5, 25, { tolerancePx: 3 })).toBeNull();
+    expect(hit(t, 92, 25, { tolerancePx: 3 })).toBeNull();
     expect(distanceStats.distanceCalls).toBe(0);
     // Within stroke reach + tolerance of an ellipse box corner region: the exact test runs.
     distanceStats.distanceCalls = 0;
     hit(t, 54, 25, { tolerancePx: 3 });
     expect(distanceStats.distanceCalls).toBeGreaterThan(0);
+  });
+});
+
+describe('square cap corners on rotated open paths', () => {
+  it('hits near the cap corner within the tolerance', () => {
+    const t = makeDoc();
+    const m = rotate(Math.PI / 4);
+    t.add('path', 'p', { d: 'M 0 0 L 100 0', fills: [], strokes: [stroke(10, 'center', 'square')], transform: m });
+    const tol = { tolerancePx: 3 };
+    expect(hitWorld(t, m, -7.9, -7.9, tol)?.id).toBe('p');
+    expect(hitWorld(t, m, -8.5, -8.5, tol)).toBeNull();
+    expect(hitWorld(t, m, 107.9, 7.9, tol)?.id).toBe('p');
   });
 });
 
