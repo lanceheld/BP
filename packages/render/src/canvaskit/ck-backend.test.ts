@@ -1,7 +1,7 @@
 import type { BpDocument } from '@bp/model';
 import { solidPaint } from '@bp/model';
 import type { CanvasKit, Surface } from 'canvaskit-wasm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { drawScene } from '../draw/draw-scene';
 import { fill, makeDoc, PAGE, stroke, translateM, type TestDoc } from '../test-helpers';
 import { CanvasKitBackend } from './ck-backend';
@@ -244,6 +244,204 @@ describe('CanvasKitBackend (CPU surface)', () => {
     backend.dispose();
     surface.delete();
   });
+});
+
+describe('CanvasKitBackend effects and blend modes (CPU surface)', () => {
+  const rectAt = (t: TestDoc, id: string, x: number, y: number, props: Record<string, unknown> = {}, parent?: string) =>
+    t.add(
+      'rectangle',
+      id,
+      { width: 30, height: 30, fills: fill(), strokes: [], transform: translateM(x, y), ...props } as never,
+      parent,
+    );
+  const shadow = (type: 'dropShadow' | 'innerShadow', x: number, y: number, blur: number) =>
+    ({ type, visible: true, color: '#000000ff', x, y, blur }) as const;
+
+  it('drops a shadow beneath the shape, offset in parent space', () => {
+    const t = makeDoc();
+    rectAt(t, 'r', 20, 20, { effects: [shadow('dropShadow', 12, 12, 0)] });
+    const r = one(t);
+    expectColor(r.px(30, 30), RED);
+    expectColor(r.px(58, 58), BLACK);
+    expectColor(r.px(15, 15), PASTEBOARD);
+    expectColor(r.px(90, 90), PASTEBOARD);
+  });
+
+  it('darkens the inner edges for an inner shadow and leaves the outside alone', () => {
+    const t = makeDoc();
+    rectAt(t, 'r', 20, 20, { effects: [shadow('innerShadow', 6, 6, 0)] });
+    const r = one(t);
+    expect(r.px(22, 22)[0]).toBeLessThan(10);
+    expectColor(r.px(22, 22), BLACK);
+    expectColor(r.px(35, 35), RED);
+    expectColor(r.px(15, 15), PASTEBOARD);
+    expectColor(r.px(52, 52), PASTEBOARD);
+  });
+
+  it('blurs the object, spilling past its edge', () => {
+    const t = makeDoc();
+    rectAt(t, 'r', 30, 30, { effects: [{ type: 'objectBlur', visible: true, amount: 12 }] });
+    const r = one(t);
+    // A sharp rect leaves the pasteboard untouched 4px outside; the blur tints it.
+    expect(r.px(26, 45)[1]).toBeLessThan(0xe5 - 10);
+    expect(r.px(45, 45)[0]).toBeGreaterThan(200);
+  });
+
+  it('blurs what is behind a background blur and leaves the rest sharp', () => {
+    const t = makeDoc();
+    t.add('artboard', 'ab', { width: 100, height: 100, fills: [solidPaint('#ffffffff')], strokes: [] });
+    for (let i = 0; i < 25; i += 1) {
+      rectAt(t, `s${i}`, i * 4, 0, { width: 2, height: 100, fills: [solidPaint('#000000ff')] }, 'ab');
+    }
+    rectAt(
+      t,
+      'glass',
+      30,
+      30,
+      {
+        width: 40,
+        height: 40,
+        fills: [solidPaint('#ffffff00')],
+        effects: [{ type: 'backgroundBlur', visible: true, amount: 16, brightness: 0, opacity: 1 }],
+      },
+      'ab',
+    );
+    const r = one(t);
+    const inside = r.px(50, 50)[0];
+    expect(inside).toBeGreaterThan(90);
+    expect(inside).toBeLessThan(170);
+    // Outside the glass the stripes stay black or white.
+    expect([0, 255]).toContain(r.px(8, 50)[0]);
+    expect([0, 255]).toContain(r.px(10, 50)[0]);
+  });
+
+  it.each([
+    ['a leaf', false],
+    ['a group', true],
+  ])('multiplies %s with what lies below', (_name, grouped) => {
+    const t = makeDoc();
+    rectAt(t, 'base', 20, 20, { fills: [solidPaint('#808080ff')] });
+    const top = { fills: [solidPaint('#ff8000ff')], blendMode: 'multiply' };
+    if (grouped) {
+      t.add('group', 'g', { blendMode: 'multiply' });
+      rectAt(t, 'top', 30, 30, { fills: [solidPaint('#ff8000ff')] }, 'g');
+    } else {
+      rectAt(t, 'top', 30, 30, top);
+    }
+    const r = one(t);
+    expect(r.px(40, 40)[1]).toBeLessThan(80);
+    expectColor(r.px(40, 40), [128, 64, 0, 255]);
+    // Over the pasteboard, multiply with 0xe5 grey.
+    expectColor(r.px(55, 55), [229, 114, 0, 255]);
+  });
+
+  it('keeps a normal group from blending its child with what is behind it', () => {
+    const t = makeDoc();
+    rectAt(t, 'base', 20, 20, { fills: [solidPaint('#808080ff')] });
+    t.add('group', 'g', { blendMode: 'normal' });
+    rectAt(t, 'top', 30, 30, { fills: [solidPaint('#ff8000ff')], blendMode: 'multiply' }, 'g');
+    expect(one(t).px(40, 40)[0]).toBe(255);
+    expectColor(one(t).px(40, 40), [255, 128, 0, 255]);
+    const passThrough = makeDoc();
+    rectAt(passThrough, 'base', 20, 20, { fills: [solidPaint('#808080ff')] });
+    passThrough.add('group', 'g', { blendMode: 'passThrough' });
+    rectAt(passThrough, 'top', 30, 30, { fills: [solidPaint('#ff8000ff')], blendMode: 'multiply' }, 'g');
+    expectColor(one(passThrough).px(40, 40), [128, 64, 0, 255]);
+  });
+
+  it('draws every effect and blend mode and leaves only the path cache behind', () => {
+    const t = makeDoc();
+    rectAt(t, 'a', 10, 10, {
+      strokes: [stroke(3)],
+      blendMode: 'overlay',
+      effects: [
+        shadow('innerShadow', 2, 2, 4),
+        { type: 'objectBlur', visible: true, amount: 2 },
+        shadow('dropShadow', 3, 3, 4),
+        shadow('dropShadow', -3, -3, 4),
+        { type: 'backgroundBlur', visible: true, amount: 4, brightness: 30, opacity: 0.5 },
+      ],
+    });
+    t.add('group', 'g', { blendMode: 'softLight', effects: [shadow('dropShadow', 2, 2, 2)] });
+    t.add('path', 'p', { d: 'M 0 0 L 20 0 L 10 20 Z', fills: fill(), strokes: [], blendMode: 'hue' }, 'g');
+    const backend = new CanvasKitBackend(ck);
+    render(t.doc, 100, 1, backend);
+    expect(backend.liveObjects).toBe(1);
+    backend.dispose();
+    expect(backend.liveObjects).toBe(0);
+  });
+});
+
+describe('CanvasKitBackend with hostile effects', () => {
+  it('renders 1000 shadows and 1e308 values, and still renders a normal case afterwards', () => {
+    const big = 1e308;
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 30,
+      height: 30,
+      fills: fill(),
+      strokes: [],
+      effects: [
+        { type: 'dropShadow', visible: true, color: '#000000ff', x: big, y: big, blur: big },
+        { type: 'innerShadow', visible: true, color: '#000000ff', x: -big, y: big, blur: big },
+        { type: 'objectBlur', visible: true, amount: big },
+        { type: 'objectBlur', visible: true, amount: big },
+        { type: 'backgroundBlur', visible: true, amount: big, brightness: big, opacity: 1 },
+        ...Array.from({ length: 1000 }, (_, i) => ({
+          type: i % 2 === 0 ? 'dropShadow' : 'innerShadow',
+          visible: true,
+          color: '#000000ff',
+          x: i,
+          y: i,
+          blur: 2,
+        })),
+      ],
+    } as never);
+    expect(() => render(t.doc)).not.toThrow();
+
+    const plain = makeDoc();
+    plain.add('rectangle', 'r', { width: 40, height: 40, fills: fill(), strokes: [], transform: translateM(10, 10) });
+    expectColor(render(plain.doc).px(30, 30), RED);
+  }, 30_000);
+
+  const worst = () => {
+    const sh = (type: string, i: number) => ({ type, visible: true, color: '#000000ff', x: i, y: i, blur: 1e6 });
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 30,
+      height: 30,
+      fills: fill(),
+      strokes: [],
+      effects: [
+        ...Array.from({ length: 4 }, (_, i) => sh('innerShadow', i)),
+        { type: 'objectBlur', visible: true, amount: 1e6 },
+        ...Array.from({ length: 4 }, (_, i) => sh('dropShadow', i)),
+      ],
+    } as never);
+    return t;
+  };
+
+  it('gives drop shadows a finished image, not the inner shadow and blur chain, as input', () => {
+    const spy = vi.spyOn(ck.ImageFilter, 'MakeDropShadowOnly');
+    try {
+      render(worst().doc);
+      expect(spy).toHaveBeenCalledTimes(4);
+      for (const call of spy.mock.calls) {
+        expect(call[5]).toBeNull();
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('renders the worst-case node (4 + 4 shadows, object blur, all at max blur) quickly', () => {
+    render(worst().doc); // warm up
+    const t0 = performance.now();
+    render(worst().doc);
+    const ms = performance.now() - t0;
+    console.log(`worst-case effects node, 100 px surface: ${ms.toFixed(0)} ms`);
+    expect(ms).toBeLessThan(1000);
+  }, 30_000);
 });
 
 afterAll(() => undefined);

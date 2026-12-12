@@ -1,12 +1,41 @@
-import type { Matrix } from '@bp/model';
-import type { Canvas, CanvasKit, Paint, Path } from 'canvaskit-wasm';
-import type { DrawBackend, PaintSpec, RGBA, ShaderSpec, ShapeSpec } from '../draw/backend';
+import type { BlendMode, Matrix } from '@bp/model';
+import type { Canvas, CanvasKit, ImageFilter, Paint, Path } from 'canvaskit-wasm';
+import type {
+  DrawBackend,
+  FilterSpec,
+  LayerSpec,
+  PaintSpec,
+  RGBA,
+  ShaderSpec,
+  ShadowSpec,
+  ShapeSpec,
+} from '../draw/backend';
 import type { PathCommand } from '../geometry/path-data';
 import type { Rect } from '../matrix';
 
 interface Deletable {
   delete(): void;
 }
+
+/** The CanvasKit name of each model blend mode (ADR 0006 §3). */
+const BLEND_NAMES = {
+  normal: 'SrcOver',
+  darken: 'Darken',
+  multiply: 'Multiply',
+  colorBurn: 'ColorBurn',
+  lighten: 'Lighten',
+  screen: 'Screen',
+  colorDodge: 'ColorDodge',
+  overlay: 'Overlay',
+  softLight: 'SoftLight',
+  hardLight: 'HardLight',
+  difference: 'Difference',
+  exclusion: 'Exclusion',
+  hue: 'Hue',
+  saturation: 'Saturation',
+  color: 'Color',
+  luminosity: 'Luminosity',
+} as const satisfies Record<BlendMode, string>;
 
 interface CachedPath {
   readonly path: Path;
@@ -20,6 +49,8 @@ const PATH_CACHE_SOFT_LIMIT = 512;
 export class CanvasKitBackend implements DrawBackend {
   private canvas: Canvas | null = null;
   private frameObjects: Deletable[] = [];
+  /** How many canvas saves each open `save`/`saveLayer` made, innermost last. */
+  private depths: number[] = [];
   private readonly paths = new Map<object, CachedPath>();
 
   constructor(private readonly ck: CanvasKit) {}
@@ -27,6 +58,7 @@ export class CanvasKitBackend implements DrawBackend {
   /** Starts a frame on `canvas`. */
   begin(canvas: Canvas): void {
     this.canvas = canvas;
+    this.depths = [];
   }
 
   /** Deletes what the frame made (paints, shaders, effects) and drops unused cached paths. Call after `flush()`. */
@@ -72,10 +104,14 @@ export class CanvasKitBackend implements DrawBackend {
 
   save(): void {
     this.c.save();
+    this.depths.push(1);
   }
 
   restore(): void {
-    this.c.restore();
+    // A layer split in two (see saveLayer) is undone by one restore.
+    for (let n = this.depths.pop() ?? 1; n > 0; n -= 1) {
+      this.c.restore();
+    }
   }
 
   concat(m: Matrix): void {
@@ -109,10 +145,53 @@ export class CanvasKitBackend implements DrawBackend {
     }
   }
 
-  saveLayer(opacity: number, bounds: Rect | null): void {
-    const paint = this.track(new this.ck.Paint());
+  saveLayer(layer: LayerSpec): void {
+    const { ck } = this;
+    const b = layer.bounds;
+    const rect = b === null ? null : ck.XYWHRect(b.x, b.y, b.width, b.height);
+    const content = layer.filter === null ? null : this.contentFilter(layer.filter);
+    const drops = layer.filter === null ? null : this.dropShadowFilter(layer.filter);
+    // With both, the drop shadows need a finished image to read. Two nested layers give them one: the inner layer
+    // applies the inner shadows and blur, the outer one the drop shadows, opacity and blend. A single layer would
+    // make Skia evaluate the content chain again for every shadow.
+    const outer = this.track(new ck.Paint());
+    outer.setAlphaf(layer.opacity);
+    if (layer.blend !== 'normal') {
+      outer.setBlendMode(this.blendMode(layer.blend));
+    }
+    const split = content !== null && drops !== null;
+    const filter = split ? drops : (drops ?? content);
+    if (filter !== null) {
+      outer.setImageFilter(filter);
+    }
+    this.c.saveLayer(outer, rect);
+    if (split) {
+      const inner = this.track(new ck.Paint());
+      inner.setImageFilter(content);
+      this.c.saveLayer(inner, rect);
+    }
+    this.depths.push(split ? 2 : 1);
+  }
+
+  backdropBlur(clip: ShapeSpec, box: Rect, sigma: number, brightness: number, opacity: number): void {
+    const { ck } = this;
+    const blur = this.track(ck.ImageFilter.MakeBlur(sigma, sigma, ck.TileMode.Clamp, null));
+    let backdrop = blur;
+    if (brightness !== 0) {
+      const b = brightness / 100;
+      // Adds `b` to R, G and B after the blur.
+      const matrix = this.track(
+        ck.ColorFilter.MakeMatrix([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]),
+      );
+      backdrop = this.track(ck.ImageFilter.MakeColorFilter(matrix, blur));
+    }
+    const paint = this.track(new ck.Paint());
     paint.setAlphaf(opacity);
-    this.c.saveLayer(paint, bounds === null ? null : this.ck.XYWHRect(bounds.x, bounds.y, bounds.width, bounds.height));
+    this.c.save();
+    this.clipShape(clip, 'intersect');
+    this.c.saveLayer(paint, ck.XYWHRect(box.x, box.y, box.width, box.height), backdrop);
+    this.c.restore();
+    this.c.restore();
   }
 
   drawShape(s: ShapeSpec, p: PaintSpec): void {
@@ -134,8 +213,59 @@ export class CanvasKitBackend implements DrawBackend {
     }
   }
 
+  private blendMode(mode: BlendMode) {
+    return this.ck.BlendMode[BLEND_NAMES[mode]];
+  }
+
+  /** Inner shadows, then object blur, on the layer's own content; `null` when there are neither. */
+  private contentFilter(f: FilterSpec): ImageFilter | null {
+    const { ck } = this;
+    let cur: ImageFilter | null = null;
+    for (const s of f.innerShadows) {
+      cur = this.innerShadow(s, cur);
+    }
+    if (f.blurSigma > 0) {
+      cur = this.track(ck.ImageFilter.MakeBlur(f.blurSigma, f.blurSigma, ck.TileMode.Decal, cur));
+    }
+    return cur;
+  }
+
+  /** The drop shadows with the content on top, reading the layer's image (`null` input); `null` when none. */
+  private dropShadowFilter(f: FilterSpec): ImageFilter | null {
+    const { ck } = this;
+    let shadows: ImageFilter | null = null;
+    for (const s of f.dropShadows) {
+      const only = this.track(
+        ck.ImageFilter.MakeDropShadowOnly(s.dx, s.dy, s.sigma, s.sigma, Float32Array.from(s.color), null),
+      );
+      // Index 0 is the lowest: later shadows go on top of earlier ones.
+      shadows = shadows === null ? only : this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, only));
+    }
+    return shadows === null ? null : this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, null));
+  }
+
+  /**
+   * Paints a shadow on the inside edge: the blurred, offset inverse alpha of the layer, tinted, clipped to the
+   * content and put on top of `below`. The shadow reads the layer itself (`null` input), never `below`: compositing
+   * with `SrcATop` keeps the alpha, so the result is the same, and each filter is used once, so the cost stays
+   * linear in the number of shadows instead of doubling with each one.
+   */
+  private innerShadow(s: ShadowSpec, below: ImageFilter | null): ImageFilter {
+    const { ck } = this;
+    const invert = this.track(ck.ColorFilter.MakeMatrix([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 1]));
+    const inverted = this.track(ck.ImageFilter.MakeColorFilter(invert, null));
+    const offset = this.track(ck.ImageFilter.MakeOffset(s.dx, s.dy, inverted));
+    const blurred = this.track(ck.ImageFilter.MakeBlur(s.sigma, s.sigma, ck.TileMode.Decal, offset));
+    const tintFilter = this.track(ck.ColorFilter.MakeBlend(Float32Array.from(s.color), ck.BlendMode.SrcIn));
+    const tint = this.track(ck.ImageFilter.MakeColorFilter(tintFilter, blurred));
+    return this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcATop, below, tint));
+  }
+
   private track<T extends Deletable>(object: T): T {
-    this.frameObjects.push(object);
+    // Skia returns null for a filter it can't build; there is nothing to delete then.
+    if (object !== null && object !== undefined) {
+      this.frameObjects.push(object);
+    }
     return object;
   }
 
@@ -184,6 +314,9 @@ export class CanvasKitBackend implements DrawBackend {
     const { ck } = this;
     const paint = this.track(new ck.Paint());
     paint.setAntiAlias(true);
+    if (p.blend !== undefined && p.blend !== 'normal') {
+      paint.setBlendMode(this.blendMode(p.blend));
+    }
     if (p.style === 'fill') {
       paint.setStyle(ck.PaintStyle.Fill);
     } else {

@@ -1,6 +1,6 @@
 import type { Matrix } from '@bp/model';
 import type { Rect } from '../matrix';
-import type { DrawBackend, PaintSpec, RGBA, ShapeSpec } from './backend';
+import type { DrawBackend, LayerSpec, PaintSpec, RGBA, ShapeSpec } from './backend';
 
 /** One recorded call, as a plain object so tests can match it with `toEqual`/`toMatchObject`. */
 export type Call =
@@ -10,7 +10,15 @@ export type Call =
   | { readonly op: 'clear'; readonly color: RGBA }
   | { readonly op: 'clipRect'; readonly r: Rect }
   | { readonly op: 'clipShape'; readonly shape: ShapeSpec; readonly clip: 'intersect' | 'difference' }
-  | { readonly op: 'saveLayer'; readonly opacity: number; readonly bounds: Rect | null }
+  | { readonly op: 'saveLayer'; readonly layer: LayerSpec }
+  | {
+      readonly op: 'backdropBlur';
+      readonly clip: ShapeSpec;
+      readonly box: Rect;
+      readonly sigma: number;
+      readonly brightness: number;
+      readonly opacity: number;
+    }
   | { readonly op: 'drawShape'; readonly shape: ShapeSpec; readonly paint: PaintSpec };
 
 /** A {@link DrawBackend} that only records what it is asked to draw. Used by tests, never shipped. */
@@ -35,8 +43,11 @@ export class RecordingBackend implements DrawBackend {
   clipShape(shape: ShapeSpec, clip: 'intersect' | 'difference'): void {
     this.calls.push({ op: 'clipShape', shape, clip });
   }
-  saveLayer(opacity: number, bounds: Rect | null): void {
-    this.calls.push({ op: 'saveLayer', opacity, bounds });
+  saveLayer(layer: LayerSpec): void {
+    this.calls.push({ op: 'saveLayer', layer });
+  }
+  backdropBlur(clip: ShapeSpec, box: Rect, sigma: number, brightness: number, opacity: number): void {
+    this.calls.push({ op: 'backdropBlur', clip, box, sigma, brightness, opacity });
   }
   drawShape(shape: ShapeSpec, paint: PaintSpec): void {
     this.calls.push({ op: 'drawShape', shape, paint });

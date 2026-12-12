@@ -7,3 +7,4 @@ coverage
 *.tsbuildinfo
 playwright-report
 test-results
+.golden-diff/

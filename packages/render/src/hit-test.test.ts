@@ -779,3 +779,22 @@ describe('repeat grid edge cases', () => {
     });
   });
 });
+
+describe('effects', () => {
+  it('ignores drop shadows and blur halos: only the shape hits (ADR 0006 §4)', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 20,
+      height: 20,
+      fills: fill(),
+      strokes: [],
+      effects: [
+        { type: 'dropShadow', visible: true, color: '#000000ff', x: 15, y: 15, blur: 8 },
+        { type: 'objectBlur', visible: true, amount: 10 },
+      ],
+    });
+    expect(hit(t, 10, 10)).toMatchObject({ id: 'r' });
+    expect(hit(t, 30, 30)).toBeNull();
+    expect(hit(t, 24, 10)).toBeNull();
+  });
+});
