@@ -88,7 +88,8 @@ describe('Renderer', () => {
     expect(draw).not.toHaveBeenCalled();
     renderer.setViewport({ zoom: 2, panX: 0, panY: 0 });
     await renderer.whenIdle();
-    expect(draw).toHaveBeenCalledOnce();
+    // The change, plus one trailing settle frame on WebGL.
+    expect(draw).toHaveBeenCalledTimes(2);
     expect(pixel(real, surface, 50, 50)).toEqual([255, 0, 0]);
     expect(pixel(real, surface, 70, 70)).toEqual([0xe5, 0xe5, 0xe5]);
   });
@@ -101,6 +102,18 @@ describe('Renderer', () => {
     expect(renderer.readPixel(20, 20)?.slice(0, 3)).toEqual([255, 0, 0]);
     renderer.dispose();
     expect(renderer.readPixel(20, 20)).toBeNull();
+  });
+
+  it('draws no settle frame on the software renderer', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { kit, renderer, doc } = setup(false);
+    renderer.resize(100, 100, 1);
+    renderer.setDocument(doc.doc, PAGE);
+    await renderer.whenIdle();
+    const flush = vi.spyOn(kit.surfaces.at(-1) as Surface, 'flush');
+    renderer.setViewport({ zoom: 2, panX: 0, panY: 0 });
+    await renderer.whenIdle();
+    expect(flush).toHaveBeenCalledOnce();
   });
 
   it('draws only the pasteboard before a document is set', async () => {

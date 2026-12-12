@@ -44,6 +44,8 @@ export class Renderer {
   private css = { width: 0, height: 0 };
   private dpr = 1;
   private lost = false;
+  /** A change (not our own settle frame) asked for the next frame. */
+  private changed = false;
   private disposed = false;
   private readonly onLost = (event: Event): void => {
     event.preventDefault();
@@ -146,6 +148,7 @@ export class Renderer {
 
   /** Asks for a redraw on the next animation frame. Setters call it; nothing runs while idle. */
   invalidate(): void {
+    this.changed = true;
     this.scheduler.invalidate();
   }
 
@@ -206,6 +209,8 @@ export class Renderer {
     }
     resetGlState(this.handle);
     const { surface } = this.handle;
+    const settle = this.changed && this.handle.kind === 'webgl';
+    this.changed = false;
     this.backend.begin(surface.getCanvas());
     try {
       drawScene(this.backend, this.doc, this.pageId, {
@@ -218,6 +223,11 @@ export class Renderer {
       this.options.onFrame?.(this);
     } finally {
       this.backend.end();
+    }
+    if (settle) {
+      // Headless WebKit showed the frame before the last one, so the content of a change only appeared after a
+      // second draw. One trailing frame once changes stop (not one per frame) puts it on screen.
+      this.scheduler.invalidate();
     }
   }
 }
