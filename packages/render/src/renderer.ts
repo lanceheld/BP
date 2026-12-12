@@ -11,7 +11,7 @@ import {
   type SurfaceHandle,
 } from './canvaskit/surface';
 import { drawScene } from './draw/draw-scene';
-import { FrameScheduler } from './scheduler';
+import { afterAnimationFrame, FrameScheduler } from './scheduler';
 import { DEFAULT_VIEWPORT, type Viewport } from './viewport';
 
 export interface RendererOptions {
@@ -80,7 +80,7 @@ export class Renderer {
     this.backendKind = handle.kind;
     this.backendNote = handle.note;
     this.backend = new CanvasKitBackend(ck);
-    this.scheduler = new FrameScheduler(() => this.drawFrame());
+    this.scheduler = new FrameScheduler(() => this.drawFrame(), afterAnimationFrame());
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
   }
