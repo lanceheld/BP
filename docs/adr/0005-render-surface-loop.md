@@ -125,6 +125,19 @@ class Renderer {
 - **Screenshot (secondary):** one `toHaveScreenshot` per DPR on **chromium only**, `maxDiffPixelRatio: 0.01`. Baselines are generated on Linux in the `mcr.microsoft.com/playwright:v1.63.0-noble` image (CI is ubuntu-latest), never on a laptop. If it flakes, it's skipped, and the sampling gate stays.
 - The existing smoke test (no console errors) must keep passing for both entries, so a successful load logs no errors.
 
+## Implementation notes (deviations from the design above)
+
+Found while building slice 2; the code is the source of truth where it differs from the text above.
+
+- **Surface creation** doesn't call `MakeWebGLCanvasSurface`. CanvasKit's helper throws when the context can't be made and, when the GPU surface fails, swaps the canvas element for a clone, which breaks React's ref. `surface.ts` calls `GetWebGLContext(canvas, { majorVersion: 2 })` (returns 0 without WebGL2), `MakeWebGLContext` and `MakeOnScreenGLSurface`, and uses `MakeSWCanvasSurface` otherwise. A canvas that got a WebGL context but no surface can't take a `2d` context; that case surfaces as the `canvas-error` state.
+- **Path cache** is a `Map<object, Path>` keyed by the cached shape object of a node (`ShapeSpec.key`), not by node id: a path node with open and closed contours has up to three shapes. After a frame, entries unused in that frame are dropped once the cache holds more than 512 entries, so replaced nodes don't leak. `dispose()` deletes all.
+- **`Renderer`:** `create` takes `onContextLost`/`onContextRestored` (so `CanvasView` can run the 2 s remount timer), and `resize(css w, css h, dpr, device?)` takes the exact device size when the browser reports one. `resize` draws synchronously, because `ResizeObserver` runs after `requestAnimationFrame` in a frame and the cleared canvas would otherwise show for one frame. `CanvasView` ignores a `devicePixelContentBoxSize` more than 1 px off `css × dpr`: Chromium under device emulation (Playwright's `deviceScaleFactor`) reports the CSS size there.
+- **Culling:** a clipping artboard is culled by its rect; an artboard with `clipContent: false` isn't (its children can overflow it), only its children are. Per-node draw plans (paints, alignment, layer decision) are cached per node object, which kept the CPU frame near budget.
+- **Masks:** the clip is made under the mask's transform and undone with `concat(inverse)`, so a mask with a singular transform draws nothing for its group. Repeat grid cell overrides aren't applied until slice 3.
+- **Test hooks:** `loseContext()` returns a promise that resolves after the context was restored (the hook restores it after 50 ms). The hooks are installed once CanvasKit has loaded, so specs wait for `backendKind()` to be non-empty.
+- **E2E:** the fixture's sample points live in `e2e/fixtures/render-basic.samples.json` and are checked in two places: Playwright in a browser, and `packages/render/src/canvaskit/fixture.test.ts` on a CPU surface. **No `toHaveScreenshot` was added**: a Linux baseline can't be generated in the pinned Playwright image from the authoring sandbox, and the sampling gate already covers the shapes. Firefox and WebKit couldn't be run locally.
+- **Measured CPU cost** (`draw-scene.bench.ts`, no-op backend, 5k leaves): 2.2 ms at fit-to-screen (budget 2 ms, close) and 0.03 ms zoomed in (budget 0.5 ms).
+
 ## Test approach (#62, Vitest)
 
 - **Scene walk with `RecordingBackend`:** z-order; hidden skipped and locked drawn; the mask child is not drawn and the clip is applied; `clipContent` on/off; each stroke alignment produces the right clip op and the `2w` width; open contours are centered; gradient points are scaled to the box; leaf vs container opacity (`saveLayer` only when needed); culling drops off-screen leaves and the cells of a large grid; skipped node and paint types emit nothing.
