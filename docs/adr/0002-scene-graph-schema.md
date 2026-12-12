@@ -501,6 +501,13 @@ Refs to unreached artboards or masters (orphans or cycles) aren't reported again
   - Shape rows: `viewportHeight: 0` (`too_small`), guide `orientation: 'diagonal'` (`invalid_value`), unknown key in `Guide`, `columns: 0` and `1.5`, `gutter: -1`, `size: 0.5`, color asset `"red"`, `assets` without `components` (`invalid_type`), an unknown key in `gridDefaults`.
 - **JSON Schema.** Regenerate with `pnpm schema:generate` and review the new `$defs` (`Guide`, `LayoutGrid`, `Margins`, `SquareGrid`, `GridSettings`, `ColorAsset`, `CharacterStyleAsset`, `Assets`, `Flow`).
 
+### Settled while implementing 2b
+
+- **Where the shapes live:** `Guide`, `Margins`, `LayoutGrid`, `SquareGrid` and `GridSettings` are in `schema/grid.ts`. `ColorAsset`, `CharacterStyleAsset`, `Assets` and `Flow` are in `schema/document.ts`, not `grid.ts`, because `CharacterStyleAsset` needs `CharacterStyleSchema` from `nodes.ts`, which imports `grid.ts` (a cycle otherwise).
+- **Doc-level paths:** `DOC_REF_FIELDS` rows return `Ref` with paths from the document root, and `DOC_CHECKS` rows return `PlacementProblem`s with root paths, so both reuse the 2a types.
+- **`duplicate_flow_start`** compares start ids as written, so two flows both pointing at a dangling id get two `dangling_ref` issues and no duplicate (the later path is in `badRefs`).
+- **Arbitraries** export `arbGuide` and `arbGridSettings`; the 200-document coverage check for the new fields is in `serialize.test.ts`.
+
 ### Follow-ups outside `model`
 
 The store's delete commands (#6) must keep document-level refs valid in the same patch: deleting an artboard removes the flows that start there and clears `homeArtboardId`, and deleting a master removes it from `components`. The validator reports any miss as `dangling_ref` (dev-build assertion, §3).

@@ -148,4 +148,22 @@ describe('properties (fast-check)', () => {
     some((n) => n.type === 'repeatGrid' && Object.keys(n.overrides).length > 0);
     some((n) => n.type === 'booleanGroup' && n.children.length > 1);
   });
+
+  it('generates every slice 2b field across 200 seeded documents', () => {
+    const docs = fc.sample(arbDocument({ maxNodes: 30 }), { numRuns: 200, seed: 42 });
+    const nodes = docs.flatMap((d) => Object.values(d.nodes));
+    const some = (predicate: boolean) => expect(predicate).toBe(true);
+    some(docs.some((d) => (d.assets?.colors.length ?? 0) > 0));
+    some(docs.some((d) => (d.assets?.characterStyles.length ?? 0) > 0));
+    some(docs.some((d) => (d.assets?.components.length ?? 0) > 0));
+    some(docs.some((d) => (d.flows?.length ?? 0) > 0));
+    some(docs.some((d) => d.homeArtboardId !== undefined));
+    some(docs.some((d) => d.gridDefaults?.layout !== undefined));
+    some(docs.some((d) => d.gridDefaults?.square !== undefined));
+    some(docs.some((d) => d.pages.some((p) => (p.guides?.length ?? 0) > 0)));
+    some(nodes.some((n) => n.type === 'artboard' && n.grid?.layout !== undefined));
+    some(nodes.some((n) => n.type === 'artboard' && n.grid?.square !== undefined));
+    some(nodes.some((n) => n.type === 'artboard' && (n.guides?.length ?? 0) > 0));
+    some(nodes.some((n) => n.type === 'artboard' && n.viewportHeight !== undefined));
+  });
 });

@@ -11,7 +11,11 @@ import {
   OVERRIDABLE_PROPS,
   RESOURCE_KINDS,
   SCHEMA_VERSION,
+  type Assets,
   type BpDocument,
+  type Flow,
+  type GridSettings,
+  type Guide,
   type CellOverride,
   type NodeOverride,
   type OverridableProp,
@@ -259,6 +263,36 @@ const arbPathData = (): fc.Arbitrary<string> => {
     .map((p) => (p === undefined ? '' : [`M ${p[0]} ${p[1]}`, ...p[2]].join(' ')));
 };
 
+export const arbGuide = (): fc.Arbitrary<Guide> =>
+  all({ orientation: fc.constantFrom('vertical' as const, 'horizontal' as const), position: arbNumber() });
+
+const arbGuides = (): fc.Arbitrary<Guide[]> => fc.array(arbGuide(), { maxLength: 3 });
+
+/** Each grid type is omitted or set; `{}` is never generated (factories never write it either). */
+export const arbGridSettings = (): fc.Arbitrary<GridSettings> =>
+  record(
+    {
+      layout: all({
+        visible: fc.boolean(),
+        columns: fc.integer({ min: 1, max: 100 }),
+        gutter: arbNonNegative(),
+        margins: all({
+          top: arbNonNegative(),
+          right: arbNonNegative(),
+          bottom: arbNonNegative(),
+          left: arbNonNegative(),
+        }),
+        color: arbColor(),
+      }),
+      square: all({
+        visible: fc.boolean(),
+        size: fc.double({ min: 1, noNaN: true, noDefaultInfinity: true }),
+        color: arbColor(),
+      }),
+    },
+    [],
+  );
+
 interface Context {
   nodeIds: readonly string[];
   artboardIds: readonly string[];
@@ -442,8 +476,20 @@ function arbNode(id: string, type: NodeType, children: readonly string[], ctx: C
   switch (type) {
     case 'artboard':
       own = fc
-        .tuple(container, all({ fills, strokes, ...size, clipContent: fc.boolean() }))
-        .map(([c, o]) => ({ ...c, ...o }));
+        .tuple(
+          container,
+          all({ fills, strokes, ...size, clipContent: fc.boolean() }),
+          record(
+            { grid: arbGridSettings(), guides: arbGuides(), viewportHeight: fc.double({ min: 0.01, max: 0.99 }) },
+            [],
+          ),
+        )
+        .map(([c, o, extra]) => {
+          const { viewportHeight: factor, ...rest } = extra;
+          const viewportHeight = factor === undefined ? undefined : o.height * factor;
+          const valid = viewportHeight !== undefined && viewportHeight > 0 && viewportHeight < o.height;
+          return { ...c, ...o, ...rest, ...(valid ? { viewportHeight } : {}) };
+        });
       break;
     case 'group':
       own = fc
@@ -735,13 +781,22 @@ export function arbDocument({ maxNodes = 20, maxPages = 3 }: ArbDocumentOptions 
       {
         schemaVersion: fc.constant(SCHEMA_VERSION),
         id: fc.constant('doc1'),
-        pages: fc.tuple(...pages.map((p) => arbText().map((name) => ({ ...p, name })))),
+        pages: fc.tuple(
+          ...pages.map((p) =>
+            fc.tuple(arbText(), record({ guides: arbGuides() }, [])).map(([name, extra]) => ({ ...p, name, ...extra })),
+          ),
+        ),
         nodes: fc.tuple(...nodeArbs).map((list) => Object.fromEntries(list.map((n) => [n.id, n]))),
         resources: fc
           .tuple(...resources.map(arbResource))
           .map((list) => Object.fromEntries(list.map((r) => [r.id, r]))),
         pluginData: arbPluginData(),
-      },
+        assets: arbAssets(masters),
+        gridDefaults: arbGridSettings(),
+        ...(ctx.artboardIds.length > 0
+          ? { flows: arbFlows(ctx.artboardIds), homeArtboardId: fc.constantFrom(...ctx.artboardIds) }
+          : {}),
+      } as Model<BpDocument>,
       ['schemaVersion', 'id', 'pages', 'nodes', 'resources'],
     ).map((generated) => {
       const doc = cloneJson(generated as BpDocument);
@@ -751,6 +806,35 @@ export function arbDocument({ maxNodes = 20, maxPages = 3 }: ArbDocumentOptions 
       return doc;
     });
   });
+}
+
+/** Colors, character styles (ids `a1`, `a2`, … share one namespace) and a subset of the masters as components. */
+function arbAssets(masters: readonly string[]): fc.Arbitrary<Assets> {
+  return all({
+    colors: fc.array(all({ name: arbText(), color: arbColor() }), { maxLength: 3 }),
+    characterStyles: fc.array(all({ name: arbText(), style: arbCharacterStyle() }), { maxLength: 2 }),
+    components: fc.shuffledSubarray([...masters]),
+  }).map(({ colors, characterStyles, components }) => {
+    const ids = sequentialIds('a');
+    return {
+      colors: colors.map((c) => ({ id: ids(), ...c })),
+      characterStyles: characterStyles.map((c) => ({ id: ids(), ...c })),
+      components,
+    };
+  });
+}
+
+/** Up to 3 flows with ids `f1`, … starting at distinct artboards. */
+function arbFlows(artboardIds: readonly string[]): fc.Arbitrary<Flow[]> {
+  return fc
+    .tuple(
+      fc.uniqueArray(fc.constantFrom(...artboardIds), { maxLength: 3 }),
+      fc.array(arbText(), { minLength: 3, maxLength: 3 }),
+    )
+    .map(([starts, names]) => {
+      const ids = sequentialIds('f');
+      return starts.map((startArtboardId, i) => ({ id: ids(), name: names[i] as string, startArtboardId }));
+    });
 }
 
 /** Fills in a generated instance: copies of its master, a state and some pinned props. */

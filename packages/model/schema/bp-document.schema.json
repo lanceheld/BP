@@ -37,6 +37,21 @@
     },
     "pluginData": {
       "$ref": "#/$defs/PluginData"
+    },
+    "assets": {
+      "$ref": "#/$defs/Assets"
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Flow"
+      }
+    },
+    "homeArtboardId": {
+      "$ref": "#/$defs/Id"
+    },
+    "gridDefaults": {
+      "$ref": "#/$defs/GridSettings"
     }
   },
   "required": ["schemaVersion", "id", "pages", "nodes", "resources"],
@@ -60,9 +75,29 @@
           "items": {
             "$ref": "#/$defs/Id"
           }
+        },
+        "guides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Guide"
+          }
         }
       },
       "required": ["id", "name", "children"],
+      "additionalProperties": false
+    },
+    "Guide": {
+      "type": "object",
+      "properties": {
+        "orientation": {
+          "type": "string",
+          "enum": ["vertical", "horizontal"]
+        },
+        "position": {
+          "type": "number"
+        }
+      },
+      "required": ["orientation", "position"],
       "additionalProperties": false
     },
     "Node": {
@@ -205,6 +240,19 @@
         },
         "clipContent": {
           "type": "boolean"
+        },
+        "viewportHeight": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "grid": {
+          "$ref": "#/$defs/GridSettings"
+        },
+        "guides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Guide"
+          }
         }
       },
       "required": [
@@ -750,6 +798,83 @@
           "additionalProperties": false
         }
       },
+      "additionalProperties": false
+    },
+    "GridSettings": {
+      "type": "object",
+      "properties": {
+        "layout": {
+          "$ref": "#/$defs/LayoutGrid"
+        },
+        "square": {
+          "$ref": "#/$defs/SquareGrid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LayoutGrid": {
+      "type": "object",
+      "properties": {
+        "visible": {
+          "type": "boolean"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "gutter": {
+          "type": "number",
+          "minimum": 0
+        },
+        "margins": {
+          "$ref": "#/$defs/Margins"
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        }
+      },
+      "required": ["visible", "columns", "gutter", "margins", "color"],
+      "additionalProperties": false
+    },
+    "Margins": {
+      "type": "object",
+      "properties": {
+        "top": {
+          "type": "number",
+          "minimum": 0
+        },
+        "right": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bottom": {
+          "type": "number",
+          "minimum": 0
+        },
+        "left": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": ["top", "right", "bottom", "left"],
+      "additionalProperties": false
+    },
+    "SquareGrid": {
+      "type": "object",
+      "properties": {
+        "visible": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "number",
+          "minimum": 1
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        }
+      },
+      "required": ["visible", "size", "color"],
       "additionalProperties": false
     },
     "Group": {
@@ -2602,6 +2727,79 @@
         }
       },
       "required": ["id", "kind", "mime", "byteLength"],
+      "additionalProperties": false
+    },
+    "Assets": {
+      "type": "object",
+      "properties": {
+        "colors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColorAsset"
+          }
+        },
+        "characterStyles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CharacterStyleAsset"
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        }
+      },
+      "required": ["colors", "characterStyles", "components"],
+      "additionalProperties": false
+    },
+    "ColorAsset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
+        }
+      },
+      "required": ["id", "name", "color"],
+      "additionalProperties": false
+    },
+    "CharacterStyleAsset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/CharacterStyle"
+        }
+      },
+      "required": ["id", "name", "style"],
+      "additionalProperties": false
+    },
+    "Flow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "startArtboardId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": ["id", "name", "startArtboardId"],
       "additionalProperties": false
     }
   }

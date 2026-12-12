@@ -5,8 +5,15 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "JSON Pointer escaping of "/" and "~" in keys": [
     "/nodes/n2/pluginData/a~1b~0c/k: Invalid input: expected string, received number",
   ],
+  "a dangling flow start is not also a duplicate start": [
+    "/flows/2/startArtboardId: node "ghost" does not exist",
+    "/flows/3/startArtboardId: node "ghost" does not exist",
+  ],
   "artboard inside a group": [
     "/nodes/n3/children/2: artboard "n8" must be a page root, not inside "n3"",
+  ],
+  "assets without components": [
+    "/assets/components: missing required field (expected array)",
   ],
   "bad color": [
     "/nodes/n2/fills/0/stops/0/color: expected '#rrggbbaa' color, got "red"",
@@ -32,8 +39,20 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "cell text override on an image": [
     "/nodes/n18/overrides/1,0/n20/text: a cell's "text" needs a text node, but "n20" is an image",
   ],
+  "character style reusing a color asset id": [
+    "/assets/characterStyles/0/id: asset id "c1" is used more than once (colors and character styles share one namespace)",
+  ],
   "children on a non-container": [
     "/nodes/n2/children: unknown key "children"",
+  ],
+  "color asset with a named color": [
+    "/assets/colors/0/color: expected '#rrggbbaa' color, got "red"",
+  ],
+  "component is a group": [
+    "/assets/components/0: expected a reference to symbolMaster, but "n3" is a group",
+  ],
+  "component listed twice": [
+    "/assets/components/1: component "n12" is listed more than once",
   ],
   "cycle": [
     "/nodes/c1: node "c1" is part of a parent/child cycle",
@@ -41,6 +60,15 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "dangling child": [
     "/nodes/n1/children/3: node "ghost" does not exist",
+  ],
+  "dangling component": [
+    "/assets/components/0: node "ghost" does not exist",
+  ],
+  "dangling flow start": [
+    "/flows/1/startArtboardId: node "ghost" does not exist",
+  ],
+  "dangling home artboard": [
+    "/homeArtboardId: node "ghost" does not exist",
   ],
   "dangling instance copy reports only the dangling child": [
     "/nodes/n15/children/2: node "ghost" does not exist",
@@ -64,6 +92,9 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "direct symbol cycle": [
     "/nodes/n12: master "n12" contains an instance of itself, directly or through other masters",
   ],
+  "duplicate flow id": [
+    "/flows/1/id: flow id "f1" is used more than once",
+  ],
   "duplicate interaction id": [
     "/nodes/n7/interactions/0/id: interaction id "i1" is used more than once",
   ],
@@ -76,11 +107,20 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "fills on text": [
     "/nodes/n5/fills: unknown key "fills"",
   ],
+  "flow starts at a group": [
+    "/flows/1/startArtboardId: expected a reference to artboard, but "n3" is a group",
+  ],
   "gaps longer than children − 1": [
     "/nodes/n3/layout/stack/gaps: gaps has 5 entries, but 2 children need 1",
   ],
   "gaps shorter than children − 1": [
     "/nodes/n3/layout/stack/gaps: gaps has 0 entries, but 2 children need 1",
+  ],
+  "guide with a diagonal orientation": [
+    "/nodes/n1/guides/0/orientation: Invalid option: expected one of "vertical"|"horizontal"",
+  ],
+  "home artboard is a rectangle": [
+    "/homeArtboardId: expected a reference to artboard, but "n2" is a rectangle",
   ],
   "image paint on a font resource": [
     "/nodes/n2/fills/1/resourceId: expected an image resource, but "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" is a font",
@@ -112,6 +152,12 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "invalid node id key": [
     "/nodes/bad id: invalid key: expected an id matching [A-Za-z0-9_-]{1,64}, got "bad id"",
+  ],
+  "layout grid with 0 columns": [
+    "/nodes/n1/grid/layout/columns: Too small: expected number to be >=1",
+  ],
+  "layout grid with 1.5 columns": [
+    "/nodes/n1/grid/layout/columns: Invalid input: expected int, received number",
   ],
   "listed twice by the same parent": [
     "/nodes/n8/children/2: node "n9" is listed by more than one parent",
@@ -145,6 +191,9 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "missing stroke-paint resource": [
     "/nodes/n7/strokes/0/paint/resourceId: resource "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" does not exist",
+  ],
+  "negative gutter": [
+    "/gridDefaults/layout/gutter: Too small: expected number to be >=0",
   ],
   "negative repeatGrid gap": [
     "/nodes/n18/colGap: Too small: expected number to be >=0",
@@ -222,6 +271,9 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "sourceId outside any instance": [
     "/nodes/n13/sourceId: only nodes inside a component instance may have a sourceId",
   ],
+  "square grid smaller than 1": [
+    "/gridDefaults/square/size: Too small: expected number to be >=1",
+  ],
   "state override prop the target lacks": [
     "/nodes/n12/states/1/overrides/n14/fills: "fills" does not apply to text "n14"",
   ],
@@ -233,6 +285,9 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "transition to a non-artboard": [
     "/nodes/n2/interactions/0/action/destinationId: expected a reference to artboard, but "n7" is a line",
+  ],
+  "two flows start at the same artboard": [
+    "/flows/1/startArtboardId: artboard "n1" already starts another flow",
   ],
   "two parents": [
     "/nodes/n1/children/0: node "n2" is listed by more than one parent",
@@ -246,8 +301,14 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   "unknown key": [
     "/nodes/n2/colour: unknown key "colour"",
   ],
+  "unknown key in a guide": [
+    "/pages/0/guides/0/angle: unknown key "angle"",
+  ],
   "unknown key in a state override": [
     "/nodes/n12/states/1/overrides/n13/colour: unknown key "colour"",
+  ],
+  "unknown key in gridDefaults": [
+    "/gridDefaults/baseline: unknown key "baseline"",
   ],
   "unknown top-level key": [
     "/extra: unknown key "extra"",
@@ -266,6 +327,15 @@ exports[`rejection of malformed documents > keeps messages readable 1`] = `
   ],
   "video node on an image resource": [
     "/nodes/n26/resourceId: expected a video resource, but "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" is an image",
+  ],
+  "viewportHeight 0": [
+    "/nodes/n1/viewportHeight: Too small: expected number to be >0",
+  ],
+  "viewportHeight equal to the height": [
+    "/nodes/n1/viewportHeight: viewportHeight 812 must be less than the artboard height 812 (omit it when the artboard doesn't scroll)",
+  ],
+  "viewportHeight greater than the height": [
+    "/nodes/n1/viewportHeight: viewportHeight 900 must be less than the artboard height 812 (omit it when the artboard doesn't scroll)",
   ],
   "wrong node type": [
     "/nodes/n4/type: Invalid discriminator value. Expected 'artboard' | 'group' | 'rectangle' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'image' | 'booleanGroup' | 'repeatGrid' | 'symbolMaster' | 'symbolInstance' | 'scrollGroup' | 'video' | 'lottie'",

@@ -19,6 +19,7 @@ export const SAMPLE_LOTTIE_RESOURCE_ID = 'e'.repeat(64);
  *            repeatGrid n18 [group n19 [image n20, text n21]]  2 × 1, cell "1,0" overridden
  *            scrollGroup n22 [booleanGroup n23 [rectangle n24, ellipse n25], video n26, lottie n27]
  *          ]
+ * slice 2b adds only document-level fields (assets, flows, home, grids, guides) and `n1`'s grid/guides/viewportHeight.
  */
 export function sampleDocument(): BpDocument {
   const ids = sequentialIds('n');
@@ -118,7 +119,50 @@ export function sampleDocument(): BpDocument {
     throw new Error(`sample ids drifted: ${artboard2.id}`);
   }
   addSlice2a(doc, ids, add);
+  addSlice2b(doc, artboard1);
   return doc;
+}
+
+/** Document-level fields (slice 2b); adds no nodes, so every existing id and path stays the same. */
+function addSlice2b(doc: BpDocument, artboard: Extract<Node, { type: 'artboard' }>): void {
+  doc.assets = {
+    colors: [{ id: 'c1', name: 'Brand Blue', color: '#2680ebff' }],
+    characterStyles: [{ id: 'cs1', name: 'Body', style: DEFAULT_CHARACTER_STYLE }],
+    components: ['n12'],
+  };
+  doc.flows = [
+    { id: 'f1', name: 'Main', startArtboardId: 'n1' },
+    { id: 'f2', name: 'Components', startArtboardId: 'n11' },
+  ];
+  doc.homeArtboardId = 'n1';
+  doc.gridDefaults = {
+    layout: {
+      visible: true,
+      columns: 12,
+      gutter: 20,
+      margins: { top: 0, right: 24, bottom: 0, left: 24 },
+      color: '#ff00001a',
+    },
+    square: { visible: false, size: 8, color: '#0000ff1a' },
+  };
+  const page = doc.pages[0];
+  if (page) {
+    page.guides = [{ orientation: 'vertical', position: 100 }];
+  }
+  artboard.grid = {
+    layout: {
+      visible: true,
+      columns: 4,
+      gutter: 16,
+      margins: { top: 0, right: 16, bottom: 0, left: 16 },
+      color: '#ff00001a',
+    },
+  };
+  artboard.guides = [
+    { orientation: 'horizontal', position: 64 },
+    { orientation: 'vertical', position: 187.5 },
+  ];
+  artboard.viewportHeight = 600;
 }
 
 /** Page p2 with every slice 2a node type (nodes n11+, so slice-1 paths stay the same). */
