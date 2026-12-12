@@ -74,10 +74,19 @@ async function expectSamples(page: Page, dpr: number): Promise<void> {
   if (failures.length > 0) {
     // What the surface holds versus what the screenshot shows, and whether waiting for more frames helps.
     const first = points[0] ?? { x: 0, y: 0 };
+    const twoFrames = () =>
+      page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await twoFrames();
+    const lagged = await samplePng(page, await page.getByTestId('canvas').screenshot(), [first]);
     const surface = await page.evaluate(({ x, y }) => window.__bpTest?.renderAndRead(x, y), first);
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await twoFrames();
     const later = await samplePng(page, await page.getByTestId('canvas').screenshot(), [first]);
-    diagnostics = { point: first, surface, screenshotAfterTwoFrames: later[0] };
+    diagnostics = {
+      point: first,
+      screenshotAfterTwoMoreFramesNoRedraw: lagged[0],
+      surfaceAfterRedraw: surface,
+      screenshotAfterRedrawAndTwoFrames: later[0],
+    };
   }
   // Errors from drawing arrive after the frame, so they are checked here rather than in `open`.
   expect({ errors: pageErrors.get(page), failures, diagnostics }).toEqual({
