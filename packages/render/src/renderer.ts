@@ -11,7 +11,7 @@ import {
   type SurfaceHandle,
 } from './canvaskit/surface';
 import { drawScene } from './draw/draw-scene';
-import { afterAnimationFrame, FrameScheduler } from './scheduler';
+import { FrameScheduler } from './scheduler';
 import { DEFAULT_VIEWPORT, type Viewport } from './viewport';
 
 export interface RendererOptions {
@@ -51,7 +51,7 @@ export class Renderer {
     event.preventDefault();
     this.lost = true;
     if (this.handle !== null) {
-      disposeSurface(this.handle, true);
+      disposeSurface(this.ck, this.handle, true);
       this.handle = null;
     }
     this.options.onContextLost?.();
@@ -82,7 +82,7 @@ export class Renderer {
     this.backendKind = handle.kind;
     this.backendNote = handle.note;
     this.backend = new CanvasKitBackend(ck);
-    this.scheduler = new FrameScheduler(() => this.drawFrame(), afterAnimationFrame());
+    this.scheduler = new FrameScheduler(() => this.drawFrame());
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
   }
@@ -198,7 +198,7 @@ export class Renderer {
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.backend.dispose();
     if (this.handle !== null) {
-      disposeSurface(this.handle, true);
+      disposeSurface(this.ck, this.handle, true);
       this.handle = null;
     }
   }

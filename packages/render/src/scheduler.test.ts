@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { afterAnimationFrame, FrameScheduler } from './scheduler';
+import { FrameScheduler } from './scheduler';
 
 /** A manual animation-frame queue. */
 function fakeFrames() {
@@ -162,46 +162,6 @@ describe('FrameScheduler', () => {
       s.dispose();
       await vi.advanceTimersByTimeAsync(20);
       expect(draw).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
-describe('afterAnimationFrame', () => {
-  it('runs the callback in a task after the animation frame, and can cancel it', () => {
-    vi.useFakeTimers();
-    try {
-      const rafs: (() => void)[] = [];
-      vi.stubGlobal('requestAnimationFrame', (cb: () => void) => rafs.push(cb));
-      vi.stubGlobal('cancelAnimationFrame', vi.fn());
-      const { request, cancel } = afterAnimationFrame();
-      const ran = vi.fn<() => void>();
-      request(ran);
-      rafs[0]?.();
-      expect(ran).not.toHaveBeenCalled();
-      vi.runAllTimers();
-      expect(ran).toHaveBeenCalledOnce();
-      const never = vi.fn<() => void>();
-      const id = request(never);
-      cancel(id);
-      vi.runAllTimers();
-      expect(never).not.toHaveBeenCalled();
-      cancel(999);
-    } finally {
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
-    }
-  });
-
-  it('uses a timer where there is no requestAnimationFrame', () => {
-    vi.useFakeTimers();
-    try {
-      const { request } = afterAnimationFrame();
-      const ran = vi.fn<() => void>();
-      request(ran);
-      vi.advanceTimersByTime(20);
-      expect(ran).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }

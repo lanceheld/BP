@@ -72,6 +72,8 @@ describe('createSurface', () => {
     expect(h?.note).toMatch(/did not draw/);
     expect(warn).toHaveBeenCalledOnce();
     expect(createSurface(broken, asCanvas(new FakeCanvas()), 'webgl')).toBeNull();
+    // Both failed probes freed their context handles.
+    expect(kit.handles).toEqual({ created: 2, deleted: 2 });
   });
 
   it('software never touches WebGL', () => {
@@ -117,12 +119,43 @@ describe('resizeSurface and disposeSurface', () => {
     if (h === null) {
       throw new Error('no surface');
     }
-    disposeSurface(h, false);
+    disposeSurface(kit.ck, h, false);
     expect(kit.deleted.grContexts).toBe(0);
-    disposeSurface(h, true);
+    disposeSurface(kit.ck, h, true);
     expect(kit.deleted.grContexts).toBe(1);
     // Deleting twice throws inside CanvasKit; it must not escape.
-    expect(() => disposeSurface(h, true)).not.toThrow();
+    expect(() => disposeSurface(kit.ck, h, true)).not.toThrow();
+  });
+});
+
+describe('GL context handles', () => {
+  it('frees every context handle it makes, over many resizes, a failed probe and disposal', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kit = fakeKit(real, true);
+    const canvas = new FakeCanvas();
+    let h = createSurface(kit.ck, asCanvas(canvas), 'auto');
+    for (let i = 0; i < 10; i += 1) {
+      canvas.width = 100 + i;
+      h = h === null ? null : resizeSurface(kit.ck, asCanvas(canvas), h);
+    }
+    // One live context at a time: all made so far but one are freed.
+    expect(kit.handles.created).toBe(11);
+    expect(kit.handles.deleted).toBe(10);
+    if (h === null) {
+      throw new Error('no surface');
+    }
+    disposeSurface(kit.ck, h, true);
+    expect(kit.handles.deleted).toBe(kit.handles.created);
+  });
+
+  it('frees the handle of a context whose surface cannot be made', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kit = fakeKit(real, true);
+    const failing = new Proxy(kit.ck, {
+      get: (t, p, r) => (p === 'MakeOnScreenGLSurface' ? () => null : Reflect.get(t, p, r)),
+    });
+    createSurface(failing, asCanvas(new FakeCanvas()), 'auto');
+    expect(kit.handles).toEqual({ created: 1, deleted: 1 });
   });
 });
 
@@ -130,10 +163,12 @@ describe('resetGlState', () => {
   it('resets only WebGL surfaces and tolerates surfaces without the call', () => {
     const reset = vi.fn<() => void>();
     const surface = { _resetContext: reset } as never;
-    resetGlState({ kind: 'webgl', surface, grContext: null, note: null });
+    resetGlState({ kind: 'webgl', surface, grContext: null, glHandle: null, note: null });
     expect(reset).toHaveBeenCalledOnce();
-    resetGlState({ kind: 'software', surface, grContext: null, note: null });
+    resetGlState({ kind: 'software', surface, grContext: null, glHandle: null, note: null });
     expect(reset).toHaveBeenCalledOnce();
-    expect(() => resetGlState({ kind: 'webgl', surface: {} as never, grContext: null, note: null })).not.toThrow();
+    expect(() =>
+      resetGlState({ kind: 'webgl', surface: {} as never, grContext: null, glHandle: null, note: null }),
+    ).not.toThrow();
   });
 });
