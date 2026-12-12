@@ -37,6 +37,7 @@ describe('matrix', () => {
   });
 
   it('IDENTITY is neutral', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(arbMatrix, (m) => {
         close(multiply(IDENTITY, m), m);
@@ -46,6 +47,7 @@ describe('matrix', () => {
   });
 
   it('multiply is associative', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(wellConditioned, wellConditioned, wellConditioned, (a, b, c) => {
         close(multiply(multiply(a, b), c), multiply(a, multiply(b, c)), 1e-9);
@@ -54,6 +56,7 @@ describe('matrix', () => {
   });
 
   it('m · invert(m) is the identity', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(wellConditioned, (m) => {
         const inv = invert(m);
@@ -65,6 +68,7 @@ describe('matrix', () => {
   });
 
   it('inverse maps points back', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(
         wellConditioned,
@@ -86,7 +90,8 @@ describe('matrix', () => {
 
   it('rotate turns a quarter circle', () => {
     const p = applyToPoint(rotate(Math.PI / 2), { x: 1, y: 0 });
-    close([p.x, p.y], [0, 1], 1e-12);
+    expect(p.x).toBeCloseTo(0, 12);
+    expect(p.y).toBeCloseTo(1, 12);
   });
 
   it('matrixScale is the uniform scale', () => {

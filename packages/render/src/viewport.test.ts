@@ -55,6 +55,7 @@ describe('zoom limits', () => {
   });
 
   it('clampZoom always lands in range', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(fc.double(), (z) => {
         const c = clampZoom(z);
@@ -67,6 +68,7 @@ describe('zoom limits', () => {
 
 describe('screenToDocument', () => {
   it('inverts documentToScreen', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(arbViewport, arbPoint, (v, p) => {
         const back = screenToDocument(v, documentToScreen(v, p));
@@ -79,6 +81,7 @@ describe('screenToDocument', () => {
 
 describe('zoomAt', () => {
   it('keeps the anchor fixed', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(arbViewport, arbPoint, fc.double({ min: MIN_ZOOM, max: MAX_ZOOM, noNaN: true }), (v, s, z) => {
         const before = screenToDocument(v, s);
@@ -104,6 +107,7 @@ describe('zoomAt', () => {
 
 describe('matrices', () => {
   it('viewMatrix maps document to CSS px like documentToScreen', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(arbViewport, arbPoint, (v, p) => {
         const m = viewMatrix(v);
@@ -114,6 +118,7 @@ describe('matrices', () => {
   });
 
   it('deviceMatrix equals scale(dpr) · translate(pan) · scale(zoom)', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(arbViewport, fc.double({ min: 0.5, max: 4, noNaN: true }), (v, dpr) => {
         const expected = multiply(scale(dpr), multiply(translate(v.panX, v.panY), scale(v.zoom)));

@@ -46,7 +46,7 @@ Every leaf shape becomes an **`Outline`**: one or more contours of flattened poi
 
 ### 4. Hit testing
 
-`hitTest` walks `page.children` and every `children` array **top-down** (last child first, since arrays are bottom-first) and returns the first hit, or `null`. Slice 1 uses no spatial index: a subtree is skipped when the point plus tolerance misses its cached world bounds. The R-tree from ARCHITECTURE.md comes later, if the #55 benchmark (§6) needs it.
+`hitTest` walks `page.children` and every `children` array **top-down** (last child first, since arrays are bottom-first) and returns the first hit, or `null`. Slice 1 uses no spatial index and no bounds culling: the walk carries the point down through each node's inverse `transform` (so no world matrix or parent index is needed), and container bounds can't be cached by node identity because Immer's flat `nodes` record doesn't replace a parent when only a child changes. The R-tree from ARCHITECTURE.md comes later, if the #55 benchmark (§6) needs it.
 
 **The point and the tolerance.** The point is in document coordinates (`screenToDocument` first). `tolerancePx` (default `DEFAULT_HIT_TOLERANCE_PX = 3`) becomes `tol = tolerancePx / zoom` in document space and `tol / s` locally. Each node is tested in its local space by mapping the point through the inverse world matrix. With rotation, flips and translation (`s = 1`) this is exact. With non-uniform scale it is approximate. A node whose world matrix is singular is skipped.
 
