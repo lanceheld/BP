@@ -25,6 +25,10 @@ describe('generated JSON Schema', () => {
     expect(schema.additionalProperties).toBe(false);
     expect(schema.required).toEqual(expect.arrayContaining(['schemaVersion', 'id', 'pages', 'nodes', 'resources']));
     expect(Object.keys(schema.properties).sort()).toEqual([
+      'assets',
+      'flows',
+      'gridDefaults',
+      'homeArtboardId',
       'id',
       'nodes',
       'pages',
@@ -32,5 +36,19 @@ describe('generated JSON Schema', () => {
       'resources',
       'schemaVersion',
     ]);
+    expect(Object.keys(schema.$defs)).toEqual(
+      expect.arrayContaining([
+        'Guide',
+        'LayoutGrid',
+        'Margins',
+        'SquareGrid',
+        'GridSettings',
+        'ColorAsset',
+        'CharacterStyleAsset',
+        'Assets',
+        'Flow',
+      ]),
+    );
+    expect(schema.required).not.toEqual(expect.arrayContaining(['assets', 'flows']));
   });
 });

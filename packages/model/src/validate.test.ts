@@ -9,6 +9,8 @@ import { sampleDocument } from './testing';
 import {
   checkReferences,
   createCheckContext,
+  DOC_CHECKS,
+  DOC_REF_FIELDS,
   MAX_ISSUES,
   PLACEMENT_CHECKS,
   REF_FIELDS,
@@ -691,6 +693,153 @@ const CASES: Case[] = [
       ['/nodes/m2', 'symbol_cycle'],
     ],
   },
+  // --- slice 2b: shape ---
+  {
+    name: 'viewportHeight 0',
+    mutate: (d) => (node(d, 'n1').viewportHeight = 0),
+    kind: 'schema',
+    issues: [['/nodes/n1/viewportHeight', 'too_small']],
+  },
+  {
+    name: 'guide with a diagonal orientation',
+    mutate: (d) => (node(d, 'n1').guides[0].orientation = 'diagonal'),
+    kind: 'schema',
+    issues: [['/nodes/n1/guides/0/orientation', 'invalid_value']],
+  },
+  {
+    name: 'unknown key in a guide',
+    mutate: (d) => (d.pages[0].guides[0].angle = 45),
+    kind: 'schema',
+    issues: [['/pages/0/guides/0/angle', 'unrecognized_keys']],
+  },
+  {
+    name: 'layout grid with 0 columns',
+    mutate: (d) => (node(d, 'n1').grid.layout.columns = 0),
+    kind: 'schema',
+    issues: [['/nodes/n1/grid/layout/columns', 'too_small']],
+  },
+  {
+    name: 'layout grid with 1.5 columns',
+    mutate: (d) => (node(d, 'n1').grid.layout.columns = 1.5),
+    kind: 'schema',
+    issues: [['/nodes/n1/grid/layout/columns', 'invalid_type']],
+  },
+  {
+    name: 'negative gutter',
+    mutate: (d) => (d.gridDefaults.layout.gutter = -1),
+    kind: 'schema',
+    issues: [['/gridDefaults/layout/gutter', 'too_small']],
+  },
+  {
+    name: 'square grid smaller than 1',
+    mutate: (d) => (d.gridDefaults.square.size = 0.5),
+    kind: 'schema',
+    issues: [['/gridDefaults/square/size', 'too_small']],
+  },
+  {
+    name: 'color asset with a named color',
+    mutate: (d) => (d.assets.colors[0].color = 'red'),
+    kind: 'schema',
+    issues: [['/assets/colors/0/color', 'invalid_format']],
+  },
+  {
+    name: 'assets without components',
+    mutate: (d) => delete d.assets.components,
+    kind: 'schema',
+    issues: [['/assets/components', 'invalid_type']],
+  },
+  {
+    name: 'unknown key in gridDefaults',
+    mutate: (d) => (d.gridDefaults.baseline = {}),
+    kind: 'schema',
+    issues: [['/gridDefaults/baseline', 'unrecognized_keys']],
+  },
+  // --- slice 2b: references ---
+  {
+    name: 'dangling home artboard',
+    mutate: (d) => (d.homeArtboardId = 'ghost'),
+    kind: 'reference',
+    issues: [['/homeArtboardId', 'dangling_ref']],
+  },
+  {
+    name: 'dangling flow start',
+    mutate: (d) => (d.flows[1].startArtboardId = 'ghost'),
+    kind: 'reference',
+    issues: [['/flows/1/startArtboardId', 'dangling_ref']],
+  },
+  {
+    name: 'dangling component',
+    mutate: (d) => (d.assets.components = ['ghost']),
+    kind: 'reference',
+    issues: [['/assets/components/0', 'dangling_ref']],
+  },
+  {
+    name: 'home artboard is a rectangle',
+    mutate: (d) => (d.homeArtboardId = 'n2'),
+    kind: 'reference',
+    issues: [['/homeArtboardId', 'wrong_ref_type']],
+  },
+  {
+    name: 'flow starts at a group',
+    mutate: (d) => (d.flows[1].startArtboardId = 'n3'),
+    kind: 'reference',
+    issues: [['/flows/1/startArtboardId', 'wrong_ref_type']],
+  },
+  {
+    name: 'component is a group',
+    mutate: (d) => (d.assets.components = ['n3']),
+    kind: 'reference',
+    issues: [['/assets/components/0', 'wrong_ref_type']],
+  },
+  {
+    name: 'character style reusing a color asset id',
+    mutate: (d) => (d.assets.characterStyles[0].id = 'c1'),
+    kind: 'reference',
+    issues: [['/assets/characterStyles/0/id', 'duplicate_id']],
+  },
+  {
+    name: 'duplicate flow id',
+    mutate: (d) => (d.flows[1].id = 'f1'),
+    kind: 'reference',
+    issues: [['/flows/1/id', 'duplicate_id']],
+  },
+  {
+    name: 'component listed twice',
+    mutate: (d) => (d.assets.components = ['n12', 'n12']),
+    kind: 'reference',
+    issues: [['/assets/components/1', 'duplicate_id']],
+  },
+  {
+    name: 'two flows start at the same artboard',
+    mutate: (d) => (d.flows[1].startArtboardId = 'n1'),
+    kind: 'reference',
+    issues: [['/flows/1/startArtboardId', 'duplicate_flow_start']],
+  },
+  {
+    name: 'a dangling flow start is not also a duplicate start',
+    mutate: (d) =>
+      d.flows.push(
+        { id: 'f3', name: 'Ghost A', startArtboardId: 'ghost' },
+        { id: 'f4', name: 'Ghost B', startArtboardId: 'ghost' },
+      ),
+    kind: 'reference',
+    issues: [
+      ['/flows/2/startArtboardId', 'dangling_ref'],
+      ['/flows/3/startArtboardId', 'dangling_ref'],
+    ],
+  },
+  {
+    name: 'viewportHeight equal to the height',
+    mutate: (d) => (node(d, 'n1').viewportHeight = 812),
+    kind: 'reference',
+    issues: [['/nodes/n1/viewportHeight', 'viewport_height_out_of_range']],
+  },
+  {
+    name: 'viewportHeight greater than the height',
+    mutate: (d) => (node(d, 'n1').viewportHeight = 900),
+    kind: 'reference',
+    issues: [['/nodes/n1/viewportHeight', 'viewport_height_out_of_range']],
+  },
 ];
 
 function mutated(mutate: (doc: Raw) => void): string {
@@ -866,6 +1015,8 @@ describe('table-driven reference checks', () => {
       'overrides',
     ]);
     expect(RESOURCE_FIELDS.map((r) => r.field)).toEqual(['resourceId', 'fills', 'strokes', 'states', 'overrides']);
+    expect(DOC_REF_FIELDS.map((r) => r.field)).toEqual(['homeArtboardId', 'flows', 'components']);
+    expect(DOC_CHECKS.map((c) => c.code)).toEqual(['duplicate_flow_start']);
   });
 
   it('RESOURCE_FIELDS gives a state resourceId override the kind of its target', () => {
@@ -900,6 +1051,8 @@ describe('table-driven reference checks', () => {
       'source_not_in_master',
       'instance_structure_mismatch',
       'symbol_cycle',
+      'duplicate_flow_start',
+      ...DOC_CHECKS.map((c) => c.code),
       ...PLACEMENT_CHECKS.map((c) => c.code),
     ];
     expect(expected.filter((code) => !codes.has(code))).toEqual([]);

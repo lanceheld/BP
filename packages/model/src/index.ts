@@ -3,6 +3,8 @@ export { randomIds, sequentialIds, type IdGenerator } from './ids';
 export {
   checkReferences,
   createCheckContext,
+  DOC_CHECKS,
+  DOC_REF_FIELDS,
   MAX_ISSUES,
   PLACEMENT_CHECKS,
   REF_FIELDS,
@@ -10,6 +12,8 @@ export {
   toPointer,
   validateDocument,
   type CheckContext,
+  type DocCheck,
+  type DocRefField,
   type PathSegment,
   type PlacementCheck,
   type PlacementProblem,

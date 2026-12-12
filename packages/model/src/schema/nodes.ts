@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GridSettingsSchema, GuideSchema } from './grid';
 import { EffectSchema, PaintSchema, ScaleModeSchema, StrokeSchema } from './paint';
 import {
   BlendModeSchema,
@@ -154,6 +155,11 @@ export const ArtboardSchema = z
     ...sizeShape,
     type: z.literal('artboard'),
     clipContent: z.boolean(),
+    /** Preview scroll viewport; scrolls when smaller than `height` (checked: `viewport_height_out_of_range`). */
+    viewportHeight: z.number().positive().optional(),
+    grid: GridSettingsSchema.optional(),
+    /** In the artboard's local coordinates. */
+    guides: z.array(GuideSchema).optional(),
   })
   .meta({ id: 'Artboard' });
 

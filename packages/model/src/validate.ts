@@ -170,6 +170,44 @@ export const REF_FIELDS: readonly RefField[] = [
   },
 ];
 
+/** One row of {@link DOC_REF_FIELDS}; `Ref` paths are from the document root. */
+export interface DocRefField {
+  field: string;
+  collect(doc: BpDocument): Ref[];
+}
+
+/**
+ * Document-level fields that reference nodes (ADR 0002, slice 2b). Same `dangling_ref` /
+ * `wrong_ref_type` logic as {@link REF_FIELDS}, but paths start at the document root.
+ */
+export const DOC_REF_FIELDS: readonly DocRefField[] = [
+  {
+    field: 'homeArtboardId',
+    collect: (doc) =>
+      doc.homeArtboardId === undefined
+        ? []
+        : [{ path: ['homeArtboardId'], id: doc.homeArtboardId, allowed: ['artboard'] }],
+  },
+  {
+    field: 'flows',
+    collect: (doc) =>
+      (doc.flows ?? []).map((flow, i) => ({
+        path: ['flows', i, 'startArtboardId'],
+        id: flow.startArtboardId,
+        allowed: ['artboard'],
+      })),
+  },
+  {
+    field: 'components',
+    collect: (doc) =>
+      (doc.assets?.components ?? []).map((id, j) => ({
+        path: ['assets', 'components', j],
+        id,
+        allowed: ['symbolMaster'],
+      })),
+  },
+];
+
 /** Ancestor types {@link CheckContext.nearest} tracks. */
 export type TrackedAncestor = 'symbolInstance' | 'symbolMaster' | 'repeatGrid';
 const TRACKED_ANCESTORS: ReadonlySet<NodeType> = new Set<TrackedAncestor>([
@@ -340,6 +378,18 @@ function masterOf(instance: NodeOf<'symbolInstance'>, ctx: CheckContext): NodeOf
  * problems at a path already reported as `dangling_ref`/`wrong_ref_type` are dropped.
  */
 export const PLACEMENT_CHECKS: readonly PlacementCheck[] = [
+  {
+    code: 'viewport_height_out_of_range',
+    check: (node) =>
+      node.type === 'artboard' && node.viewportHeight !== undefined && node.viewportHeight >= node.height
+        ? [
+            problem(
+              ['viewportHeight'],
+              `viewportHeight ${node.viewportHeight} must be less than the artboard height ${node.height} (omit it when the artboard doesn't scroll)`,
+            ),
+          ]
+        : [],
+  },
   {
     code: 'mask_not_child',
     check: (node) =>
@@ -550,6 +600,31 @@ export const PLACEMENT_CHECKS: readonly PlacementCheck[] = [
   },
 ];
 
+/** One row of {@link DOC_CHECKS}; problem paths are from the document root. */
+export interface DocCheck {
+  code: string;
+  check(doc: BpDocument, ctx: CheckContext): PlacementProblem[];
+}
+
+/** Document-level rules beyond existence and type. One row per `code`. */
+export const DOC_CHECKS: readonly DocCheck[] = [
+  {
+    code: 'duplicate_flow_start',
+    check: (doc) => {
+      const seen = new Set<string>();
+      return (doc.flows ?? []).flatMap((flow, i) => {
+        if (seen.has(flow.startArtboardId)) {
+          return [
+            problem(['flows', i, 'startArtboardId'], `artboard "${flow.startArtboardId}" already starts another flow`),
+          ];
+        }
+        seen.add(flow.startArtboardId);
+        return [];
+      });
+    },
+  },
+];
+
 class Issues {
   readonly list: ValidationIssue[] = [];
   add(path: readonly PathSegment[], code: string, message: string): void {
@@ -620,6 +695,34 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
     }
   }
 
+  const assetIds = new Set<string>();
+  (['colors', 'characterStyles'] as const).forEach((list) => {
+    doc.assets?.[list].forEach((asset, i) => {
+      if (assetIds.has(asset.id)) {
+        issues.add(
+          ['assets', list, i, 'id'],
+          'duplicate_id',
+          `asset id "${asset.id}" is used more than once (colors and character styles share one namespace)`,
+        );
+      }
+      assetIds.add(asset.id);
+    });
+  });
+  const flowIds = new Set<string>();
+  doc.flows?.forEach((flow, i) => {
+    if (flowIds.has(flow.id)) {
+      issues.add(['flows', i, 'id'], 'duplicate_id', `flow id "${flow.id}" is used more than once`);
+    }
+    flowIds.add(flow.id);
+  });
+  const componentIds = new Set<string>();
+  doc.assets?.components.forEach((id, j) => {
+    if (componentIds.has(id)) {
+      issues.add(['assets', 'components', j], 'duplicate_id', `component "${id}" is listed more than once`);
+    }
+    componentIds.add(id);
+  });
+
   // 2–4. Tree: every child exists, has exactly one parent, artboards only at page level.
   const parentOf = new Map<string, string | null>(); // null = a page
   const listChild = (path: PathSegment[], id: string, parent: string | null) => {
@@ -647,22 +750,29 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
 
   // Other references (table-driven). Remember bad ones so later rows don't report them again.
   const badRefs = new Set<string>();
+  const checkRef = (path: PathSegment[], ref: Ref) => {
+    if (!hasNode(ref.id)) {
+      issues.add(path, 'dangling_ref', `node "${ref.id}" does not exist`);
+      badRefs.add(toPointer(path));
+    } else if (ref.allowed && !ref.allowed.includes(nodeAt(ref.id).type)) {
+      issues.add(
+        path,
+        'wrong_ref_type',
+        `expected a reference to ${ref.allowed.join(' or ')}, but "${ref.id}" is ${a(nodeAt(ref.id).type)}`,
+      );
+      badRefs.add(toPointer(path));
+    }
+  };
   for (const [key, node] of Object.entries(nodes)) {
     for (const { collect } of REF_FIELDS) {
       for (const ref of collect(node)) {
-        const path = ['nodes', key, ...ref.path];
-        if (!hasNode(ref.id)) {
-          issues.add(path, 'dangling_ref', `node "${ref.id}" does not exist`);
-          badRefs.add(toPointer(path));
-        } else if (ref.allowed && !ref.allowed.includes(nodeAt(ref.id).type)) {
-          issues.add(
-            path,
-            'wrong_ref_type',
-            `expected a reference to ${ref.allowed.join(' or ')}, but "${ref.id}" is ${a(nodeAt(ref.id).type)}`,
-          );
-          badRefs.add(toPointer(path));
-        }
+        checkRef(['nodes', key, ...ref.path], ref);
       }
+    }
+  }
+  for (const { collect } of DOC_REF_FIELDS) {
+    for (const ref of collect(doc)) {
+      checkRef(ref.path, ref);
     }
   }
 
@@ -682,6 +792,14 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
         if (!badRefs.has(toPointer(path))) {
           issues.add(path, code, p.message);
         }
+      }
+    }
+  }
+
+  for (const { code, check } of DOC_CHECKS) {
+    for (const p of check(doc, ctx)) {
+      if (!badRefs.has(toPointer(p.path))) {
+        issues.add(p.path, code, p.message);
       }
     }
   }
