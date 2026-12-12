@@ -1,0 +1,604 @@
+import {
+  solidPaint,
+  solidStroke,
+  type BlendMode,
+  type BpDocument,
+  type Effect,
+  type Paint,
+  type Stroke,
+} from '@bp/model';
+import { multiply, rotate, translate } from '../matrix';
+import { makeDoc, type TestDoc } from '../test-helpers';
+
+/** One golden image: a document drawn at `width` x `height` (96 x 96 by default) at zoom 1 and DPR 1. */
+export interface GoldenCase {
+  /** The file name in `goldens/` without `.png`. */
+  readonly name: string;
+  readonly width?: number;
+  readonly height?: number;
+  build(): BpDocument;
+  /** pixelmatch color distance, 0..1 (default 0.05). An override needs a comment saying why. */
+  readonly threshold?: number;
+  /** Pixels allowed to differ (default 0). An override needs a comment saying why. */
+  readonly maxDiffPixels?: number;
+}
+
+// ---- Small builders: everything has fixed ids and no text or images, so renders are reproducible. ----
+
+const RED = '#e03030ff';
+const BLUE = '#2060e0ff';
+const GREEN = '#30a050ff';
+const YELLOW = '#f0c020ff';
+const NAVY = '#102060ff';
+const WHITE = '#ffffffff';
+
+const fills = (...colors: string[]): Paint[] => colors.map((c) => solidPaint(c));
+
+function line(color: string, width: number, p: Partial<Stroke> = {}): Stroke {
+  return { ...solidStroke(color, width), align: 'center', ...p };
+}
+
+const linear = (...colors: string[]): Paint => ({
+  type: 'linear',
+  visible: true,
+  start: [0, 0],
+  end: [1, 1],
+  stops: colors.map((color, i) => ({ offset: i / (colors.length - 1), color })),
+});
+
+interface ShadowProps {
+  color?: string;
+  x?: number;
+  y?: number;
+  blur?: number;
+}
+
+const shadow = (p: ShadowProps = {}): Effect => ({
+  type: 'dropShadow',
+  visible: true,
+  color: '#000000a0',
+  x: 4,
+  y: 6,
+  blur: 12,
+  ...p,
+});
+const innerShadow = (p: ShadowProps = {}): Effect => ({
+  type: 'innerShadow',
+  visible: true,
+  color: '#000000a0',
+  x: 4,
+  y: 6,
+  blur: 12,
+  ...p,
+});
+
+/** Rotates around the center of a `w` x `h` box whose top-left is at `(x, y)`. */
+function rotated(x: number, y: number, w: number, h: number, radians: number) {
+  return multiply(translate(x + w / 2, y + h / 2), multiply(rotate(radians), translate(-w / 2, -h / 2)));
+}
+
+/** A white artboard for the effect and blend cases, so shadows and blends have something to land on. */
+function artboard(t: TestDoc, width = 96, height = 96, id = 'board'): void {
+  t.add('artboard', id, { width, height, fills: fills(WHITE), strokes: [] });
+}
+
+function rect(
+  t: TestDoc,
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  props: Record<string, unknown> = {},
+  parent?: string,
+): void {
+  t.add(
+    'rectangle',
+    id,
+    { width, height, transform: [1, 0, 0, 1, x, y], fills: fills(BLUE), strokes: [], ...props } as never,
+    parent,
+  );
+}
+
+function ellipse(
+  t: TestDoc,
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  props: Record<string, unknown> = {},
+  parent?: string,
+): void {
+  t.add(
+    'ellipse',
+    id,
+    { width, height, transform: [1, 0, 0, 1, x, y], fills: fills(BLUE), strokes: [], ...props } as never,
+    parent,
+  );
+}
+
+const one = (build: (t: TestDoc) => void) => (): BpDocument => {
+  const t = makeDoc();
+  build(t);
+  return t.doc;
+};
+
+// ---- Node types drawn today ----
+
+const NODES: GoldenCase[] = [
+  { name: 'node-rectangle', build: one((t) => rect(t, 'r', 12, 12, 72, 72, { fills: fills(BLUE) })) },
+  {
+    name: 'node-rectangle-rounded',
+    build: one((t) =>
+      rect(t, 'r', 12, 12, 72, 72, {
+        cornerRadius: [4, 16, 28, 0],
+        fills: fills(GREEN),
+        strokes: [line(NAVY, 3)],
+      }),
+    ),
+  },
+  {
+    name: 'node-ellipse',
+    build: one((t) => ellipse(t, 'e', 8, 20, 80, 56, { fills: fills(YELLOW), strokes: [line(NAVY, 4)] })),
+  },
+  {
+    name: 'node-polygon',
+    build: one((t) => {
+      t.add('polygon', 'tri', {
+        width: 44,
+        height: 44,
+        sides: 3,
+        transform: [1, 0, 0, 1, 2, 26],
+        fills: fills(RED),
+        strokes: [],
+      });
+      t.add('polygon', 'star', {
+        width: 44,
+        height: 44,
+        sides: 5,
+        starRatio: 0.45,
+        transform: [1, 0, 0, 1, 50, 26],
+        fills: fills(YELLOW),
+        strokes: [line(NAVY, 2)],
+      });
+    }),
+  },
+  {
+    name: 'node-line',
+    build: one((t) => {
+      t.add('line', 'a', {
+        x1: 14,
+        y1: 20,
+        x2: 82,
+        y2: 30,
+        strokes: [line(RED, 10, { cap: 'round' })],
+      });
+      t.add('line', 'b', { x1: 14, y1: 60, x2: 82, y2: 76, strokes: [line(NAVY, 6, { cap: 'square' })] });
+    }),
+  },
+  {
+    name: 'node-path',
+    build: one((t) =>
+      t.add('path', 'p', {
+        d: 'M 6 6 L 56 6 L 56 56 L 6 56 Z M 18 18 L 44 18 L 44 44 L 18 44 Z M 12 90 C 30 60 50 100 88 66',
+        fillRule: 'evenodd',
+        fills: fills(GREEN),
+        strokes: [line(NAVY, 3, { cap: 'round' })],
+      }),
+    ),
+  },
+  {
+    name: 'node-group-opacity',
+    build: one((t) => {
+      t.add('group', 'g', { opacity: 0.5 });
+      rect(t, 'a', 10, 14, 50, 50, { fills: fills(RED) }, 'g');
+      rect(t, 'b', 36, 32, 50, 50, { fills: fills(BLUE) }, 'g');
+    }),
+  },
+  {
+    name: 'node-group-masked',
+    build: one((t) => {
+      t.add('group', 'g', { maskId: 'm' });
+      ellipse(t, 'm', 16, 16, 64, 64, {}, 'g');
+      rect(t, 'a', 0, 0, 96, 48, { fills: fills(RED) }, 'g');
+      rect(t, 'b', 0, 48, 96, 48, { fills: fills(BLUE) }, 'g');
+    }),
+  },
+  {
+    name: 'node-artboard-clip',
+    build: one((t) => {
+      t.add('artboard', 'ab', { width: 64, height: 64, transform: [1, 0, 0, 1, 16, 16], fills: fills('#fff4c0ff') });
+      rect(t, 'r', 30, 30, 60, 60, { fills: fills(RED) }, 'ab');
+    }),
+  },
+  {
+    name: 'node-artboard-noclip',
+    build: one((t) => {
+      t.add('artboard', 'ab', {
+        width: 64,
+        height: 64,
+        clipContent: false,
+        transform: [1, 0, 0, 1, 16, 16],
+        fills: fills('#fff4c0ff'),
+      });
+      rect(t, 'r', 30, 30, 60, 60, { fills: fills(RED) }, 'ab');
+    }),
+  },
+  {
+    name: 'node-scroll-group',
+    build: one((t) => {
+      t.add('scrollGroup', 's', { viewport: { x: 16, y: 16, width: 64, height: 64 } });
+      rect(t, 'r', 0, 30, 96, 30, { fills: fills(GREEN) }, 's');
+      ellipse(t, 'e', 40, 40, 80, 80, { fills: fills(YELLOW) }, 's');
+    }),
+  },
+  {
+    name: 'node-repeat-grid',
+    build: one((t) => {
+      rect(t, 'cell', 0, 0, 22, 22, { fills: fills(RED), cornerRadius: [6, 6, 6, 6] });
+      t.doc.pages[0]?.children.splice(0);
+      t.add('repeatGrid', 'grid', {
+        children: ['cell'],
+        width: 78,
+        height: 50,
+        columns: 3,
+        rows: 2,
+        colGap: 6,
+        rowGap: 6,
+        transform: [1, 0, 0, 1, 9, 23],
+      });
+    }),
+  },
+  {
+    name: 'node-symbol-instance',
+    build: one((t) => {
+      t.add('symbolInstance', 'inst', { masterId: 'm', stateId: 's', transform: [1, 0, 0, 1, 10, 10] });
+      rect(t, 'a', 0, 0, 50, 50, { fills: fills(GREEN) }, 'inst');
+      ellipse(t, 'b', 24, 24, 50, 50, { fills: fills(YELLOW) }, 'inst');
+    }),
+  },
+];
+
+// ---- Fill types drawn ----
+
+const FILLS: GoldenCase[] = [
+  { name: 'fill-solid', build: one((t) => rect(t, 'r', 12, 12, 72, 72, { fills: fills(GREEN) })) },
+  {
+    name: 'fill-linear',
+    build: one((t) => rect(t, 'r', 12, 12, 72, 72, { fills: [linear(RED, YELLOW, BLUE)] })),
+  },
+  {
+    name: 'fill-radial',
+    build: one((t) =>
+      rect(t, 'r', 6, 22, 84, 52, {
+        fills: [
+          {
+            type: 'radial',
+            visible: true,
+            center: [0.5, 0.5],
+            radius: [0.5, 0.5],
+            stops: [
+              { offset: 0, color: WHITE },
+              { offset: 1, color: BLUE },
+            ],
+          },
+        ],
+      }),
+    ),
+  },
+  {
+    name: 'fill-stacked',
+    build: one((t) => rect(t, 'r', 12, 12, 72, 72, { fills: fills('#e03030c0', '#30a050a0', '#2060e080') })),
+  },
+  {
+    name: 'fill-hidden',
+    build: one((t) => {
+      rect(t, 'hidden', 4, 20, 40, 56, { fills: [{ ...solidPaint(RED), visible: false }] });
+      rect(t, 'shown', 52, 20, 40, 56, { fills: [{ ...solidPaint(RED), visible: false }, solidPaint(GREEN)] });
+    }),
+  },
+];
+
+// ---- Strokes ----
+
+const roundedBox = (align: 'inside' | 'center' | 'outside', radius: number) =>
+  one((t) =>
+    rect(t, 'r', 20, 20, 56, 56, {
+      cornerRadius: [radius, radius, radius, radius],
+      fills: fills(YELLOW),
+      strokes: [line(NAVY, 12, { align })],
+    }),
+  );
+
+const STROKES: GoldenCase[] = [
+  { name: 'stroke-inside', build: roundedBox('inside', 0) },
+  { name: 'stroke-center', build: roundedBox('center', 0) },
+  { name: 'stroke-outside', build: roundedBox('outside', 14) },
+  {
+    name: 'stroke-open-path',
+    build: one((t) =>
+      t.add('path', 'p', {
+        d: 'M 10 80 C 20 10 50 10 56 50 S 80 90 88 20',
+        fills: [],
+        strokes: [line(RED, 8, { cap: 'round', join: 'round' })],
+      }),
+    ),
+  },
+  {
+    name: 'stroke-dash',
+    build: one((t) =>
+      ellipse(t, 'e', 12, 12, 72, 72, {
+        fills: [],
+        strokes: [line(NAVY, 4, { dash: [8, 6], dashOffset: 2, cap: 'round' })],
+      }),
+    ),
+  },
+  {
+    name: 'stroke-gradient',
+    build: one((t) =>
+      rect(t, 'r', 16, 16, 64, 64, {
+        fills: fills('#ffffffff'),
+        strokes: [line('#000000ff', 12, { paint: linear(RED, BLUE) })],
+      }),
+    ),
+  },
+];
+
+// ---- Blend modes: a gradient disc over RGB and gray ramps, so every mode gives a different image ----
+
+const BLEND_MODES: readonly BlendMode[] = [
+  'normal',
+  'darken',
+  'multiply',
+  'colorBurn',
+  'lighten',
+  'screen',
+  'colorDodge',
+  'overlay',
+  'softLight',
+  'hardLight',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+];
+
+const BOARD = { width: 160, height: 96 } as const;
+
+function ramps(t: TestDoc): void {
+  artboard(t, BOARD.width, BOARD.height);
+  const rows: [string, string][] = [
+    ['rr', '#ff0000ff'],
+    ['rg', '#00ff00ff'],
+    ['rb', '#0000ffff'],
+    ['rk', '#ffffffff'],
+  ];
+  rows.forEach(([id, color], i) => {
+    rect(
+      t,
+      id,
+      0,
+      i * 24,
+      BOARD.width,
+      24,
+      {
+        fills: [
+          {
+            type: 'linear',
+            visible: true,
+            start: [0, 0],
+            end: [1, 0],
+            stops: [
+              { offset: 0, color: '#000000ff' },
+              { offset: 1, color },
+            ],
+          },
+        ],
+      },
+      'board',
+    );
+  });
+}
+
+const disc =
+  (id: string, props: Record<string, unknown> = {}) =>
+  (t: TestDoc, parent: string) =>
+    ellipse(t, id, 40, 8, 80, 80, { fills: [linear('#ffcc33ff', '#aa33ccff')], ...props }, parent);
+
+const blendCase = (name: string, build: (t: TestDoc) => void): GoldenCase => ({
+  name,
+  ...BOARD,
+  build: one((t) => {
+    ramps(t);
+    build(t);
+  }),
+});
+
+const BLENDS: GoldenCase[] = [
+  ...BLEND_MODES.map((mode) => blendCase(`blend-${mode}`, (t) => disc('d', { blendMode: mode })(t, 'board'))),
+  blendCase('blend-leaf-fill-and-stroke', (t) =>
+    ellipse(
+      t,
+      'd',
+      40,
+      8,
+      80,
+      80,
+      {
+        blendMode: 'multiply',
+        fills: fills('#ffcc33ff'),
+        strokes: [line('#aa33ccff', 20)],
+      },
+      'board',
+    ),
+  ),
+  blendCase('blend-group-multiply', (t) => {
+    t.add('group', 'g', { blendMode: 'multiply' }, 'board');
+    ellipse(t, 'a', 30, 10, 60, 60, { fills: fills('#ffcc33ff') }, 'g');
+    ellipse(t, 'b', 70, 26, 60, 60, { fills: fills('#aa33ccff') }, 'g');
+  }),
+  blendCase('blend-group-normal-isolates', (t) => {
+    t.add('group', 'g', { blendMode: 'normal' }, 'board');
+    ellipse(t, 'a', 30, 10, 60, 60, { fills: fills('#ffcc33ff') }, 'g');
+    ellipse(t, 'b', 70, 26, 60, 60, { fills: fills('#aa33ccff'), blendMode: 'multiply' }, 'g');
+  }),
+  blendCase('blend-group-pass-through', (t) => {
+    t.add('group', 'g', { blendMode: 'passThrough' }, 'board');
+    ellipse(t, 'a', 30, 10, 60, 60, { fills: fills('#ffcc33ff') }, 'g');
+    ellipse(t, 'b', 70, 26, 60, 60, { fills: fills('#aa33ccff'), blendMode: 'multiply' }, 'g');
+  }),
+];
+
+// ---- Effects ----
+
+const withBoard = (build: (t: TestDoc) => void) =>
+  one((t) => {
+    artboard(t);
+    build(t);
+  });
+
+const EFFECTS: GoldenCase[] = [
+  {
+    name: 'effect-drop-shadow',
+    build: withBoard((t) => rect(t, 'r', 18, 18, 44, 44, { effects: [shadow()] }, 'board')),
+  },
+  {
+    name: 'effect-drop-shadow-multiple',
+    build: withBoard((t) =>
+      rect(
+        t,
+        'r',
+        26,
+        26,
+        44,
+        44,
+        {
+          effects: [
+            shadow({ color: '#ff0000c0', x: -8, y: -8, blur: 6 }),
+            shadow({ color: '#0000ffc0', x: 8, y: 8, blur: 6 }),
+          ],
+        },
+        'board',
+      ),
+    ),
+  },
+  {
+    name: 'effect-drop-shadow-stroke-only',
+    build: withBoard((t) =>
+      rect(t, 'r', 20, 20, 44, 44, { fills: [], strokes: [line(RED, 6)], effects: [shadow({ blur: 8 })] }, 'board'),
+    ),
+  },
+  {
+    name: 'effect-drop-shadow-rotated',
+    build: withBoard((t) =>
+      rect(
+        t,
+        'r',
+        0,
+        0,
+        40,
+        40,
+        { transform: rotated(28, 28, 40, 40, Math.PI / 6), effects: [shadow({ x: 10, y: 10, blur: 8 })] },
+        'board',
+      ),
+    ),
+  },
+  {
+    name: 'effect-inner-shadow',
+    build: withBoard((t) =>
+      rect(t, 'r', 16, 16, 64, 64, { fills: fills(YELLOW), effects: [innerShadow({ x: 4, y: 4, blur: 8 })] }, 'board'),
+    ),
+  },
+  {
+    name: 'effect-object-blur',
+    build: withBoard((t) => {
+      rect(
+        t,
+        'r',
+        14,
+        20,
+        40,
+        40,
+        { fills: fills(RED), effects: [{ type: 'objectBlur', visible: true, amount: 8 }] },
+        'board',
+      );
+      ellipse(t, 'e', 50, 40, 36, 36, { fills: fills(BLUE) }, 'board');
+    }),
+  },
+  {
+    name: 'effect-background-blur',
+    build: withBoard((t) => {
+      const colors = [RED, YELLOW, GREEN, BLUE, '#a030c0ff', NAVY];
+      colors.forEach((c, i) => rect(t, `s${i}`, i * 16, 0, 8, 96, { fills: fills(c) }, 'board'));
+      rect(
+        t,
+        'glass',
+        20,
+        20,
+        56,
+        56,
+        {
+          cornerRadius: [8, 8, 8, 8],
+          fills: fills(WHITE),
+          strokes: [line('#ffffffff', 2)],
+          effects: [{ type: 'backgroundBlur', visible: true, amount: 10, brightness: 20, opacity: 0.5 }],
+        },
+        'board',
+      );
+    }),
+  },
+  {
+    name: 'effect-combined',
+    build: withBoard((t) =>
+      rect(
+        t,
+        'r',
+        20,
+        18,
+        48,
+        48,
+        {
+          fills: fills(GREEN),
+          effects: [
+            innerShadow({ color: '#000000c0', x: -3, y: -3, blur: 6 }),
+            { type: 'objectBlur', visible: true, amount: 3 },
+            shadow({ x: 6, y: 8, blur: 10 }),
+          ],
+        },
+        'board',
+      ),
+    ),
+  },
+  {
+    name: 'effect-group-shadow',
+    build: withBoard((t) => {
+      t.add('group', 'g', { effects: [shadow({ x: 6, y: 6, blur: 8 })] }, 'board');
+      rect(t, 'a', 14, 14, 40, 40, { fills: fills(RED) }, 'g');
+      ellipse(t, 'b', 36, 34, 40, 40, { fills: fills(BLUE) }, 'g');
+    }),
+  },
+  {
+    name: 'effect-opacity',
+    build: withBoard((t) => rect(t, 'r', 18, 18, 44, 44, { opacity: 0.5, effects: [shadow()] }, 'board')),
+  },
+  {
+    name: 'effect-masked',
+    build: withBoard((t) => {
+      t.add('group', 'g', { maskId: 'm' }, 'board');
+      ellipse(t, 'm', 10, 10, 76, 76, {}, 'g');
+      rect(t, 'r', 24, 24, 56, 56, { fills: fills(YELLOW), effects: [shadow({ x: 10, y: 10, blur: 12 })] }, 'g');
+    }),
+  },
+  {
+    name: 'effect-artboard-clip',
+    build: one((t) => {
+      t.add('artboard', 'ab', { width: 64, height: 64, transform: [1, 0, 0, 1, 16, 16], fills: fills(WHITE) });
+      rect(t, 'r', 8, 8, 36, 36, { fills: fills(RED), effects: [shadow({ x: 16, y: 16, blur: 16 })] }, 'ab');
+    }),
+  },
+];
+
+export const GOLDEN_CASES: readonly GoldenCase[] = [...NODES, ...FILLS, ...STROKES, ...BLENDS, ...EFFECTS];

@@ -179,3 +179,16 @@ Both are dev-only, so `pnpm run audit` (production) is unaffected. **Needs Secur
 1. **Git LFS for goldens** (#62): set up LFS (quota/cost on GitHub, plus a CI checkout change) or keep small PNGs in plain git under the budget above? Recommendation: plain git for now.
 2. **Group blend default:** should new groups default to `passThrough` as in XD, instead of `normal`? It's a model/commands change (factory default plus a command test), not a schema change; it only matters once a child uses a blend mode.
 3. **Golden diff artifact in CI:** OK to open a follow-up that edits `.github/workflows/test.yml` (manual merge)?
+
+## Implementation notes
+
+What slice 3a built, and where it differs from the text above (the code is the reference):
+
+- **Several drop shadows** are each computed from the content after inner shadows and object blur (not from the result of the shadow below), then merged with `SrcOver`, index 0 lowest, and the content on top. This keeps "a shadow follows the content's alpha" true for every shadow, so there are no shadows of shadows. The outset is the union (max) over the shadows, plus the object-blur reach.
+- **Unclipped artboards** (`clipContent: false`) open an unbounded layer (`bounds: null`) instead of one bounded to the artboard's rect, because their children may overflow and a bounded layer would cut them off. Clipping artboards, scroll groups and repeat grids keep the box bounds.
+- **Culling** of a leaf or container with effects tests `grow(transformRect(transform, box), outset)` against the parent's world matrix; without an outset it keeps the exact earlier test (`world` plus the local box), so rotated nodes aren't culled more loosely than before.
+- **Background blur** is drawn under `concat(node.transform)`, so the blur sigma scales with a scaling node transform; only the layer filters (shadows, object blur) are in parent space. Rotation and translation, the usual cases, are unaffected.
+- **Group-like blend** is read from `node.blendMode` on every node type; `passThrough` on a leaf (not allowed by the schema) is treated as `normal`.
+- **`MakeDropShadowOnly`, `MakeBlend`, `MakeColorFilter`** are the only CanvasKit image filters used; no `MakeMerge` is needed.
+- **Golden comparison** takes the `CanvasKit` instance: `compareGolden(ck, name, pixels, opts)`. `golden.ts` also has `goldenFiles`, `deleteGolden` and `fileBytes` helpers for the stale-file and budget tests, and update mode removes stale files. The 56 goldens total about 240 KB.
+- **Perf:** `draw-scene.bench.ts` shows the same CPU walk time before and after (fit to screen about 3.1-3.5 ms and zoomed in about 0.03-0.05 ms on the slice 3a dev machine, both runs; the 2 ms fit-to-screen budget of ADR 0005 was already exceeded on that machine before this slice, so it needs a re-measure on reference hardware).
