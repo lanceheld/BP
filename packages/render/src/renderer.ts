@@ -1,5 +1,5 @@
 import type { BpDocument, Id } from '@bp/model';
-import type { CanvasKit } from 'canvaskit-wasm';
+import type { CanvasKit, WebGLOptions } from 'canvaskit-wasm';
 import { CanvasKitBackend } from './canvaskit/ck-backend';
 import {
   createSurface,
@@ -17,6 +17,8 @@ import { DEFAULT_VIEWPORT, type Viewport } from './viewport';
 export interface RendererOptions {
   /** `auto` (default) tries WebGL2 and falls back to software. */
   readonly backend?: BackendChoice;
+  /** Extra WebGL context attributes (experiments and diagnostics). */
+  readonly glOptions?: WebGLOptions;
   /** The browser lost the WebGL context; frames are skipped until it comes back. */
   readonly onContextLost?: () => void;
   readonly onContextRestored?: () => void;
@@ -57,7 +59,7 @@ export class Renderer {
       return;
     }
     // A new GPU context and surface; the CPU-side path cache and the scene stay as they were.
-    const handle = createSurface(this.ck, this.canvas, 'webgl');
+    const handle = createSurface(this.ck, this.canvas, 'webgl', this.options.glOptions);
     if (handle === null) {
       console.error('Blank Page: could not recreate the WebGL surface after a context loss.');
       return;
@@ -85,7 +87,7 @@ export class Renderer {
 
   /** Throws when no surface can be made. The canvas should already have its pixel size (see {@link resize}). */
   static create(ck: CanvasKit, canvas: HTMLCanvasElement, options: RendererOptions = {}): Renderer {
-    const handle = createSurface(ck, canvas, options.backend ?? 'auto');
+    const handle = createSurface(ck, canvas, options.backend ?? 'auto', options.glOptions);
     if (handle === null) {
       throw new Error(
         options.backend === 'webgl' ? 'WebGL2 is not available.' : 'CanvasKit could not create a drawing surface.',
@@ -167,6 +169,13 @@ export class Renderer {
     };
     const px = this.handle.surface.getCanvas().readPixels(x, y, info);
     return px === null || px === undefined ? null : Array.from(px.slice(0, 4) as ArrayLike<number>);
+  }
+
+  /** Draws a frame right now and reads one pixel before the browser presents it (diagnostics). */
+  renderAndRead(x: number, y: number): number[] | null {
+    this.invalidate();
+    this.scheduler.flush();
+    return this.readPixel(x, y);
   }
 
   /** Whether the WebGL context is currently lost. */

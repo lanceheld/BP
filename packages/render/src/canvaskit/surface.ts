@@ -1,4 +1,4 @@
-import type { CanvasKit, GrDirectContext, Surface } from 'canvaskit-wasm';
+import type { CanvasKit, GrDirectContext, Surface, WebGLOptions } from 'canvaskit-wasm';
 
 export type BackendKind = 'webgl' | 'software';
 export type BackendChoice = 'auto' | 'webgl' | 'software';
@@ -42,9 +42,9 @@ export function surfaceDraws(ck: CanvasKit, surface: Surface): boolean {
   }
 }
 
-function webglContext(ck: CanvasKit, canvas: HTMLCanvasElement): GrDirectContext | null {
+function webglContext(ck: CanvasKit, canvas: HTMLCanvasElement, options: WebGLOptions = {}): GrDirectContext | null {
   // WebGL2 only; `GetWebGLContext` returns 0 when the browser can't make one, and the canvas stays usable for 2d.
-  const handle = ck.GetWebGLContext(canvas, { majorVersion: 2 });
+  const handle = ck.GetWebGLContext(canvas, { majorVersion: 2, ...options });
   return handle > 0 ? ck.MakeWebGLContext(handle) : null;
 }
 
@@ -58,10 +58,15 @@ function webglSurface(ck: CanvasKit, grContext: GrDirectContext, canvas: HTMLCan
  * (`webgl` returns `null` when it can't). CanvasKit's own `MakeWebGLCanvasSurface` is avoided because its
  * fallback swaps the canvas element out from under React.
  */
-export function createSurface(ck: CanvasKit, canvas: HTMLCanvasElement, choice: BackendChoice): SurfaceHandle | null {
+export function createSurface(
+  ck: CanvasKit,
+  canvas: HTMLCanvasElement,
+  choice: BackendChoice,
+  glOptions?: WebGLOptions,
+): SurfaceHandle | null {
   let note: string | null = null;
   if (choice !== 'software') {
-    const grContext = webglContext(ck, canvas);
+    const grContext = webglContext(ck, canvas, glOptions);
     const surface = grContext === null ? null : webglSurface(ck, grContext, canvas);
     if (grContext !== null && surface !== null) {
       if (surfaceDraws(ck, surface)) {
