@@ -25,6 +25,8 @@ export function fakeKit(real: CanvasKit, webgl = true): FakeKit {
   const make = (w: number, h: number): Surface | null => {
     const s = real.MakeSurface(w, h);
     if (s !== null) {
+      // A CPU surface has no GL state to reset (and CanvasKit's call would wipe it).
+      (s as unknown as { _resetContext: () => void })._resetContext = () => {};
       surfaces.push(s);
     }
     return s;

@@ -4,6 +4,7 @@ import { CanvasKitBackend } from './canvaskit/ck-backend';
 import {
   createSurface,
   disposeSurface,
+  resetGlState,
   resizeSurface,
   type BackendChoice,
   type BackendKind,
@@ -194,6 +195,7 @@ export class Renderer {
     if (this.disposed || this.lost || this.handle === null) {
       return;
     }
+    resetGlState(this.handle);
     const { surface } = this.handle;
     this.backend.begin(surface.getCanvas());
     try {

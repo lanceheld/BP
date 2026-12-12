@@ -2,7 +2,7 @@ import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeKit, FakeCanvas } from './fake-surfaces';
 import { loadNodeCanvasKit } from './node-canvaskit';
-import { createSurface, disposeSurface, resizeSurface } from './surface';
+import { createSurface, disposeSurface, resetGlState, resizeSurface } from './surface';
 
 let real: CanvasKit;
 beforeAll(async () => {
@@ -122,5 +122,17 @@ describe('resizeSurface and disposeSurface', () => {
     expect(kit.deleted.grContexts).toBe(1);
     // Deleting twice throws inside CanvasKit; it must not escape.
     expect(() => disposeSurface(h, true)).not.toThrow();
+  });
+});
+
+describe('resetGlState', () => {
+  it('resets only WebGL surfaces and tolerates surfaces without the call', () => {
+    const reset = vi.fn<() => void>();
+    const surface = { _resetContext: reset } as never;
+    resetGlState({ kind: 'webgl', surface, grContext: null, note: null });
+    expect(reset).toHaveBeenCalledOnce();
+    resetGlState({ kind: 'software', surface, grContext: null, note: null });
+    expect(reset).toHaveBeenCalledOnce();
+    expect(() => resetGlState({ kind: 'webgl', surface: {} as never, grContext: null, note: null })).not.toThrow();
   });
 });

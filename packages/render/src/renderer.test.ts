@@ -93,6 +93,16 @@ describe('Renderer', () => {
     expect(pixel(real, surface, 70, 70)).toEqual([0xe5, 0xe5, 0xe5]);
   });
 
+  it('reads back a device pixel', async () => {
+    const { renderer, doc } = setup();
+    renderer.resize(100, 100, 1);
+    renderer.setDocument(doc.doc, PAGE);
+    await renderer.whenIdle();
+    expect(renderer.readPixel(20, 20)?.slice(0, 3)).toEqual([255, 0, 0]);
+    renderer.dispose();
+    expect(renderer.readPixel(20, 20)).toBeNull();
+  });
+
   it('draws only the pasteboard before a document is set', async () => {
     const { kit, renderer } = setup();
     renderer.resize(40, 40, 1);

@@ -104,3 +104,16 @@ export function disposeSurface(handle: SurfaceHandle, context: boolean): void {
     }
   }
 }
+
+/**
+ * Tells Skia to forget the GL state it cached. The browser touches the context between frames (and resets
+ * it when the canvas is resized or composited), and WebKit's WebGL then ignores the draws Skia makes with
+ * stale state. CanvasKit has no public call for this; `_resetContext` is what its own helpers use, and the
+ * version is pinned.
+ */
+export function resetGlState(handle: SurfaceHandle): void {
+  if (handle.kind !== 'webgl') {
+    return;
+  }
+  (handle.surface as unknown as { _resetContext?: () => void })._resetContext?.();
+}
