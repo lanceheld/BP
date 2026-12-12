@@ -29,8 +29,11 @@ declare global {
 const URL_DEFAULT = `http://127.0.0.1:${WEB_PORT}/`;
 const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
 
+const pageErrors = new WeakMap<Page, string[]>();
+
 async function open(page: Page, url: string): Promise<string> {
   const errors: string[] = [];
+  pageErrors.set(page, errors);
   page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   page.on('pageerror', (err) => errors.push(err.message));
   await page.goto(url);
@@ -47,7 +50,6 @@ async function open(page: Page, url: string): Promise<string> {
   const note = await page.evaluate(() => window.__bpTest?.backendNote() ?? '');
   test.info().annotations.push({ type: 'backend', description: note === '' ? kind : `${kind} (${note})` });
   console.log(`backend: ${kind} ${note}`);
-  expect(errors).toEqual([]);
   return kind;
 }
 
@@ -66,7 +68,8 @@ async function expectSamples(page: Page, dpr: number): Promise<void> {
       ? [`${s.name}: got ${got.join(',')}, want ${s.rgb.join(',')} at ${points[i]?.x},${points[i]?.y}`]
       : [];
   });
-  expect(failures).toEqual([]);
+  // Errors from drawing arrive after the frame, so they are checked here rather than in `open`.
+  expect({ errors: pageErrors.get(page), failures }).toEqual({ errors: [], failures: [] });
 }
 
 for (const dpr of [1, 2]) {
