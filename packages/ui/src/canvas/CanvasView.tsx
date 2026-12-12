@@ -71,6 +71,18 @@ export function CanvasView({
           new URLSearchParams(window.location.search).get('bpRenderer') === 'software';
         renderer = createRenderer(ck, canvas, {
           ...(forceSoftware ? { backend: 'software' as const } : {}),
+          ...(import.meta.env.MODE === 'e2e'
+            ? {
+                onFrame: (r: Renderer) => {
+                  const w = window as unknown as { __bpFrames?: unknown[] };
+                  (w.__bpFrames ??= []).push({
+                    kind: r.backendKind,
+                    px: r.readPixel(150, 127),
+                    t: Math.round(performance.now()),
+                  });
+                },
+              }
+            : {}),
           onContextLost: () => {
             restoreTimer = setTimeout(() => setGeneration((g) => g + 1), CONTEXT_RESTORE_TIMEOUT_MS);
           },

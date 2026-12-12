@@ -18,6 +18,8 @@ export interface RendererOptions {
   /** `auto` (default) tries WebGL2 and falls back to software. */
   readonly backend?: BackendChoice;
   /** The browser lost the WebGL context; frames are skipped until it comes back. */
+  /** Called after each frame is flushed (e2e diagnostics). */
+  readonly onFrame?: (renderer: Renderer) => void;
   readonly onContextLost?: () => void;
   readonly onContextRestored?: () => void;
 }
@@ -213,6 +215,7 @@ export class Renderer {
         cssHeight: this.css.height,
       });
       surface.flush();
+      this.options.onFrame?.(this);
     } finally {
       this.backend.end();
     }

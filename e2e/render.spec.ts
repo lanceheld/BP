@@ -81,8 +81,10 @@ async function expectSamples(page: Page, dpr: number): Promise<void> {
     const surface = await page.evaluate(({ x, y }) => window.__bpTest?.renderAndRead(x, y), first);
     await twoFrames();
     const later = await samplePng(page, await page.getByTestId('canvas').screenshot(), [first]);
+    const frames = await page.evaluate(() => (window as unknown as { __bpFrames?: unknown[] }).__bpFrames);
     diagnostics = {
       point: first,
+      frames,
       screenshotAfterTwoMoreFramesNoRedraw: lagged[0],
       surfaceAfterRedraw: surface,
       screenshotAfterRedrawAndTwoFrames: later[0],
