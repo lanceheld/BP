@@ -86,7 +86,7 @@ describe('createSurface', () => {
 });
 
 describe('resizeSurface and disposeSurface', () => {
-  it('makes a same-kind surface of the new canvas size on the same GPU context', () => {
+  it('makes a same-kind surface of the new canvas size on a fresh GPU context', () => {
     const kit = fakeKit(real, true);
     const canvas = new FakeCanvas();
     const first = createSurface(kit.ck, asCanvas(canvas), 'auto');
@@ -94,10 +94,10 @@ describe('resizeSurface and disposeSurface', () => {
     canvas.height = 32;
     const next = first === null ? null : resizeSurface(kit.ck, asCanvas(canvas), first);
     expect(next?.kind).toBe('webgl');
-    expect(next?.grContext).toBe(first?.grContext);
+    expect(next?.grContext).not.toBe(first?.grContext);
     expect(next?.surface.width()).toBe(64);
     expect(first?.surface.isDeleted()).toBe(true);
-    expect(kit.deleted.grContexts).toBe(0);
+    expect(kit.deleted.grContexts).toBe(1);
   });
 
   it('resizes a software surface', () => {

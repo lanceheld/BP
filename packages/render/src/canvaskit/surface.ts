@@ -120,11 +120,25 @@ export function createSurface(ck: CanvasKit, canvas: HTMLCanvasElement, choice: 
   return surface === null ? null : { kind: 'software', surface, grContext: null, note };
 }
 
-/** Makes a new surface of the canvas's current size on the same GPU context (used after a resize). */
+/**
+ * Makes a new surface of the canvas's current size. A WebGL canvas gets a new GPU context object too:
+ * resizing the canvas resets the browser's drawing buffer, and WebKit then dropped every draw Skia made on a
+ * surface created over its old context object (the clear alone landed).
+ */
 export function resizeSurface(ck: CanvasKit, canvas: HTMLCanvasElement, old: SurfaceHandle): SurfaceHandle | null {
-  const surface = old.grContext === null ? ck.MakeSWCanvasSurface(canvas) : webglSurface(ck, old.grContext, canvas);
-  disposeSurface(old, false);
-  return surface === null ? null : { kind: old.kind, surface, grContext: old.grContext, note: old.note };
+  const wasGl = old.kind === 'webgl';
+  disposeSurface(old, wasGl);
+  if (!wasGl) {
+    const surface = ck.MakeSWCanvasSurface(canvas);
+    return surface === null ? null : { kind: 'software', surface, grContext: null, note: old.note };
+  }
+  const grContext = webglContext(ck, canvas);
+  const surface = grContext === null ? null : webglSurface(ck, grContext, canvas);
+  if (grContext === null || surface === null) {
+    grContext?.delete();
+    return null;
+  }
+  return { kind: 'webgl', surface, grContext, note: old.note };
 }
 
 /** Frees a surface and, when `context` is true, its GPU context. Safe to call after a context loss. */

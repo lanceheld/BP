@@ -22,6 +22,7 @@ declare global {
       backendKind(): string;
       backendNote(): string;
       readPixel(x: number, y: number): number[] | null;
+      renderAndRead(x: number, y: number): number[] | null;
       loseContext(): Promise<void>;
     };
   }
@@ -73,7 +74,7 @@ async function expectSamples(page: Page, dpr: number): Promise<void> {
   if (failures.length > 0) {
     // What the surface holds versus what the screenshot shows, and whether waiting for more frames helps.
     const first = points[0] ?? { x: 0, y: 0 };
-    const surface = await page.evaluate(({ x, y }) => window.__bpTest?.readPixel(x, y), first);
+    const surface = await page.evaluate(({ x, y }) => window.__bpTest?.renderAndRead(x, y), first);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const later = await samplePng(page, await page.getByTestId('canvas').screenshot(), [first]);
     diagnostics = { point: first, surface, screenshotAfterTwoFrames: later[0] };

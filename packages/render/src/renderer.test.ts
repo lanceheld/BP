@@ -118,13 +118,14 @@ describe('Renderer', () => {
     renderer.setDocument(doc.doc, PAGE);
     await renderer.whenIdle();
     const before = kit.surfaces.length;
+    const contextsBefore = kit.deleted.grContexts;
 
     const lost = new Event('webglcontextlost', { cancelable: true });
     canvas.dispatchEvent(lost);
     expect(lost.defaultPrevented).toBe(true);
     expect(renderer.contextLost).toBe(true);
     expect(onContextLost).toHaveBeenCalledOnce();
-    expect(kit.deleted.grContexts).toBe(1);
+    expect(kit.deleted.grContexts).toBe(contextsBefore + 1);
     renderer.setViewport({ zoom: 2, panX: 0, panY: 0 });
     await renderer.whenIdle();
     expect(kit.surfaces).toHaveLength(before);

@@ -169,6 +169,13 @@ export class Renderer {
     return px === null || px === undefined ? null : Array.from(px.slice(0, 4) as ArrayLike<number>);
   }
 
+  /** Draws a frame right now and reads one pixel before the browser presents it (diagnostics). */
+  renderAndRead(x: number, y: number): number[] | null {
+    this.invalidate();
+    this.scheduler.flush();
+    return this.readPixel(x, y);
+  }
+
   /** Whether the WebGL context is currently lost. */
   get contextLost(): boolean {
     return this.lost;
