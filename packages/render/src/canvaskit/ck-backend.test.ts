@@ -1,7 +1,7 @@
 import type { BpDocument } from '@bp/model';
 import { solidPaint } from '@bp/model';
 import type { CanvasKit, Surface } from 'canvaskit-wasm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { drawScene } from '../draw/draw-scene';
 import { fill, makeDoc, PAGE, stroke, translateM, type TestDoc } from '../test-helpers';
 import { CanvasKitBackend } from './ck-backend';
@@ -402,6 +402,45 @@ describe('CanvasKitBackend with hostile effects', () => {
     const plain = makeDoc();
     plain.add('rectangle', 'r', { width: 40, height: 40, fills: fill(), strokes: [], transform: translateM(10, 10) });
     expectColor(render(plain.doc).px(30, 30), RED);
+  }, 30_000);
+
+  const worst = () => {
+    const sh = (type: string, i: number) => ({ type, visible: true, color: '#000000ff', x: i, y: i, blur: 1e6 });
+    const t = makeDoc();
+    t.add('rectangle', 'r', {
+      width: 30,
+      height: 30,
+      fills: fill(),
+      strokes: [],
+      effects: [
+        ...Array.from({ length: 4 }, (_, i) => sh('innerShadow', i)),
+        { type: 'objectBlur', visible: true, amount: 1e6 },
+        ...Array.from({ length: 4 }, (_, i) => sh('dropShadow', i)),
+      ],
+    } as never);
+    return t;
+  };
+
+  it('gives drop shadows a finished image, not the inner shadow and blur chain, as input', () => {
+    const spy = vi.spyOn(ck.ImageFilter, 'MakeDropShadowOnly');
+    try {
+      render(worst().doc);
+      expect(spy).toHaveBeenCalledTimes(4);
+      for (const call of spy.mock.calls) {
+        expect(call[5]).toBeNull();
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('renders the worst-case node (4 + 4 shadows, object blur, all at max blur) quickly', () => {
+    render(worst().doc); // warm up
+    const t0 = performance.now();
+    render(worst().doc);
+    const ms = performance.now() - t0;
+    console.log(`worst-case effects node, 100 px surface: ${ms.toFixed(0)} ms`);
+    expect(ms).toBeLessThan(1000);
   }, 30_000);
 });
 

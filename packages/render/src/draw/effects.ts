@@ -9,8 +9,8 @@ export const BLUR_SIGMA_PER_UNIT = 0.5;
 /** Most visible drop shadows, and most inner shadows, drawn per node; later ones are ignored (ADR 0006 §2). */
 export const MAX_SHADOWS_PER_KIND = 4;
 
-/** Sigmas are clamped to this (3 sigma = 300 px of blur covers any real use, and keeps the cost of a frame bounded). */
-export const MAX_SIGMA = 100;
+/** Sigmas are clamped to this (3 sigma = 96 px of blur covers any real use, and keeps the cost of a frame bounded). */
+export const MAX_SIGMA = 32;
 
 /** Shadow offsets are clamped to +-this many parent units. */
 export const MAX_OFFSET = 100_000;

@@ -49,6 +49,8 @@ const PATH_CACHE_SOFT_LIMIT = 512;
 export class CanvasKitBackend implements DrawBackend {
   private canvas: Canvas | null = null;
   private frameObjects: Deletable[] = [];
+  /** How many canvas saves each open `save`/`saveLayer` made, innermost last. */
+  private depths: number[] = [];
   private readonly paths = new Map<object, CachedPath>();
 
   constructor(private readonly ck: CanvasKit) {}
@@ -56,6 +58,7 @@ export class CanvasKitBackend implements DrawBackend {
   /** Starts a frame on `canvas`. */
   begin(canvas: Canvas): void {
     this.canvas = canvas;
+    this.depths = [];
   }
 
   /** Deletes what the frame made (paints, shaders, effects) and drops unused cached paths. Call after `flush()`. */
@@ -101,10 +104,14 @@ export class CanvasKitBackend implements DrawBackend {
 
   save(): void {
     this.c.save();
+    this.depths.push(1);
   }
 
   restore(): void {
-    this.c.restore();
+    // A layer split in two (see saveLayer) is undone by one restore.
+    for (let n = this.depths.pop() ?? 1; n > 0; n -= 1) {
+      this.c.restore();
+    }
   }
 
   concat(m: Matrix): void {
@@ -139,19 +146,31 @@ export class CanvasKitBackend implements DrawBackend {
   }
 
   saveLayer(layer: LayerSpec): void {
-    const paint = this.track(new this.ck.Paint());
-    paint.setAlphaf(layer.opacity);
-    if (layer.blend !== 'normal') {
-      paint.setBlendMode(this.blendMode(layer.blend));
-    }
-    if (layer.filter !== null) {
-      const filter = this.filterGraph(layer.filter);
-      if (filter !== null) {
-        paint.setImageFilter(filter);
-      }
-    }
+    const { ck } = this;
     const b = layer.bounds;
-    this.c.saveLayer(paint, b === null ? null : this.ck.XYWHRect(b.x, b.y, b.width, b.height));
+    const rect = b === null ? null : ck.XYWHRect(b.x, b.y, b.width, b.height);
+    const content = layer.filter === null ? null : this.contentFilter(layer.filter);
+    const drops = layer.filter === null ? null : this.dropShadowFilter(layer.filter);
+    // With both, the drop shadows need a finished image to read. Two nested layers give them one: the inner layer
+    // applies the inner shadows and blur, the outer one the drop shadows, opacity and blend. A single layer would
+    // make Skia evaluate the content chain again for every shadow.
+    const outer = this.track(new ck.Paint());
+    outer.setAlphaf(layer.opacity);
+    if (layer.blend !== 'normal') {
+      outer.setBlendMode(this.blendMode(layer.blend));
+    }
+    const split = content !== null && drops !== null;
+    const filter = split ? drops : (drops ?? content);
+    if (filter !== null) {
+      outer.setImageFilter(filter);
+    }
+    this.c.saveLayer(outer, rect);
+    if (split) {
+      const inner = this.track(new ck.Paint());
+      inner.setImageFilter(content);
+      this.c.saveLayer(inner, rect);
+    }
+    this.depths.push(split ? 2 : 1);
   }
 
   backdropBlur(clip: ShapeSpec, box: Rect, sigma: number, brightness: number, opacity: number): void {
@@ -198,8 +217,8 @@ export class CanvasKitBackend implements DrawBackend {
     return this.ck.BlendMode[BLEND_NAMES[mode]];
   }
 
-  /** The image filter graph of ADR 0006 §2, or `null` when there is nothing to filter. */
-  private filterGraph(f: FilterSpec): ImageFilter | null {
+  /** Inner shadows, then object blur, on the layer's own content; `null` when there are neither. */
+  private contentFilter(f: FilterSpec): ImageFilter | null {
     const { ck } = this;
     let cur: ImageFilter | null = null;
     for (const s of f.innerShadows) {
@@ -208,18 +227,21 @@ export class CanvasKitBackend implements DrawBackend {
     if (f.blurSigma > 0) {
       cur = this.track(ck.ImageFilter.MakeBlur(f.blurSigma, f.blurSigma, ck.TileMode.Decal, cur));
     }
+    return cur;
+  }
+
+  /** The drop shadows with the content on top, reading the layer's image (`null` input); `null` when none. */
+  private dropShadowFilter(f: FilterSpec): ImageFilter | null {
+    const { ck } = this;
     let shadows: ImageFilter | null = null;
     for (const s of f.dropShadows) {
       const only = this.track(
-        ck.ImageFilter.MakeDropShadowOnly(s.dx, s.dy, s.sigma, s.sigma, Float32Array.from(s.color), cur),
+        ck.ImageFilter.MakeDropShadowOnly(s.dx, s.dy, s.sigma, s.sigma, Float32Array.from(s.color), null),
       );
       // Index 0 is the lowest: later shadows go on top of earlier ones.
       shadows = shadows === null ? only : this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, only));
     }
-    if (shadows !== null) {
-      cur = this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, cur));
-    }
-    return cur;
+    return shadows === null ? null : this.track(ck.ImageFilter.MakeBlend(ck.BlendMode.SrcOver, shadows, null));
   }
 
   /**
