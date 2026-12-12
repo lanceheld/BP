@@ -237,7 +237,9 @@ describe('dirty tracking', () => {
     editor.redo();
     expect(editor.getState().dirty).toBe(false);
     editor.dispatch('node.rename', { id: 'n2', name: 'b' }); // evicts the saved entry
-    editor.undo();
+    editor.undo(); // back at the state that was saved
+    expect(editor.getState().dirty).toBe(false);
+    editor.redo();
     expect(editor.getState().dirty).toBe(true);
   });
 
@@ -568,5 +570,88 @@ describe('node.insert errors', () => {
     expect(editor.dispatchCommand({ type: 'node.rename', args: { id: 'ghost', name: 'a' } })).toMatchObject({
       ok: false,
     });
+  });
+});
+
+describe('dirty tracking after eviction', () => {
+  it('is dirty when undo reaches the state after the last evicted entry', () => {
+    const editor = make({ history: { maxEntries: 1 } });
+    editor.dispatch('node.rename', { id: 'n2', name: 'a' });
+    editor.dispatch('node.rename', { id: 'n2', name: 'b' }); // evicts entry 1
+    editor.undo();
+    expect(editor.getState().document.nodes.n2).toMatchObject({ name: 'a' });
+    expect(editor.getState().dirty).toBe(true);
+  });
+
+  it('markSaved on an emptied-by-eviction stack, then redo, is dirty; undo is clean again', () => {
+    const editor = make({ history: { maxEntries: 1 } });
+    editor.dispatch('node.rename', { id: 'n2', name: 'a' });
+    editor.dispatch('node.rename', { id: 'n2', name: 'b' });
+    editor.undo();
+    editor.markSaved();
+    expect(editor.getState().dirty).toBe(false);
+    editor.redo();
+    expect(editor.getState().dirty).toBe(true);
+    editor.undo();
+    expect(editor.getState().dirty).toBe(false);
+  });
+
+  it('a saved entry that was evicted is clean when undo returns to it', () => {
+    const editor = make({ history: { maxEntries: 1 } });
+    editor.dispatch('node.rename', { id: 'n2', name: 'a' });
+    editor.markSaved();
+    editor.dispatch('node.rename', { id: 'n2', name: 'b' });
+    expect(editor.getState().dirty).toBe(true);
+    editor.undo();
+    expect(editor.getState().dirty).toBe(false);
+  });
+});
+
+describe('node.insert containers and selection input', () => {
+  it('rejects an inserted container that already has children', () => {
+    const editor = make();
+    const before = editor.getState();
+    const group = createNode('group', { id: 'gX', children: ['n2', 'ghost'] }, sequentialIds('g'));
+    const result = editor.dispatchCommand({ type: 'node.insert', args: { parentId: 'p1', node: group } });
+    expect(result).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
+    expect(editor.getState()).toBe(before);
+  });
+
+  it('setSelection ignores explicit undefined fields', () => {
+    const editor = make();
+    editor.setSelection({ ids: ['n2'] });
+    editor.setSelection({ ids: undefined, pageId: undefined, focusedGroupId: undefined });
+    expect(editor.getState().selection.ids).toEqual(['n2']);
+  });
+});
+
+describe('reserved ids (prototype keys)', () => {
+  const reserved = ['__proto__', 'constructor', 'toString', 'hasOwnProperty'];
+  const node = createNode('rectangle', {}, sequentialIds('r'));
+
+  it.each(reserved)('rename, move and insert parent "%s" fail cleanly', (id) => {
+    const editor = make();
+    const before = editor.getState();
+    const results = [
+      editor.dispatchCommand({ type: 'node.rename', args: { id, name: 'PWNED' } }),
+      editor.dispatchCommand({ type: 'node.move', args: { ids: [id], dx: 1, dy: 1 } }),
+      editor.dispatchCommand({ type: 'node.insert', args: { parentId: id, node } }),
+      editor.dispatchCommand({ type: 'node.insert', args: { parentId: 'p1', node: { ...node, id } } }),
+    ];
+    expect(results.map((r) => (r.ok ? 'ok' : r.error.code))).toEqual([
+      'not_found',
+      'not_found',
+      'not_found',
+      'invalid_args',
+    ]);
+    expect(editor.getState()).toBe(before);
+    expect(Object.hasOwn(Object.prototype, 'name')).toBe(false);
+    expect(({} as { name?: string }).name).toBeUndefined();
+  });
+
+  it('selection ignores reserved ids', () => {
+    const editor = make();
+    editor.setSelection({ ids: ['__proto__', 'constructor', 'n2'] });
+    expect(editor.getState().selection.ids).toEqual(['n2']);
   });
 });

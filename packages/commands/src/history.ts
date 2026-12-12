@@ -26,6 +26,8 @@ export class History {
   private readonly undoStack: HistoryEntry[] = [];
   private readonly redoStack: HistoryEntry[] = [];
   private cost = 0;
+  /** Id of the most recently evicted entry (0 if none): the state under an empty undo stack. */
+  baseId = 0;
   private limits: HistoryLimits;
 
   constructor(limits: HistoryLimits) {
@@ -76,6 +78,7 @@ export class History {
     this.undoStack.length = 0;
     this.redoStack.length = 0;
     this.cost = 0;
+    this.baseId = 0;
   }
 
   clearRedo(): void {
@@ -92,7 +95,9 @@ export class History {
       drop < this.undoStack.length - 1 &&
       (this.undoStack.length - drop > this.limits.maxEntries || this.cost > this.limits.maxPatchOps)
     ) {
-      this.cost -= entryCost(this.undoStack[drop] as HistoryEntry);
+      const dropped = this.undoStack[drop] as HistoryEntry;
+      this.cost -= entryCost(dropped);
+      this.baseId = dropped.id;
       drop++;
     }
     if (drop > 0) {

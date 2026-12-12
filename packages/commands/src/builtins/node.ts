@@ -1,7 +1,8 @@
-import { isContainer, NodeSchema, type Node, type NodeId, type Id } from '@bp/model';
+import { isContainer, type BpDocument, NodeSchema, type Node, type NodeId, type Id } from '@bp/model';
+import { original } from 'immer';
 import { CommandError } from '../command';
 import { defineCommand } from '../registry';
-import { findPageId } from '../selection';
+import { findPageId, ownNode } from '../selection';
 
 export interface InsertArgs {
   /** A node (container) or a page. */
@@ -39,11 +40,17 @@ export const nodeInsert = defineCommand<InsertArgs>({
     (a.index === undefined || (Number.isInteger(a.index) && (a.index as number) >= 0)) &&
     NodeSchema.safeParse(a.node).success,
   run(draft, { parentId, index, node }, ctx) {
-    if (draft.nodes[node.id]) {
+    if (ownNode(draft.nodes, node.id)) {
       throw new CommandError('duplicate_id', `node "${node.id}" already exists`);
     }
+    if (node.id in draft.nodes) {
+      throw new CommandError('invalid_args', `"${node.id}" is a reserved id`);
+    }
+    if (isContainer(node) && node.children.length > 0) {
+      throw new CommandError('invalid_args', 'an inserted container must start with no children');
+    }
     const page = draft.pages.find((p) => p.id === parentId);
-    const parent = page ?? draft.nodes[parentId];
+    const parent = page ?? ownNode(draft.nodes, parentId);
     if (!parent) {
       throw new CommandError('not_found', `parent "${parentId}" not found`);
     }
@@ -59,10 +66,10 @@ export const nodeInsert = defineCommand<InsertArgs>({
     draft.nodes[node.id] = JSON.parse(JSON.stringify(node)) as Node;
     const stack = (parent as { layout?: { stack?: { spacing: number; gaps?: number[] } } }).layout?.stack;
     if (stack?.gaps && children.length > 0) {
-      stack.gaps.splice(at === 0 ? 0 : at, 0, stack.spacing); // keep gaps.length === children - 1
+      stack.gaps.splice(at, 0, stack.spacing); // keep gaps.length === children - 1
     }
     children.splice(at, 0, node.id);
-    const pageId = page ? page.id : findPageId(draft as never, parentId, ctx.selection.pageId);
+    const pageId = page ? page.id : findPageId(original(draft) as BpDocument, parentId, ctx.selection.pageId);
     ctx.setSelection({ pageId, ids: [node.id] });
   },
 });
@@ -85,7 +92,7 @@ export const nodeMove = defineCommand<MoveArgs>({
     Number.isFinite(a.dy),
   run(draft, { ids, dx, dy }) {
     for (const id of new Set(ids)) {
-      const node = draft.nodes[id];
+      const node = ownNode(draft.nodes, id);
       if (!node) {
         throw new CommandError('not_found', `node "${id}" not found`);
       }
@@ -100,7 +107,7 @@ export const nodeRename = defineCommand<RenameArgs>({
   label: 'Rename',
   isArgs: (a): a is RenameArgs => isObject(a) && typeof a.id === 'string' && typeof a.name === 'string',
   run(draft, { id, name }) {
-    const node = draft.nodes[id];
+    const node = ownNode(draft.nodes, id);
     if (!node) {
       throw new CommandError('not_found', `node "${id}" not found`);
     }

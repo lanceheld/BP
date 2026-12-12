@@ -3,7 +3,14 @@ import { applyPatches, enablePatches, freeze, type Patch, produceWithPatches } f
 import { type Command, CommandError, type CommandArgsMap, CommandValidationError } from './command';
 import { compactPatches, History, type HistoryEntry } from './history';
 import type { CommandRegistry } from './registry';
-import { emptySelection, normalizeSelection, sameSelection, type Selection, type SelectionInput } from './selection';
+import {
+  emptySelection,
+  mergeSelection,
+  normalizeSelection,
+  sameSelection,
+  type Selection,
+  type SelectionInput,
+} from './selection';
 
 enablePatches();
 
@@ -114,7 +121,7 @@ export function createEditor(opts: EditorOptions): Editor {
       canRedo: gesture === null && redoTop !== undefined,
       undoLabel: gesture !== null ? gestureLabel(gesture) : (top?.label ?? null),
       redoLabel: gesture === null ? (redoTop?.label ?? null) : null,
-      dirty: gestureHasPatches || (top?.id ?? 0) !== savedId,
+      dirty: gestureHasPatches || (top?.id ?? history.baseId) !== savedId,
       inGesture: gesture !== null,
     });
   }
@@ -155,14 +162,14 @@ export function createEditor(opts: EditorOptions): Editor {
       return { ok: false, error: new CommandError('invalid_args', `invalid arguments for "${command.type}"`) };
     }
     const selectionBefore = selection;
-    let requested: SelectionInput | null = null;
+    let requested: Selection | null = null;
     let produced: [BpDocument, Patch[], Patch[]];
     try {
       produced = produceWithPatches(doc, (draft) => {
         def.run(draft, command.args, {
           selection: selectionBefore,
           setSelection: (input) => {
-            requested = { ...requested, ...input };
+            requested = mergeSelection(requested ?? selectionBefore, input);
           },
           ids,
         });
@@ -176,7 +183,7 @@ export function createEditor(opts: EditorOptions): Editor {
     const [nextDoc, patches, inversePatches] = produced;
     let nextSelection = selection;
     if (requested !== null) {
-      nextSelection = resolveSelection(nextDoc, { ...selection, ...(requested as SelectionInput) });
+      nextSelection = resolveSelection(nextDoc, requested);
     } else if (mayPrune(patches)) {
       nextSelection = resolveSelection(nextDoc, selection);
     }
@@ -320,7 +327,7 @@ export function createEditor(opts: EditorOptions): Editor {
       }
     },
     setSelection(next) {
-      const normalized = resolveSelection(doc, { ...selection, ...next });
+      const normalized = resolveSelection(doc, mergeSelection(selection, next));
       if (normalized !== selection) {
         selection = normalized;
         commit({ source: 'selection', patches: [] });
@@ -331,7 +338,7 @@ export function createEditor(opts: EditorOptions): Editor {
       commit({ source: 'reset', patches: null });
     },
     markSaved() {
-      savedId = history.undoTop?.id ?? 0;
+      savedId = history.undoTop?.id ?? history.baseId;
       commit({ source: 'meta', patches: [] });
     },
     getLastCommand: () => lastCommand,

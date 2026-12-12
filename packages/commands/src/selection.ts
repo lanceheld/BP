@@ -13,6 +13,20 @@ export interface Selection {
 /** Missing fields keep their current value. */
 export type SelectionInput = Partial<Selection>;
 
+/** Own-property node lookup: ids like `__proto__` or `constructor` never reach `Object.prototype`. */
+export function ownNode<T>(nodes: Record<string, T>, id: string): T | undefined {
+  return Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+}
+
+/** `base` with the defined fields of `input` applied (an explicit `undefined` keeps the current value). */
+export function mergeSelection(base: Selection, input: SelectionInput): Selection {
+  return {
+    pageId: input.pageId ?? base.pageId,
+    ids: input.ids ?? base.ids,
+    focusedGroupId: input.focusedGroupId === undefined ? base.focusedGroupId : input.focusedGroupId,
+  };
+}
+
 export function emptySelection(doc: BpDocument): Selection {
   const first = doc.pages[0];
   return Object.freeze({
@@ -29,7 +43,7 @@ export function reachableOnPage(doc: BpDocument, pageId: Id): Set<NodeId> {
   const stack: NodeId[] = page ? [...page.children] : [];
   while (stack.length > 0) {
     const id = stack.pop() as NodeId;
-    const node = doc.nodes[id];
+    const node = ownNode(doc.nodes, id);
     if (!node || seen.has(id)) {
       continue;
     }
