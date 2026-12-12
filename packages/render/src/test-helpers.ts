@@ -54,3 +54,5 @@ export function stroke(width: number, align: Stroke['align'] = 'center', cap: St
 export function translateM(x: number, y: number): Matrix {
   return [1, 0, 0, 1, x, y];
 }
+
+export { RecordingBackend, type Call } from './draw/recording-backend';
