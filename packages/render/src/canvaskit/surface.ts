@@ -14,31 +14,69 @@ export interface SurfaceHandle {
 }
 
 /**
- * Draws a red rect through the paint pipeline and reads the pixel back. A WebGL surface that clears but
- * can't draw (seen in headless WebKit) fails this, and is then treated as unavailable instead of
- * leaving the user with an empty canvas.
+ * Draws what the editor depends on (an antialiased rounded rect, an oval and a gradient, under a fractional
+ * scale) and reads the pixels back. A WebGL surface that clears but drops these draws (seen in headless WebKit
+ * on CI: a plain rect draws, shapes that need other shaders don't, and the in-frame readback is just the clear)
+ * fails this, and is then treated as unavailable instead of leaving the user with an empty canvas.
  */
 export function surfaceDraws(ck: CanvasKit, surface: Surface): boolean {
+  if (surface.width() < 110 || surface.height() < 30) {
+    return true;
+  }
+  const paints: { delete(): void }[] = [];
   try {
     const canvas = surface.getCanvas();
-    const paint = new ck.Paint();
-    paint.setAntiAlias(true);
-    paint.setColor(ck.Color4f(1, 0, 0, 1));
-    canvas.clear(ck.Color4f(0, 0, 1, 1));
-    canvas.drawRect(ck.XYWHRect(0, 0, 2, 2), paint);
-    paint.delete();
-    surface.flush();
-    const info = {
-      width: 1,
-      height: 1,
-      colorType: ck.ColorType.RGBA_8888,
-      alphaType: ck.AlphaType.Unpremul,
-      colorSpace: ck.ColorSpace.SRGB,
+    const solid = (r: number, g: number, b: number) => {
+      const paint = new ck.Paint();
+      paint.setAntiAlias(true);
+      paint.setColor(ck.Color4f(r, g, b, 1));
+      paints.push(paint);
+      return paint;
     };
-    const px = canvas.readPixels(0, 0, info);
-    return px !== null && px !== undefined && (px[0] ?? 0) > 200 && (px[2] ?? 255) < 60;
+    const shader = ck.Shader.MakeLinearGradient(
+      [68, 0],
+      [92, 0],
+      [Float32Array.of(1, 0, 0, 1), Float32Array.of(0, 0, 1, 1)],
+      [0, 1],
+      ck.TileMode.Clamp,
+    );
+    const gradient = new ck.Paint();
+    gradient.setAntiAlias(true);
+    gradient.setShader(shader);
+    paints.push(gradient, shader);
+    canvas.clear(ck.Color4f(1, 1, 1, 1));
+    canvas.save();
+    canvas.scale(1.25, 1.25);
+    canvas.drawRRect(ck.RRectXY(ck.XYWHRect(4, 4, 24, 24), 6, 6), solid(1, 0, 0));
+    canvas.drawOval(ck.XYWHRect(36, 4, 24, 24), solid(0, 1, 0));
+    canvas.drawRect(ck.XYWHRect(68, 4, 24, 24), gradient);
+    canvas.restore();
+    surface.flush();
+    const read = (x: number): Uint8Array | Float32Array | null | undefined =>
+      canvas.readPixels(x, 20, {
+        width: 1,
+        height: 1,
+        colorType: ck.ColorType.RGBA_8888,
+        alphaType: ck.AlphaType.Unpremul,
+        colorSpace: ck.ColorSpace.SRGB,
+      });
+    const [a, b, c] = [read(20), read(60), read(100)];
+    return (
+      a != null &&
+      b != null &&
+      c != null &&
+      (a[0] ?? 0) > 200 &&
+      (a[1] ?? 255) < 60 &&
+      (b[1] ?? 0) > 200 &&
+      (b[0] ?? 255) < 60 &&
+      (c[0] ?? 0) > 60 &&
+      (c[2] ?? 0) > 60 &&
+      (c[1] ?? 255) < 60
+    );
   } catch {
     return false;
+  } finally {
+    paints.forEach((p) => p.delete());
   }
 }
 

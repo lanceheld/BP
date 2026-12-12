@@ -59,7 +59,8 @@ describe('createSurface', () => {
               }
               return () =>
                 new Proxy(st.getCanvas(), {
-                  get: (c, cp) => (cp === 'drawRect' ? () => {} : (Reflect.get(c, cp, c) as unknown)),
+                  get: (c, cp) =>
+                    typeof cp === 'string' && cp.startsWith('draw') ? () => {} : (Reflect.get(c, cp, c) as unknown),
                 });
             },
           });
