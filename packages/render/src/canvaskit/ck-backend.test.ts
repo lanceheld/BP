@@ -3,6 +3,7 @@ import { solidPaint } from '@bp/model';
 import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { drawScene } from '../draw/draw-scene';
+import { drawOverlay } from '../draw/overlay';
 import { fill, makeDoc, PAGE, stroke, translateM, type TestDoc } from '../test-helpers';
 import { CanvasKitBackend } from './ck-backend';
 import { loadNodeCanvasKit } from './node-canvaskit';
@@ -445,3 +446,118 @@ describe('CanvasKitBackend with hostile effects', () => {
 });
 
 afterAll(() => undefined);
+
+describe('CanvasKitBackend overlay primitives', () => {
+  const BLUE = [0.2, 0.4, 0.9, 1] as const;
+  const WHITE = [1, 1, 1, 1] as const;
+
+  function draw(backend: CanvasKitBackend, size: number, dpr: number, f: (b: CanvasKitBackend) => void) {
+    const surface = ck.MakeSurface(size * dpr, size * dpr) as Surface;
+    backend.begin(surface.getCanvas());
+    backend.clear([0, 0, 0, 1]);
+    backend.save();
+    backend.concat([dpr, 0, 0, dpr, 0, 0]);
+    f(backend);
+    backend.restore();
+    surface.flush();
+    const info = {
+      width: size * dpr,
+      height: size * dpr,
+      colorType: ck.ColorType.RGBA_8888,
+      alphaType: ck.AlphaType.Unpremul,
+      colorSpace: ck.ColorSpace.SRGB,
+    };
+    const pixels = surface.getCanvas().readPixels(0, 0, info) as Uint8Array;
+    backend.end();
+    surface.delete();
+    return (x: number, y: number): Px => {
+      const i = (y * size * dpr + x) * 4;
+      return [pixels[i] ?? -1, pixels[i + 1] ?? -1, pixels[i + 2] ?? -1, pixels[i + 3] ?? -1];
+    };
+  }
+
+  it('strokes a rect on pixel centers with no fringe, and fills under the stroke', () => {
+    const backend = new CanvasKitBackend(ck);
+    const px = draw(backend, 40, 1, (b) => {
+      b.drawOverlayRect({ x: 10.5, y: 10.5, width: 20, height: 20 }, WHITE, { color: BLUE, width: 1 });
+    });
+    expect(px(10, 20)).toEqual([51, 102, 230, 255]);
+    expect(px(9, 20)).toEqual([0, 0, 0, 255]);
+    expect(px(11, 20)).toEqual([255, 255, 255, 255]);
+    expect(px(30, 30)).toEqual([51, 102, 230, 255]);
+    backend.dispose();
+  });
+
+  it('draws a stroke-only rect, a filled polygon and an open polyline', () => {
+    const backend = new CanvasKitBackend(ck);
+    const px = draw(backend, 40, 1, (b) => {
+      b.drawOverlayRect({ x: 5.5, y: 5.5, width: 10, height: 10 }, null, { color: BLUE, width: 1 });
+      b.drawOverlayPolygon([20, 20, 36, 20, 36, 36, 20, 36], true, WHITE, null);
+      b.drawOverlayPolygon([2, 38, 38, 38], false, WHITE, { color: BLUE, width: 2 });
+    });
+    expect(px(10, 10)).toEqual([0, 0, 0, 255]);
+    expect(px(5, 10)).toEqual([51, 102, 230, 255]);
+    expect(px(28, 28)).toEqual([255, 255, 255, 255]);
+    expect(px(20, 37)).toEqual([51, 102, 230, 255]);
+    backend.dispose();
+  });
+
+  it('ignores a polygon without two points and an unclosed fill', () => {
+    const backend = new CanvasKitBackend(ck);
+    const px = draw(backend, 20, 1, (b) => {
+      b.drawOverlayPolygon([5, 5], true, WHITE, null);
+      b.drawOverlayPolygon([2, 2, 18, 2, 18, 18], false, WHITE, null);
+    });
+    expect(px(10, 10)).toEqual([0, 0, 0, 255]);
+    backend.dispose();
+  });
+
+  it('reuses its paints: a thousand overlay draws keep the object count at the baseline, and dispose frees it', () => {
+    const backend = new CanvasKitBackend(ck);
+    draw(backend, 40, 2, (b) => {
+      for (let i = 0; i < 1000; i += 1) {
+        b.drawOverlayRect({ x: 1, y: 1, width: 10, height: 10 }, WHITE, { color: BLUE, width: 1 });
+        b.drawOverlayPolygon([1, 1, 20, 5, 10, 20], true, WHITE, { color: BLUE, width: 1 });
+      }
+    });
+    // Fill paint, stroke paint and the polygon builder; no per-call objects.
+    expect(backend.liveObjects).toBe(3);
+    backend.dispose();
+    expect(backend.liveObjects).toBe(0);
+  });
+
+  it('draws the selection overlay of a real document crisply at DPR 1 and 2', () => {
+    for (const dpr of [1, 2]) {
+      const t = makeDoc();
+      t.add('rectangle', 'r', { width: 40, height: 30, fills: fill(), strokes: [], transform: translateM(10, 10) });
+      const backend = new CanvasKitBackend(ck);
+      const surface = ck.MakeSurface(80 * dpr, 80 * dpr) as Surface;
+      backend.begin(surface.getCanvas());
+      const frame = { viewport: { zoom: 1, panX: 0, panY: 0 }, dpr, cssWidth: 80, cssHeight: 80 };
+      drawScene(backend, t.doc, PAGE, frame);
+      drawOverlay(backend, { doc: t.doc, pageId: PAGE, frame, font: null, selection: ['r'] });
+      surface.flush();
+      const info = {
+        width: 80 * dpr,
+        height: 80 * dpr,
+        colorType: ck.ColorType.RGBA_8888,
+        alphaType: ck.AlphaType.Unpremul,
+        colorSpace: ck.ColorSpace.SRGB,
+      };
+      const data = surface.getCanvas().readPixels(0, 0, info) as Uint8Array;
+      const at = (x: number, y: number) => Array.from(data.slice((y * 80 * dpr + x) * 4, (y * 80 * dpr + x) * 4 + 4));
+      // The top edge midway between the handles: 1 CSS px of exactly the selection color (1 device px at DPR 1, rows
+      // 19 and 20 at DPR 2), and the pixel above it is the untouched pasteboard.
+      const first = dpr === 1 ? 10 : 19;
+      for (let row = first; row < first + dpr; row += 1) {
+        expect(at(15 * dpr, row)).toEqual([0x14, 0x73, 0xe6, 255]);
+      }
+      expect(at(15 * dpr, first - 1)).toEqual([0xe5, 0xe5, 0xe5, 255]);
+      // A handle center is the white fill.
+      expect(at(10 * dpr + (dpr === 1 ? 1 : 1), 10 * dpr + 1)).toEqual([255, 255, 255, 255]);
+      backend.end();
+      backend.dispose();
+      surface.delete();
+    }
+  });
+});

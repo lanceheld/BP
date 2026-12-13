@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { multiply, rotate, scale } from '../matrix';
 import { hitTest } from '../hit-test';
 import { makeDoc, fill, PAGE, stroke, translateM } from '../test-helpers';
-import { buildParentIndex, localBounds, worldBounds, worldTransform } from './bounds';
+import { buildParentIndex, geometryBox, localBounds, worldBounds, worldTransform } from './bounds';
 
 describe('buildParentIndex / worldTransform', () => {
   it('maps parents, nulls for roots, and skips missing or repeated nodes', () => {
@@ -226,5 +226,46 @@ describe('bounds', () => {
     expect(localBounds(t.doc, 'a')).toBeNull();
     const idx = buildParentIndex(t.doc);
     expect(worldTransform(t.doc, idx, 'b')).toEqual([1, 0, 0, 1, 0, 0]);
+  });
+});
+
+describe('geometryBox', () => {
+  it('is exactly (0, 0, w, h) for rectangles, ellipses and artboards, with no stroke or flattening pad', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 30, height: 20, strokes: [stroke(10)], cornerRadius: [5, 5, 5, 5] });
+    t.add('ellipse', 'e', { width: 31, height: 17, strokes: [stroke(10)] });
+    t.add('artboard', 'a', { width: 375, height: 812 });
+    t.add('repeatGrid', 'g', { width: 90, height: 40, children: ['cell'] } as never);
+    t.add('rectangle', 'cell', { width: 5, height: 5 }, 'g');
+    const box = (id: string) => geometryBox(t.doc, id);
+    expect(box('r')).toEqual({ x: 0, y: 0, width: 30, height: 20 });
+    expect(box('e')).toEqual({ x: 0, y: 0, width: 31, height: 17 });
+    expect(box('a')).toEqual({ x: 0, y: 0, width: 375, height: 812 });
+    expect(box('g')).toEqual({ x: 0, y: 0, width: 90, height: 40 });
+  });
+
+  it('uses the outline box for paths, polygons and lines, and the measured box for text', () => {
+    const t = makeDoc();
+    t.add('path', 'p', { d: 'M 5 6 L 25 6 L 25 46 Z', strokes: [stroke(8)] });
+    t.add('line', 'l', { x1: 10, y1: 20, x2: 60, y2: 20, strokes: [stroke(8)] });
+    t.add('text', 't', { text: 'abcd' });
+    t.add('scrollGroup', 's', { viewport: { x: 1, y: 2, width: 30, height: 40 } });
+    expect(geometryBox(t.doc, 'p')).toEqual({ x: 5, y: 6, width: 20, height: 40 });
+    expect(geometryBox(t.doc, 'l')).toEqual({ x: 10, y: 20, width: 50, height: 0 });
+    expect(geometryBox(t.doc, 't', () => ({ width: 33, height: 11 }))).toEqual({ x: 0, y: 0, width: 33, height: 11 });
+    expect(geometryBox(t.doc, 's')).toEqual({ x: 1, y: 2, width: 30, height: 40 });
+  });
+
+  it('unions visible children through their transforms, rotated ones by their corners', () => {
+    const t = makeDoc();
+    t.add('group', 'g');
+    t.add('rectangle', 'a', { width: 10, height: 10, transform: translateM(5, 5) }, 'g');
+    t.add('rectangle', 'b', { width: 10, height: 20, transform: [0, 1, -1, 0, 40, 0] }, 'g');
+    t.add('rectangle', 'hidden', { width: 500, height: 500, visible: false }, 'g');
+    // b turned 90 degrees: x spans 20..40, y spans 0..10.
+    expect(geometryBox(t.doc, 'g')).toEqual({ x: 5, y: 0, width: 35, height: 15 });
+    t.add('group', 'empty');
+    expect(geometryBox(t.doc, 'empty')).toBeNull();
+    expect(geometryBox(t.doc, 'nope')).toBeNull();
   });
 });

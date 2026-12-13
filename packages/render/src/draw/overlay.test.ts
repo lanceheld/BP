@@ -1,5 +1,7 @@
 import fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
+import { buildParentIndex } from '../geometry/bounds';
+import { multiply, rotate } from '../matrix';
 import { makeDoc, PAGE, RecordingBackend, translateM, type TestDoc } from '../test-helpers';
 import type { FrameInfo } from './backend';
 import { drawScene } from './draw-scene';
@@ -7,6 +9,9 @@ import {
   drawOverlay,
   hitTestOverlay,
   layoutArtboardTitles,
+  layoutHover,
+  layoutSelection,
+  titleStatesFor,
   MAX_TITLE_CODE_POINTS,
   resetTitleCaches,
   sanitizeTitle,
@@ -22,6 +27,11 @@ import {
   ARTBOARD_TITLE_GAP,
   ARTBOARD_TITLE_HIT_PAD,
   ARTBOARD_TITLE_MIN_WIDTH,
+  HANDLE_FILL,
+  HANDLE_MIN_BOX,
+  HANDLE_STROKE,
+  HOVER_COLOR,
+  SELECTION_COLOR,
 } from './theme';
 
 const ELLIPSIS = '\u2026';
@@ -338,5 +348,491 @@ describe('hitTestOverlay', () => {
   it('gives overlapping titles to the later artboard', () => {
     expect(hitTestOverlay(layout, { x: 112, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'b' });
     expect(hitTestOverlay(layout, { x: 104, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'a' });
+  });
+});
+
+// ---- Selection chrome (ADR 0008, UI/UX spec 3c) ----
+
+function rect(t: TestDoc, id: string, x: number, y: number, w: number, h: number, props: Record<string, unknown> = {}) {
+  t.add('rectangle', id, { width: w, height: h, transform: translateM(x, y), ...props } as never);
+}
+
+function select(t: TestDoc, ids: string[], f = frame(), measure?: undefined) {
+  return layoutSelection(t.doc, buildParentIndex(t.doc), PAGE, ids, f, measure);
+}
+
+function hover(t: TestDoc, id: string | null, sel: string[] = [], f = frame()) {
+  return layoutHover(t.doc, buildParentIndex(t.doc), PAGE, id, sel, f);
+}
+
+const centers = (l: NonNullable<ReturnType<typeof select>>) =>
+  Object.fromEntries(l.handles.map((h) => [h.id, [h.center.x, h.center.y]]));
+
+describe('layoutSelection: one node', () => {
+  it('draws the transformed box, snapped so a 1 px line fills whole device pixels (DPR 1, 1.5, 2)', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 40, 30);
+    const at = (dpr: number, pan = 0.3) => select(t, ['r'], frame(1, pan, pan, dpr))?.outline.rect;
+    // DPR 1: a 1 device px line sits on pixel centers, k + 0.5.
+    expect(at(1)).toEqual({ x: 10.5, y: 20.5, width: 40, height: 30 });
+    // DPR 2: a 2 device px line is centered on device pixel edges, so on whole CSS px or half ones.
+    expect(at(2)).toEqual({ x: 10.5, y: 20.5, width: 40, height: 30 });
+    expect(at(2, 0)).toEqual({ x: 10, y: 20, width: 40, height: 30 });
+    // DPR 1.5: the line is 2 device px (3 / 1.5 rounds the token to 2), so edges are on the device grid.
+    const odd = at(1.5, 0.2) as { x: number; y: number; width: number; height: number };
+    for (const v of [odd.x, odd.y, odd.x + odd.width, odd.y + odd.height]) {
+      expect(Math.abs(v * 1.5 - Math.round(v * 1.5))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('keeps the unsnapped quad for hit regions and the node order nw ne se sw', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 40, 30);
+    const l = select(t, ['r'], frame(1, 0.3, 0.3)) as NonNullable<ReturnType<typeof select>>;
+    expect(l.box).toEqual([
+      { x: 10.3, y: 20.3 },
+      { x: 50.3, y: 20.3 },
+      { x: 50.3, y: 50.3 },
+      { x: 10.3, y: 50.3 },
+    ]);
+    expect(l.axisAligned).toBe(true);
+    expect(l.ids).toEqual(['r']);
+    expect(l.items).toEqual([]);
+    expect(l.locked).toBe(false);
+  });
+
+  it('has 8 handles at the corners and edge midpoints, corners first', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 40, 30);
+    const l = select(t, ['r']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.handles.map((h) => h.id)).toEqual(['nw', 'ne', 'se', 'sw', 'n', 's', 'e', 'w']);
+    expect(centers(l)).toEqual({
+      nw: [10, 20],
+      ne: [50, 20],
+      se: [50, 50],
+      sw: [10, 50],
+      n: [30, 20],
+      s: [30, 50],
+      e: [50, 35],
+      w: [10, 35],
+    });
+  });
+
+  it('snaps upright handle squares to the device grid at each DPR, and their hit squares stay unsnapped', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 40, 30);
+    for (const dpr of [1, 1.5, 2]) {
+      const l = select(t, ['r'], frame(1, 0.3, 0.3, dpr)) as NonNullable<ReturnType<typeof select>>;
+      for (const h of l.handles) {
+        expect(h.rect.width).toBe(8);
+        for (const v of [h.rect.x, h.rect.y]) {
+          expect(Math.abs(v * dpr - Math.round(v * dpr))).toBeLessThan(1e-9);
+        }
+        expect(h.hit).toEqual({ x: h.center.x - 6, y: h.center.y - 6, width: 12, height: 12 });
+      }
+    }
+  });
+
+  it('turns the quad and the handle squares with a rotated node', () => {
+    const t = makeDoc();
+    const a = Math.PI / 6;
+    rect(t, 'r', 0, 0, 60, 40, { transform: multiply(translateM(100, 100), rotate(a)) });
+    const l = select(t, ['r']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.axisAligned).toBe(false);
+    expect(l.outline.rect).toBeNull();
+    expect(l.outline.points).toHaveLength(8);
+    const c = centers(l);
+    expect(c.nw).toEqual([100, 100]);
+    expect(c.ne?.[0]).toBeCloseTo(100 + 60 * Math.cos(a));
+    expect(c.ne?.[1]).toBeCloseTo(100 + 60 * Math.sin(a));
+    expect(c.n?.[0]).toBeCloseTo(100 + 30 * Math.cos(a));
+    expect(l.handles).toHaveLength(8);
+    for (const h of l.handles) {
+      expect(h.cos).toBeCloseTo(Math.cos(a));
+      expect(h.sin).toBeCloseTo(Math.sin(a));
+    }
+  });
+
+  it('takes the axis-aligned path for multiples of 90 degrees, with handle names in the local frame', () => {
+    const t = makeDoc();
+    rect(t, 'r', 0, 0, 40, 20, { transform: [0, 1, -1, 0, 100, 0] });
+    const l = select(t, ['r']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.axisAligned).toBe(true);
+    expect(l.outline.rect).not.toBeNull();
+    // Local nw lands at (100, 0), local ne at (100, 40).
+    expect(centers(l).nw).toEqual([100, 0]);
+    expect(centers(l).ne).toEqual([100, 40]);
+    expect(l.handles.every((h) => h.cos === 1 && h.sin === 0)).toBe(true);
+  });
+
+  it('keeps local handle names on a flipped node', () => {
+    const t = makeDoc();
+    rect(t, 'r', 0, 0, 40, 20, { transform: [-1, 0, 0, 1, 100, 0] });
+    const l = select(t, ['r']) as NonNullable<ReturnType<typeof select>>;
+    expect(centers(l).nw).toEqual([100, 0]);
+    expect(centers(l).ne).toEqual([60, 0]);
+    expect(l.axisAligned).toBe(true);
+  });
+
+  it('follows the viewport, and keeps the chrome constant-size', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 40, 30);
+    const l = select(t, ['r'], frame(0.25, 100, 100)) as NonNullable<ReturnType<typeof select>>;
+    expect(l.box[0]).toEqual({ x: 102.5, y: 105 });
+    // 10 x 7.5 px on screen: the box shrinks, the handles don't.
+    expect(l.handles.every((h) => h.rect.width === 8)).toBe(true);
+  });
+
+  it('outlines a selected artboard outside its edge', () => {
+    const t = makeDoc();
+    board(t, 'a', 10, 20, 100);
+    expect(select(t, ['a'], frame(1, 0, 0, 1))?.outline.rect).toEqual({ x: 9.5, y: 19.5, width: 101, height: 301 });
+    expect(select(t, ['a'], frame(1, 0, 0, 2))?.outline.rect).toEqual({ x: 9.5, y: 19.5, width: 101, height: 301 });
+    // Another node is centered on its edge.
+    rect(t, 'r', 10, 20, 100, 300);
+    expect(select(t, ['r'])?.outline.rect).toEqual({ x: 10.5, y: 20.5, width: 100, height: 300 });
+  });
+
+  it('grows a sub-pixel box to one pixel so it never vanishes', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 0.2, 0.2);
+    const r = select(t, ['r'])?.outline.rect;
+    expect(r?.width).toBeGreaterThanOrEqual(1);
+    expect(r?.height).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('layoutSelection: handle visibility', () => {
+  const ids = (w: number, h: number) => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 10, w, h);
+    return select(t, ['r'])?.handles.map((x) => x.id);
+  };
+  const CORNERS = ['nw', 'ne', 'se', 'sw'];
+
+  it('hides n and s below HANDLE_MIN_BOX wide, e and w below it tall, at exactly the threshold shows them', () => {
+    expect(HANDLE_MIN_BOX).toBe(24);
+    expect(ids(23.99, 100)).toEqual([...CORNERS, 'e', 'w']);
+    expect(ids(24, 100)).toEqual([...CORNERS, 'n', 's', 'e', 'w']);
+    expect(ids(100, 23.99)).toEqual([...CORNERS, 'n', 's']);
+    expect(ids(100, 24)).toEqual([...CORNERS, 'n', 's', 'e', 'w']);
+  });
+
+  it('shows corners only for a box with both sides under 24 and at least one at 16', () => {
+    expect(ids(20, 20)).toEqual(CORNERS);
+    expect(ids(16, 10)).toEqual(CORNERS);
+  });
+
+  it('shows no handles when both sides are under 16', () => {
+    expect(ids(15.99, 15.99)).toEqual([]);
+    expect(ids(10, 10)).toEqual([]);
+    expect(ids(16, 15)).toEqual(CORNERS);
+  });
+
+  it('judges the on-screen size, so zooming out hides handles', () => {
+    const t = makeDoc();
+    rect(t, 'r', 0, 0, 100, 100);
+    expect(select(t, ['r'], frame(0.1))?.handles).toEqual([]);
+    expect(select(t, ['r'], frame(0.2))?.handles.map((h) => h.id)).toEqual(CORNERS);
+    expect(select(t, ['r'], frame(1))?.handles).toHaveLength(8);
+  });
+
+  it('gives a line corners only', () => {
+    const t = makeDoc();
+    t.add('line', 'l', { x1: 10, y1: 20, x2: 110, y2: 20 });
+    const l = select(t, ['l']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.handles.map((h) => h.id)).toEqual(CORNERS);
+  });
+
+  it('hides handles for a locked member or ancestor but keeps the outline', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 10, 100, 100, { locked: true });
+    rect(t, 'free', 200, 10, 100, 100);
+    const l = select(t, ['r']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.locked).toBe(true);
+    expect(l.handles).toEqual([]);
+    expect(l.outline.rect).not.toBeNull();
+    const mixed = select(t, ['free', 'r']) as NonNullable<ReturnType<typeof select>>;
+    expect(mixed.locked).toBe(true);
+    expect(mixed.handles).toEqual([]);
+    expect(mixed.items).toHaveLength(2);
+    const t2 = makeDoc();
+    t2.add('group', 'g', { locked: true });
+    t2.add('rectangle', 'c', { width: 50, height: 50 }, 'g');
+    expect(select(t2, ['c'])?.handles).toEqual([]);
+    expect(select(t, ['free'])?.handles).toHaveLength(8);
+  });
+});
+
+describe('layoutSelection: several nodes', () => {
+  it('draws per-item outlines and one axis-aligned union box with upright handles', () => {
+    const t = makeDoc();
+    rect(t, 'a', 10, 10, 40, 40);
+    rect(t, 'b', 100, 60, 40, 40, { transform: multiply(translateM(100, 60), rotate(Math.PI / 4)) });
+    const l = select(t, ['a', 'b']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.ids).toEqual(['a', 'b']);
+    expect(l.items.map((i) => i.id)).toEqual(['a', 'b']);
+    expect(l.items[0]?.shape.rect).not.toBeNull();
+    expect(l.items[1]?.shape.rect).toBeNull();
+    expect(l.axisAligned).toBe(true);
+    // b spans x from 100 - 28.28 to 100 + 28.28 and y from 60 to 60 + 56.57.
+    const half = 40 * Math.SQRT1_2;
+    expect(l.box[0]).toEqual({ x: 10, y: 10 });
+    expect(l.box[1]?.x).toBeCloseTo(100 + half);
+    expect(l.box[2]?.y).toBeCloseTo(60 + 2 * half);
+    expect(l.handles).toHaveLength(8);
+    expect(l.handles.every((h) => h.cos === 1 && h.sin === 0)).toBe(true);
+  });
+
+  it('skips missing, hidden, hidden-ancestor, off-page and repeated ids, and is null when none remain', () => {
+    const t = makeDoc();
+    rect(t, 'ok', 10, 10, 40, 40);
+    rect(t, 'hid', 10, 10, 40, 40, { visible: false });
+    t.add('group', 'g', { visible: false });
+    t.add('rectangle', 'deep', { width: 10, height: 10 }, 'g');
+    t.doc.nodes.orphan = { ...(t.doc.nodes.ok as object), id: 'orphan' } as never;
+    const all = ['nope', 'hid', 'deep', 'orphan', 'ok', 'ok'];
+    expect(select(t, all)?.ids).toEqual(['ok']);
+    expect(select(t, all)?.items).toEqual([]);
+    expect(select(t, ['nope', 'hid', 'deep', 'orphan'])).toBeNull();
+    expect(select(t, [])).toBeNull();
+    // Another page's node is off the page.
+    expect(layoutSelection(t.doc, buildParentIndex(t.doc), 'other-page', ['ok'], frame())).toBeNull();
+  });
+
+  it('covers an artboard and its child together, each keeping its outline', () => {
+    const t = makeDoc();
+    board(t, 'a', 0, 0, 200);
+    t.add('rectangle', 'c', { width: 50, height: 50, transform: translateM(20, 20) }, 'a');
+    const l = select(t, ['a', 'c']) as NonNullable<ReturnType<typeof select>>;
+    expect(l.items).toHaveLength(2);
+    expect(l.box[2]).toEqual({ x: 200, y: 300 });
+  });
+});
+
+describe('layoutHover and titleStatesFor', () => {
+  it('outlines the hovered node, never a selected, missing, hidden or null one', () => {
+    const t = makeDoc();
+    rect(t, 'r', 10, 20, 40, 30);
+    rect(t, 'hid', 10, 20, 40, 30, { visible: false });
+    expect(hover(t, 'r')?.id).toBe('r');
+    expect(hover(t, 'r')?.shape.rect).toEqual({ x: 10.5, y: 20.5, width: 40, height: 30 });
+    expect(hover(t, 'r', ['r'])).toBeNull();
+    expect(hover(t, 'hid')).toBeNull();
+    expect(hover(t, 'nope')).toBeNull();
+    expect(hover(t, null)).toBeNull();
+  });
+
+  it('outlines a rotated node by its quad, an artboard on request, a locked node too', () => {
+    const t = makeDoc();
+    rect(t, 'r', 0, 0, 40, 20, { transform: multiply(translateM(50, 50), rotate(0.5)), locked: true });
+    board(t, 'a', 300, 100, 100);
+    expect(hover(t, 'r')?.shape.rect).toBeNull();
+    expect(hover(t, 'r')?.shape.points).toHaveLength(8);
+    expect(hover(t, 'a')?.id).toBe('a');
+  });
+
+  it('gives selected over hover over default for artboard titles only', () => {
+    const t = makeDoc();
+    board(t, 'a', 0, 0, 100);
+    board(t, 'b', 200, 0, 100);
+    board(t, 'c', 400, 0, 100);
+    rect(t, 'r', 0, 0, 10, 10);
+    const states = titleStatesFor(t.doc, ['b', 'r'], 'a');
+    expect(states.get('a')).toBe('hover');
+    expect(states.get('b')).toBe('selected');
+    expect(states.has('c')).toBe(false);
+    expect(states.has('r')).toBe(false);
+    expect(titleStatesFor(t.doc, ['a'], 'a').get('a')).toBe('selected');
+    expect(titleStatesFor(t.doc, [], null).size).toBe(0);
+  });
+});
+
+describe('hitTestOverlay: handles', () => {
+  function layoutFor(w: number, h: number, props: Record<string, unknown> = {}) {
+    const t = makeDoc();
+    rect(t, 'r', 100, 100, w, h, props);
+    const selection = select(t, ['r']);
+    return { titles: [], hover: null, selection };
+  }
+
+  it('hits each handle at its center and within 6 px of it, half-open', () => {
+    const layout = layoutFor(100, 100);
+    for (const h of layout.selection?.handles ?? []) {
+      const { x, y } = h.center;
+      expect(hitTestOverlay(layout, { x, y })).toEqual({ kind: 'handle', handle: h.id });
+      expect(hitTestOverlay(layout, { x: x + 5.9, y: y - 5.9 })).toEqual({ kind: 'handle', handle: h.id });
+      expect(hitTestOverlay(layout, { x: x - 6, y })).toEqual({ kind: 'handle', handle: h.id });
+    }
+    expect(hitTestOverlay(layout, { x: 100 + 6.1, y: 100 + 6.1 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 100 - 6.1, y: 100 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 106, y: 100 })).toBeNull();
+  });
+
+  it('does not hit the box interior or edge lines', () => {
+    const layout = layoutFor(100, 100);
+    expect(hitTestOverlay(layout, { x: 150, y: 150 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 125, y: 100 })).toBeNull();
+  });
+
+  it('keeps corner and edge hit squares apart at the smallest box that has edge handles', () => {
+    // 24 x 24: n is 12 px from nw, exactly the hit size, so the squares touch but never overlap (half-open).
+    const layout = layoutFor(24, 24);
+    expect(layout.selection?.handles).toHaveLength(8);
+    expect(hitTestOverlay(layout, { x: 105.99, y: 100 })).toEqual({ kind: 'handle', handle: 'nw' });
+    expect(hitTestOverlay(layout, { x: 106, y: 100 })).toEqual({ kind: 'handle', handle: 'n' });
+    expect(hitTestOverlay(layout, { x: 112, y: 100 })).toEqual({ kind: 'handle', handle: 'n' });
+  });
+
+  it('does not hit handles that are hidden by size or by a locked member', () => {
+    expect(hitTestOverlay(layoutFor(10, 10), { x: 100, y: 100 })).toBeNull();
+    expect(hitTestOverlay(layoutFor(100, 100, { locked: true }), { x: 100, y: 100 })).toBeNull();
+    expect(hitTestOverlay(layoutFor(20, 100), { x: 110, y: 100 })).toBeNull();
+  });
+
+  it('hits turned handle squares in their own frame', () => {
+    const a = Math.PI / 4;
+    const layout = layoutFor(100, 100, { transform: multiply(translateM(100, 100), rotate(a)) });
+    const nw = layout.selection?.handles[0];
+    expect(nw?.id).toBe('nw');
+    // 5.5 px along the turned x axis is inside; the same offset on the diagonal of the turned square (7.8 px) is out.
+    const along = { x: 100 + 5.5 * Math.cos(a), y: 100 + 5.5 * Math.sin(a) };
+    expect(hitTestOverlay(layout, along)).toEqual({ kind: 'handle', handle: 'nw' });
+    expect(hitTestOverlay(layout, { x: 100 + 5.5, y: 100 + 5.5 })).toBeNull();
+  });
+
+  it('prefers a handle over an overlapping artboard title', () => {
+    const t = makeDoc();
+    board(t, 'a', 100, 100, 200, { name: 'Overlap' });
+    const sel = select(t, ['a']);
+    const layout = { titles: layoutArtboardTitles(t.doc, PAGE, frame(), font), hover: null, selection: sel };
+    // The nw handle is centered on the artboard's top-left corner, 4 px under the title's hit region.
+    expect(hitTestOverlay(layout, { x: 101, y: 98 })).toEqual({ kind: 'handle', handle: 'nw' });
+    expect(hitTestOverlay(layout, { x: 140, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'a' });
+    expect(hitTestOverlay(layout, { x: 140, y: 150 })).toBeNull();
+  });
+});
+
+describe('drawOverlay: selection and hover', () => {
+  const colors = { sel: parseColor(SELECTION_COLOR), hov: parseColor(HOVER_COLOR) };
+
+  function scene2() {
+    const t = makeDoc();
+    board(t, 'ab', 20, 40, 300, { name: 'Home' });
+    rect(t, 'a', 40, 60, 50, 50);
+    rect(t, 'b', 120, 60, 50, 50);
+    return t;
+  }
+
+  it('draws titles, hover, per-item outlines, the box, then handles, in one balanced block', () => {
+    const t = scene2();
+    const rec = new RecordingBackend();
+    const f = frame(1, 0, 0, 1, 600, 400);
+    const layout = drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: f, font, selection: ['a', 'b'], hoverId: 'ab' });
+    expect(layout.titles).toHaveLength(1);
+    expect(layout.hover?.id).toBe('ab');
+    expect(layout.selection?.items).toHaveLength(2);
+    expect(rec.calls.map((c) => c.op)).toEqual([
+      'save',
+      'concat',
+      'drawText',
+      ...Array(1 + 2 + 1).fill('drawOverlayRect'),
+      ...Array(8).fill('drawOverlayRect'),
+      'restore',
+    ]);
+    expect(rec.balanced).toBe(true);
+    expect(rec.calls.some((c) => c.op === 'drawShape')).toBe(false);
+    const rects = rec.calls.filter((c) => c.op === 'drawOverlayRect') as Extract<
+      (typeof rec.calls)[number],
+      { op: 'drawOverlayRect' }
+    >[];
+    // hover, item a, item b, box: stroke only, in blue; then handles: white fill with a blue stroke.
+    expect(rects.slice(0, 4).every((r) => r.fill === null && r.stroke?.width === 1)).toBe(true);
+    expect(rects[0]?.stroke?.color).toEqual(colors.hov);
+    expect(rects[3]?.stroke?.color).toEqual(colors.sel);
+    expect(rects.slice(4).every((r) => r.fill?.toString() === parseColor(HANDLE_FILL).toString())).toBe(true);
+    expect(rects.slice(4).every((r) => r.stroke?.color.toString() === parseColor(HANDLE_STROKE).toString())).toBe(true);
+    // The selected-state title color is not used for 'Home' (a child is selected, not the artboard).
+    expect(rec.texts[0]?.color).toEqual(parseColor(ARTBOARD_TITLE_COLOR_HOVER));
+  });
+
+  it('draws selection and hover without a chrome font', () => {
+    const t = scene2();
+    const rec = new RecordingBackend();
+    const layout = drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(), font: null, selection: ['a'] });
+    expect(layout.titles).toEqual([]);
+    expect(rec.texts).toEqual([]);
+    expect(rec.calls.filter((c) => c.op === 'drawOverlayRect')).toHaveLength(1 + 8);
+  });
+
+  it('draws a rotated box and its turned handles as polygons, in CSS px with only the DPR scale', () => {
+    const t = makeDoc();
+    rect(t, 'r', 0, 0, 80, 60, { transform: multiply(translateM(100, 100), rotate(0.5)) });
+    const rec = new RecordingBackend();
+    drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(1, 0, 0, 2, 600, 400), font, selection: ['r'] });
+    expect(rec.calls[1]).toEqual({ op: 'concat', m: [2, 0, 0, 2, 0, 0] });
+    const polys = rec.calls.filter((c) => c.op === 'drawOverlayPolygon');
+    expect(polys).toHaveLength(1 + 8);
+    expect(rec.calls.some((c) => c.op === 'drawOverlayRect')).toBe(false);
+    // 1 CSS px at DPR 2 is a 2 device px stroke: drawn as 1 CSS px.
+    expect((polys[0] as { stroke: { width: number } }).stroke.width).toBe(1);
+  });
+
+  it('draws a stroke width of whole device pixels', () => {
+    const t = scene2();
+    for (const [dpr, width] of [
+      [1, 1],
+      [1.5, 2 / 1.5],
+      [2, 1],
+    ] as const) {
+      const rec = new RecordingBackend();
+      drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(1, 0, 0, dpr, 600, 400), font, selection: ['a'] });
+      const first = rec.calls.find((c) => c.op === 'drawOverlayRect') as { stroke: { width: number } };
+      expect(first.stroke.width).toBeCloseTo(width);
+    }
+  });
+
+  it('keeps the layout but draws nothing for a box far off the canvas', () => {
+    const t = scene2();
+    const rec = new RecordingBackend();
+    const layout = drawOverlay(rec, {
+      doc: t.doc,
+      pageId: PAGE,
+      frame: frame(1, -5000, 0, 1, 600, 400),
+      font: null,
+      selection: ['a'],
+    });
+    expect(layout.selection?.ids).toEqual(['a']);
+    expect(rec.calls).toEqual([]);
+  });
+
+  it('draws partly off-screen chrome where it falls', () => {
+    const t = scene2();
+    const rec = new RecordingBackend();
+    drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(1, -60, 0, 1, 600, 400), font: null, selection: ['a'] });
+    expect(rec.calls.filter((c) => c.op === 'drawOverlayRect')).toHaveLength(9);
+  });
+
+  it('draws nothing extra for an empty selection and no hover', () => {
+    const t = scene2();
+    const a = new RecordingBackend();
+    const b = new RecordingBackend();
+    drawOverlay(a, { doc: t.doc, pageId: PAGE, frame: frame(1, 0, 0, 1, 600, 400), font });
+    drawOverlay(b, {
+      doc: t.doc,
+      pageId: PAGE,
+      frame: frame(1, 0, 0, 1, 600, 400),
+      font,
+      selection: [],
+      hoverId: null,
+    });
+    expect(b.calls).toEqual(a.calls);
+  });
+
+  it('colors a selected artboard title and not its children selection', () => {
+    const t = scene2();
+    const rec = new RecordingBackend();
+    drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(1, 0, 0, 1, 600, 400), font, selection: ['ab'] });
+    expect(rec.texts[0]?.color).toEqual(parseColor(ARTBOARD_TITLE_COLOR_SELECTED));
   });
 });
