@@ -4,7 +4,7 @@ import type { TextMeasurer } from '../geometry/outline';
 import { viewMatrix, type Point } from '../viewport';
 import type { DrawBackend, FrameInfo, RGBA } from './backend';
 import { deviceWidth, type PrototypeWires } from './grids';
-import { memberOf, pageRootSet, ptsBounds } from './overlay';
+import { memberOf, pageRootSet, ptsBounds } from './overlay-base';
 import { parseColor } from './paint';
 import {
   WIRE_ALPHA_DIM,
@@ -193,8 +193,11 @@ export function layoutWires(
   if (mode === 'off') {
     return [];
   }
+  if (mode === 'selection' && selection.length === 0) {
+    return [];
+  }
   const sources = sourcesOf(doc, pageId);
-  if (sources.length === 0 || (mode === 'selection' && selection.length === 0)) {
+  if (sources.length === 0) {
     return [];
   }
   const picked = new Set(selection);

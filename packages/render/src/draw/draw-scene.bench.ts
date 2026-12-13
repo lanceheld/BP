@@ -338,11 +338,10 @@ describe('prototype wires, 5k leaves, about 500 interactions, no-op backend, war
   }
 
   test('source list build on 5k nodes (1 ms)', async ({ bench }) => {
-    // A fresh document object each run misses the per-document cache; nothing selected, so only the build runs.
+    // A fresh document object each run misses the per-document cache; the selected id doesn't exist, so only the build runs.
     const result = await bench('build', () => {
-      layoutWires({ ...doc }, parents, PAGE, [], frame, 'selection');
       layoutWires({ ...doc }, parents, PAGE, ['x'], frame, 'selection');
     }).run();
-    console.log(`wire source list, 5k nodes: mean ${(result.latency.mean / 2).toFixed(4)} ms (budget 1 ms)`);
+    console.log(`wire source list, 5k nodes: mean ${result.latency.mean.toFixed(4)} ms (budget 1 ms)`);
   });
 });

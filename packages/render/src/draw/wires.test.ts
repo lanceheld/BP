@@ -347,6 +347,21 @@ describe('layoutWires: modes and selection', () => {
     ]);
   });
 
+  it("does not build the source list for 'selection' with nothing selected", () => {
+    const t = pair();
+    let reads = 0;
+    const spy = new Proxy(t.doc, {
+      get(target, key, receiver) {
+        reads += key === 'pages' ? 1 : 0;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(layoutWires(spy, buildParentIndex(t.doc), PAGE, [], frame(), 'selection')).toEqual([]);
+    expect(reads).toBe(0);
+    expect(layoutWires(spy, buildParentIndex(t.doc), PAGE, ['btn'], frame(), 'selection')).toHaveLength(1);
+    expect(reads).toBeGreaterThan(0);
+  });
+
   it('follows a new document object', () => {
     const t = pair();
     expect(wiresOf(t, 'all')).toHaveLength(1);

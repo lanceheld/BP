@@ -1,5 +1,5 @@
 import { deserialize } from '@bp/model';
-import type { OverlayState, Renderer, ViewOptions, Viewport } from '@bp/render';
+import type { OverlayState, Renderer, ViewOptions, Viewport, WireAction } from '@bp/render';
 
 /** An artboard title as the last frame drew it, in CSS px. */
 export interface TestTitle {
@@ -71,7 +71,7 @@ export interface TestGuide {
 export interface TestWire {
   readonly source: string;
   readonly destination: string;
-  readonly action: 'transition' | 'autoAnimate' | 'overlay' | 'scrollTo';
+  readonly action: WireAction;
   /** The unsnapped start on the source's right edge. */
   readonly start: { readonly x: number; readonly y: number };
   /** The arrow tip, on the destination's left edge. */

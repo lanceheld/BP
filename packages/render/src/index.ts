@@ -112,14 +112,7 @@ export {
   WIRE_WIDTH,
   WIRE_WIDTH_SELECTED,
 } from './draw/theme';
-export {
-  layoutWires,
-  MAX_WIRES_PER_FRAME,
-  wireCurve,
-  wireStartDot,
-  type WireAction,
-  type WireLayout,
-} from './draw/wires';
+export { layoutWires, MAX_WIRES_PER_FRAME, wireCurve, type WireAction, type WireLayout } from './draw/wires';
 export {
   drawOverlay,
   hitTestOverlay,
