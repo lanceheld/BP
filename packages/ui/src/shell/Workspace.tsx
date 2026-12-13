@@ -1,4 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { LeftPanel } from './LeftPanel';
+import { useLeftPanel } from './useLeftPanel';
+import { PANEL_IDS, PANEL_TITLES, type PanelId } from './leftPanelState';
 
 const MODES = [
   { id: 'design', label: 'Design' },
@@ -15,9 +18,12 @@ export interface WorkspaceProps {
   documentName?: string;
 }
 
+const PANEL_GLYPHS: Record<PanelId, string> = { assets: 'A', layers: 'L', plugins: 'P' };
+
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
 export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProps) {
   const [mode, setMode] = useState<ModeId>('design');
+  const panel = useLeftPanel();
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const select = (id: ModeId, focus: boolean) => {
@@ -106,8 +112,40 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
           </button>
         </div>
       </header>
-      <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="bp-toolbar" data-testid="toolbar" />
-      <aside aria-label="Panels" hidden className="bp-left-panel" data-testid="left-panel" />
+      <div className="bp-toolbar-column" data-testid="toolbar-column">
+        <div
+          role="toolbar"
+          aria-label="Tools"
+          aria-orientation="vertical"
+          className="bp-toolbar"
+          data-testid="toolbar"
+        />
+        <div role="group" aria-label="Panel toggles" className="bp-panel-toggles" data-testid="panel-toggles">
+          {PANEL_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={panel.open === id}
+              aria-controls="left-panel"
+              aria-label={PANEL_TITLES[id]}
+              title={PANEL_TITLES[id]}
+              className="bp-panel-toggle"
+              data-testid={`panel-toggle-${id}`}
+              onClick={() => panel.togglePanel(id)}
+            >
+              <span className="bp-panel-toggle-visual" aria-hidden="true">
+                {PANEL_GLYPHS[id]}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <LeftPanel
+        open={panel.open}
+        width={panel.width}
+        onPreviewWidth={panel.previewWidth}
+        onCommitWidth={panel.setWidth}
+      />
       <main aria-label="Canvas" tabIndex={0} className="bp-canvas-area" data-testid="canvas-area">
         {children}
       </main>
