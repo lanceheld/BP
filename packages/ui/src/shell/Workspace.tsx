@@ -78,7 +78,7 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
         <div className="bp-app-bar-actions">
           <button
             type="button"
-            aria-label="Zoom"
+            aria-label="Zoom, 100%"
             aria-disabled="true"
             className="bp-app-bar-button bp-zoom-readout"
             data-testid="zoom-readout"

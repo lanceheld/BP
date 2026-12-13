@@ -61,7 +61,7 @@ Don't guess. Label the issue or PR `needs-human`, explain the question in a comm
 
 ## Workflow
 
-- **Read first:** `CLAUDE.md` (agent ground rules), `docs/process/AUTONOMOUS_RUN.md` (the autonomous run procedure), `docs/ARCHITECTURE.md` (package layout and data flow) and #62 (testing conventions). If these files aren't on `main` yet, they arrive with PRs #64 and #65.
+- **Read first:** `CLAUDE.md` (agent ground rules), `docs/process/AUTONOMOUS_RUN.md` (the autonomous run procedure), `docs/ARCHITECTURE.md` (package layout and data flow), `docs/ui/shell-layout.md` (if you touch the UI) and #62 (testing conventions). If these files aren't on `main` yet, they arrive with PRs #64 and #65.
 - **Branches:** `<persona>/<issue-number>-<slug>`, for example `writer/2-clean-room-guidelines`.
 - **Pull requests:** small and focused on one issue. The description says `Closes #N` (or `Part of #N` for a slice) and follows the PR template, including the clean-room check.
 - **Reviews:** each required persona review is posted as a PR comment, `## <Persona> review: APPROVE` or `## <Persona> review: CHANGES REQUESTED`. QA always reviews; the other required reviewers depend on what the PR touches (see #63).

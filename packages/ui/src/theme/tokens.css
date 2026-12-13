@@ -38,6 +38,7 @@
   /* Focus ring */
   --bp-focus-ring-width: 2px;
   --bp-focus-ring-offset: 2px;
+  --bp-focus-ring-offset-inset: -2px; /* controls touching a region edge */
   --bp-focus-ring: var(--bp-focus-ring-width) solid var(--bp-color-focus-ring);
 
   /* Typography */
@@ -82,6 +83,11 @@
   --bp-size-left-panel-max: 400px;
   --bp-size-inspector-width: 240px;
   --bp-size-control-height: 28px; /* app-bar buttons, tabs hit target height */
+  --bp-size-zoom-readout-width: 56px;
+  --bp-size-doc-title-max-width: 40vw;
+  --bp-size-tab-underline: 2px;
+  --bp-size-inspector-empty-width: 200px;
+  --bp-size-inspector-empty-top: 48px;
   --bp-size-min-window-width: 960px;
   --bp-size-min-window-height: 600px;
 

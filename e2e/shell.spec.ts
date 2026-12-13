@@ -141,7 +141,7 @@ test.describe('workspace shell', () => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
     for (const [id, name] of [
-      ['zoom-readout', 'Zoom'],
+      ['zoom-readout', 'Zoom, 100%'],
       ['preview-button', 'Preview'],
       ['mobile-preview-button', 'Preview on device'],
     ] as const) {

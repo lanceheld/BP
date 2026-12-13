@@ -16,7 +16,7 @@ Tokens live in `packages/ui/src/theme/tokens.css` (the table below mirrors it). 
 +----+-------------+-----------------------------+-------------+
 ```
 
-- App bar: 40px high, full width, top. Bottom 1px separator.
+- App bar: 40px high, full width, top. Bottom 1px separator, drawn inside the 40px (inset shadow, not a border) so the content box is a full 40px.
 - Toolbar column: 48px wide, from below the app bar to the window bottom. Right 1px separator.
 - Left panel: collapsed by default in 10a, so it takes 0px and the canvas starts at x=48. Open width (10b): 240px default, min 200px, max 400px. The element still exists in the DOM (hidden, `hidden` attribute and `display: none`) so the landmark test can find it. Left panel has a right 1px separator when open.
 - Inspector: 240px wide, from below the app bar to the bottom. Left 1px separator.
@@ -32,11 +32,11 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
    - Hover: text `--bp-color-text-primary`, background `--bp-color-chrome-hover`.
    - Active (`aria-selected="true"`): text `--bp-color-text-primary`, 2px underline in `--bp-color-accent` at the bottom of the bar.
    - Pressed: background `--bp-color-chrome-pressed`.
-   - Focus-visible: focus ring (section 6), inset so it is not clipped (offset `-2px` on tabs).
-   - Design is selected on load. In 10a, clicking a tab (or Arrow/Home/End then Enter or Space, see section 6) only changes which tab has `aria-selected="true"`. This is UI-only state (React state, not in the document model, not persisted). No mode behavior yet: Prototype and Share change nothing else on screen. Real behavior is later work.
-2. Center: document name, default text `Untitled`, 14px regular `--bp-color-text-primary`, centered, single line, ellipsis when truncated, max width 40% of the window. Static text in 10a (renaming comes with documents work). Element: `<span>`/`<h1>` is not used; use a `<div role="heading" aria-level="1">` or plain text with `aria-label="Document name"`. Choose a `<span>` with `aria-label`.
+   - Focus-visible: focus ring (section 6), inset so it is not clipped (offset `-2px` on tabs, `-4px` on the selected tab so the underline shows).
+   - Design is selected on load. In 10a, clicking a tab, or pressing Left/Right/Home/End on one, selects it (automatic activation, see section 6) and only changes which tab has `aria-selected="true"`. This is UI-only state (React state, not in the document model, not persisted). No mode behavior yet: Prototype and Share change nothing else on screen. Real behavior is later work.
+2. Center: document name, a `<span aria-label="Document name">` with default text `Untitled`, 14px regular `--bp-color-text-primary`, centered, single line, ellipsis when truncated, max width 40% of the window (`--bp-size-doc-title-max-width`). Static text in 10a (renaming comes with documents work).
 3. Right zone, right-aligned, gap 8px:
-   - Zoom readout: text `100%`, 14px, in a 56px-wide button-like box (28px high, radius `--bp-radius-md`, right-aligned text with a small down-caret drawn in CSS or the text character; real dropdown is #14). Inert in 10a: `aria-disabled="true"`, not focusable-with-action. It stays in the tab order (focusable) so keyboard users can find it, but does nothing on activation.
+   - Zoom readout: text `100%` (accessible name `Zoom, 100%` so the value is announced), 14px, in a 56px-wide button-like box (28px high, radius `--bp-radius-md`, right-aligned text with a small down-caret drawn in CSS or the text character; real dropdown is #14). Inert in 10a: `aria-disabled="true"`, not focusable-with-action. It stays in the tab order (focusable) so keyboard users can find it, but does nothing on activation.
    - Preview button: 28x28, radius 4px, shows a play triangle drawn with a CSS border-triangle or inline SVG (a plain triangle is a generic shape, not a copied asset). `aria-label="Preview"`. Inert (`aria-disabled="true"`), real behavior in #46.
    - Mobile preview button: 28x28, same treatment, a simple phone outline (CSS rounded rectangle). `aria-label="Preview on device"`. Inert (`aria-disabled="true"`).
    - Inert states: hover background `--bp-color-chrome-hover` only; no pressed state; no pointer cursor change from default.
@@ -58,23 +58,23 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
 
 ## 5. ARIA landmarks and test ids
 
-| Region                | Element and role                                                                   | `data-testid`           |
-| --------------------- | ---------------------------------------------------------------------------------- | ----------------------- |
-| Whole shell           | `<div>` root                                                                       | `workspace`             |
-| App bar               | `<header role="banner">`                                                           | `app-bar`               |
-| Mode tabs container   | `<div role="tablist" aria-label="Mode">`                                           | `mode-tabs`             |
-| Design tab            | `<button role="tab" aria-selected>`                                                | `mode-tab-design`       |
-| Prototype tab         | `<button role="tab" aria-selected>`                                                | `mode-tab-prototype`    |
-| Share tab             | `<button role="tab" aria-selected>`                                                | `mode-tab-share`        |
-| Document name         | `<span aria-label="Document name">`                                                | `doc-title`             |
-| Zoom readout          | `<button aria-label="Zoom">` text `100%`                                           | `zoom-readout`          |
-| Preview               | `<button aria-label="Preview">`                                                    | `preview-button`        |
-| Mobile preview        | `<button aria-label="Preview on device">`                                          | `mobile-preview-button` |
-| Toolbar               | `<nav aria-label="Tools">` with `role="toolbar"` and `aria-orientation="vertical"` | `toolbar`               |
-| Left panel            | `<aside aria-label="Panels">` (landmark `complementary`)                           | `left-panel`            |
-| Canvas area           | `<main aria-label="Canvas">`                                                       | `canvas-area`           |
-| Inspector             | `<aside aria-label="Properties">` (landmark `complementary`)                       | `inspector`             |
-| Inspector empty state | `<div>` inside inspector                                                           | `inspector-empty`       |
+| Region                | Element and role                                                      | `data-testid`           |
+| --------------------- | --------------------------------------------------------------------- | ----------------------- |
+| Whole shell           | `<div>` root                                                          | `workspace`             |
+| App bar               | `<header role="banner">`                                              | `app-bar`               |
+| Mode tabs container   | `<div role="tablist" aria-label="Mode">`                              | `mode-tabs`             |
+| Design tab            | `<button role="tab" aria-selected>`                                   | `mode-tab-design`       |
+| Prototype tab         | `<button role="tab" aria-selected>`                                   | `mode-tab-prototype`    |
+| Share tab             | `<button role="tab" aria-selected>`                                   | `mode-tab-share`        |
+| Document name         | `<span aria-label="Document name">`                                   | `doc-title`             |
+| Zoom readout          | `<button aria-label="Zoom, 100%">` text `100%`                        | `zoom-readout`          |
+| Preview               | `<button aria-label="Preview">`                                       | `preview-button`        |
+| Mobile preview        | `<button aria-label="Preview on device">`                             | `mobile-preview-button` |
+| Toolbar               | `<div role="toolbar" aria-label="Tools" aria-orientation="vertical">` | `toolbar`               |
+| Left panel            | `<aside aria-label="Panels">` (landmark `complementary`)              | `left-panel`            |
+| Canvas area           | `<main aria-label="Canvas">`                                          | `canvas-area`           |
+| Inspector             | `<aside aria-label="Properties">` (landmark `complementary`)          | `inspector`             |
+| Inspector empty state | `<div>` inside inspector                                              | `inspector-empty`       |
 
 Notes: a `<nav>` with `role="toolbar"` overrides its role; use `<div role="toolbar">` instead to avoid the conflict (a toolbar is not a navigation landmark). The two `<aside>` elements each have a distinct label so they are distinguishable. There is exactly one `banner` and one `main`. Tabs have `aria-controls` omitted in 10a (no tab panels yet); add it when modes have panels. The hidden left panel is `hidden`, so it is excluded from the accessibility tree until 10b opens it, but the test id must still be present in the DOM (`toBeAttached`).
 
@@ -86,7 +86,7 @@ Tab order: mode tabs (a single tab stop on the selected tab, roving tabindex) ->
 
 Tablist keys (WAI-ARIA tabs, automatic activation): Left/Right move to the previous/next tab with wraparound and select it; Home/End go to first/last. Selecting by arrow key moves focus with it.
 
-Focus ring: `outline: var(--bp-focus-ring)` with `outline-offset: var(--bp-focus-ring-offset)`, shown on `:focus-visible` only (keyboard focus, not mouse clicks), never removed without replacement. Ring color `--bp-color-focus-ring` is 4.2:1 on chrome and 4.5:1 on white (needs 3:1). For tabs and any control touching a region edge use `outline-offset: -2px` so it is not clipped.
+Focus ring: `outline: var(--bp-focus-ring)` with `outline-offset: var(--bp-focus-ring-offset)`, shown on `:focus-visible` only (keyboard focus, not mouse clicks), never removed without replacement. Ring color `--bp-color-focus-ring` is 4.2:1 on chrome and 4.5:1 on white (needs 3:1). For tabs and any control touching a region edge use `outline-offset: -2px` (`--bp-focus-ring-offset-inset`) so it is not clipped. On the selected tab the offset is `-4px` so the ring sits just above the 2px accent underline and both stay visible.
 
 ## 7. Font loading
 
@@ -162,6 +162,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes.
 - 10d: Windows hamburger variant (#11), baseline screenshots at 1440x900.
 - 10e: side-by-side comparison and sign-off (#56).
+- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, 100%` (and `100%`), `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`.
 - Later: zoom dropdown (#14), Preview behavior (#46), mode behaviors, document rename, inspector sections (#20), toolbar tools (#15), dark theme.
 
 ## Needs Lance to check against XD
@@ -175,7 +176,3 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - Text sizes (14/12) and tab weight (600).
 - Zoom readout box width and caret style.
 - Minimum window size (960x600).
-
----
-
-Generated by [Claude Code](https://claude.ai/code)

@@ -56,8 +56,8 @@ body {
   align-items: center;
   padding: 0 var(--bp-space-3);
   background: var(--bp-color-chrome);
-  border-bottom: 1px solid var(--bp-color-separator);
-  box-sizing: border-box;
+  /* The separator is drawn inside the 40px bar so the content box stays 40px and pixel-aligned. */
+  box-shadow: inset 0 -1px 0 var(--bp-color-separator);
   position: relative;
   z-index: var(--bp-z-app-bar);
 }
@@ -71,7 +71,7 @@ body {
   height: 100%;
   padding: 0 var(--bp-space-4);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: var(--bp-size-tab-underline) solid transparent;
   border-radius: 0;
   background: transparent;
   color: var(--bp-color-text-secondary);
@@ -97,11 +97,16 @@ body {
 .bp-app-bar-button:focus-visible,
 .bp-canvas-area:focus-visible {
   outline: var(--bp-focus-ring);
-  outline-offset: -2px;
+  outline-offset: var(--bp-focus-ring-offset-inset);
+}
+
+/* Keep the accent underline visible: draw the ring just above it. */
+.bp-mode-tab[aria-selected='true']:focus-visible {
+  outline-offset: calc(var(--bp-focus-ring-offset-inset) - var(--bp-size-tab-underline));
 }
 
 .bp-doc-title {
-  max-width: 40vw;
+  max-width: var(--bp-size-doc-title-max-width);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -139,7 +144,7 @@ body {
 
 .bp-zoom-readout {
   box-sizing: border-box;
-  width: 56px;
+  width: var(--bp-size-zoom-readout-width);
   justify-content: flex-end;
   gap: var(--bp-space-2);
   padding: 0 var(--bp-space-3);
@@ -216,9 +221,9 @@ body {
 }
 
 .bp-inspector-empty {
-  max-width: 200px;
+  max-width: var(--bp-size-inspector-empty-width);
   margin: 0 auto;
-  padding-top: 48px;
+  padding-top: var(--bp-size-inspector-empty-top);
   text-align: center;
   font-size: var(--bp-font-size-small);
   line-height: var(--bp-line-height-small);

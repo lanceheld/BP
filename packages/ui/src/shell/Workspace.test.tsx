@@ -98,7 +98,7 @@ describe('Workspace', () => {
   it('keeps the zoom, preview and device preview buttons inert', () => {
     render(<Workspace />);
     const buttons: [string, string][] = [
-      ['zoom-readout', 'Zoom'],
+      ['zoom-readout', 'Zoom, 100%'],
       ['preview-button', 'Preview'],
       ['mobile-preview-button', 'Preview on device'],
     ];
