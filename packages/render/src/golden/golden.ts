@@ -3,8 +3,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import pixelmatch from 'pixelmatch';
+import { ChromeFont } from '../canvaskit/chrome-font';
 import { CanvasKitBackend } from '../canvaskit/ck-backend';
+import { loadNodeChromeFont } from '../canvaskit/node-canvaskit';
 import { drawScene } from '../draw/draw-scene';
+import { drawOverlay } from '../draw/overlay';
 import { PAGE } from '../test-helpers';
 import type { GoldenCase } from './cases';
 
@@ -43,25 +46,37 @@ export function updating(): boolean {
   return import.meta.env.MODE === 'update-goldens' || process.env.UPDATE_GOLDENS === '1';
 }
 
-/** Renders a case through the real CanvasKit backend on a CPU surface. */
+/**
+ * Renders a case through the real CanvasKit backend on a CPU surface of (width × dpr) x (height × dpr) pixels. Cases
+ * with `overlay` also draw the screen-space overlay (artboard titles) with the bundled chrome font (ADR 0007).
+ */
 export function renderCase(ck: CanvasKit, c: GoldenCase): Pixels {
-  const width = c.width ?? 96;
-  const height = c.height ?? 96;
+  const cssWidth = c.width ?? 96;
+  const cssHeight = c.height ?? 96;
+  const dpr = c.dpr ?? 1;
+  const width = Math.round(cssWidth * dpr);
+  const height = Math.round(cssHeight * dpr);
   const surface = ck.MakeSurface(width, height) as Surface;
   const backend = new CanvasKitBackend(ck);
+  const font = c.overlay === true ? ChromeFont.fromData(ck, loadNodeChromeFont()) : null;
+  if (c.overlay === true && font === null) {
+    throw new Error('the bundled chrome font does not parse');
+  }
   try {
+    backend.setChromeFont(font);
     backend.begin(surface.getCanvas());
-    drawScene(backend, c.build(), PAGE, {
-      viewport: { zoom: 1, panX: 0, panY: 0 },
-      dpr: 1,
-      cssWidth: width,
-      cssHeight: height,
-    });
+    const doc = c.build();
+    const frame = { viewport: c.viewport ?? { zoom: 1, panX: 0, panY: 0 }, dpr, cssWidth, cssHeight };
+    drawScene(backend, doc, PAGE, frame);
+    if (font !== null) {
+      drawOverlay(backend, { doc, pageId: PAGE, frame, font });
+    }
     surface.flush();
     const data = surface.getCanvas().readPixels(0, 0, infoOf(ck, width, height)) as Uint8Array;
     return { width, height, data: Uint8Array.from(data) };
   } finally {
     backend.dispose();
+    font?.dispose();
     surface.delete();
   }
 }

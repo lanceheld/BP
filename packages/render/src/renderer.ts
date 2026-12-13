@@ -1,5 +1,6 @@
 import type { BpDocument, Id } from '@bp/model';
 import type { CanvasKit } from 'canvaskit-wasm';
+import { ChromeFont } from './canvaskit/chrome-font';
 import { CanvasKitBackend } from './canvaskit/ck-backend';
 import {
   createSurface,
@@ -11,8 +12,9 @@ import {
   type SurfaceHandle,
 } from './canvaskit/surface';
 import { drawScene } from './draw/draw-scene';
+import { drawOverlay, hitTestOverlay, type ArtboardTitle, type OverlayHit } from './draw/overlay';
 import { FrameScheduler } from './scheduler';
-import { DEFAULT_VIEWPORT, type Viewport } from './viewport';
+import { DEFAULT_VIEWPORT, type Point, type Viewport } from './viewport';
 
 export interface RendererOptions {
   /** `auto` (default) tries WebGL2 and falls back to software. */
@@ -44,6 +46,9 @@ export class Renderer {
   private css = { width: 0, height: 0 };
   private dpr = 1;
   private lost = false;
+  private chromeFont: ChromeFont | null = null;
+  /** The titles the last frame drew, for overlay hit testing. */
+  private titles: readonly ArtboardTitle[] = [];
   /** A change (not our own settle frame) asked for the next frame. */
   private changed = false;
   private disposed = false;
@@ -146,6 +151,42 @@ export class Renderer {
     }
   }
 
+  /**
+   * Sets the chrome font (the bundled Source Sans 3 bytes, see `loadChromeFont`) and redraws; `null` drops it.
+   * Titles are skipped while there is none. Bytes CanvasKit can't parse log one warning and leave titles off.
+   */
+  setChromeFont(data: ArrayBuffer | null): void {
+    if (this.disposed) {
+      return;
+    }
+    const font = data === null ? null : ChromeFont.fromData(this.ck, data);
+    if (data !== null && font === null) {
+      console.warn('Blank Page: the canvas font could not be read; artboard titles are hidden.');
+    }
+    this.backend.setChromeFont(font);
+    this.chromeFont?.dispose();
+    this.chromeFont = font;
+    this.invalidate();
+  }
+
+  /** Whether a chrome font is set (titles can draw). */
+  get hasChromeFont(): boolean {
+    return this.chromeFont !== null;
+  }
+
+  /**
+   * What a point (CSS px on the canvas) hits in the screen-space overlay, against the last drawn frame. Callers test
+   * this before the document's `hitTest` (ADR 0004 §4). Only artboard titles for now; 3c adds handles.
+   */
+  hitTestOverlay(point: Point): OverlayHit | null {
+    return hitTestOverlay(this.titles, point);
+  }
+
+  /** The artboard titles the last frame drew, in CSS px (test hooks and diagnostics). */
+  get overlayTitles(): readonly ArtboardTitle[] {
+    return this.titles;
+  }
+
   /** Asks for a redraw on the next animation frame. Setters call it; nothing runs while idle. */
   invalidate(): void {
     this.changed = true;
@@ -197,6 +238,9 @@ export class Renderer {
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.backend.dispose();
+    this.chromeFont?.dispose();
+    this.chromeFont = null;
+    this.titles = [];
     if (this.handle !== null) {
       disposeSurface(this.ck, this.handle, true);
       this.handle = null;
@@ -213,12 +257,14 @@ export class Renderer {
     this.changed = false;
     this.backend.begin(surface.getCanvas());
     try {
-      drawScene(this.backend, this.doc, this.pageId, {
+      const frame = {
         viewport: this.viewport,
         dpr: this.dpr,
         cssWidth: this.css.width,
         cssHeight: this.css.height,
-      });
+      };
+      drawScene(this.backend, this.doc, this.pageId, frame);
+      this.titles = drawOverlay(this.backend, { doc: this.doc, pageId: this.pageId, frame, font: this.chromeFont });
       surface.flush();
       this.options.onFrame?.(this);
     } finally {

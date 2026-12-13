@@ -90,6 +90,16 @@ export interface LayerSpec {
   readonly bounds: Rect | null;
 }
 
+/** One line of chrome text in the backend's chrome font (ADR 0007 §5). */
+export interface TextSpec {
+  readonly text: string;
+  /** Left edge of the text, current space. */
+  readonly x: number;
+  /** Alphabetic baseline, current space. */
+  readonly baseline: number;
+  readonly color: RGBA;
+}
+
 /** The only surface the scene walk draws on; it carries no CanvasKit types, so tests can record it. */
 export interface DrawBackend {
   save(): void;
@@ -107,6 +117,8 @@ export interface DrawBackend {
    */
   backdropBlur(clip: ShapeSpec, box: Rect, sigma: number, brightness: number, opacity: number): void;
   drawShape(s: ShapeSpec, p: PaintSpec): void;
+  /** Draws chrome text with the backend's chrome font; does nothing while no chrome font is set. */
+  drawText(t: TextSpec): void;
 }
 
 /** What a frame needs to know about the view. */

@@ -1,12 +1,28 @@
 import { deserialize } from '@bp/model';
 import type { Renderer, Viewport } from '@bp/render';
 
+/** An artboard title as the last frame drew it, in CSS px. */
+export interface TestTitle {
+  readonly id: string;
+  readonly text: string;
+  readonly x: number;
+  readonly baseline: number;
+  readonly width: number;
+  /** The hit region. */
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+}
+
 /** What Playwright can reach through `window.__bpTest`. Only built into the `e2e` mode, never into production. */
 export interface BpTestHooks {
   /** Loads canonical JSON through `deserialize` (validate and migrate) and shows its first page. */
   loadDocument(json: string): void;
   setViewport(viewport: Viewport): void;
+  /** Resolves once the chrome font has loaded (or failed) and no frame is pending. */
   whenIdle(): Promise<void>;
+  /** The artboard titles the last frame drew. */
+  overlayTitles(): TestTitle[];
+  /** The artboard title at a CSS-px canvas point, or `null`. */
+  hitTestOverlay(x: number, y: number): string | null;
   /** `webgl`, `software`, or `''` while CanvasKit is still loading. */
   backendKind(): string;
   /** Why the software renderer is in use, or `''`. */
@@ -34,8 +50,8 @@ function require_(): Renderer {
   return current;
 }
 
-/** Points `window.__bpTest` at a renderer. */
-export function attachTestHooks(renderer: Renderer): void {
+/** Points `window.__bpTest` at a renderer. `fontSettled` resolves once the chrome font was applied or failed. */
+export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown> = Promise.resolve()): void {
   current = renderer;
   window.__bpTest = {
     loadDocument(json) {
@@ -47,7 +63,17 @@ export function attachTestHooks(renderer: Renderer): void {
       require_().setDocument(result.doc, page.id);
     },
     setViewport: (viewport) => require_().setViewport(viewport),
-    whenIdle: () => require_().whenIdle(),
+    whenIdle: () => fontSettled.then(() => require_().whenIdle()),
+    overlayTitles: () =>
+      require_().overlayTitles.map(({ id, text, x, baseline, width, box }) => ({
+        id,
+        text,
+        x,
+        baseline,
+        width,
+        box: { ...box },
+      })),
+    hitTestOverlay: (x, y) => require_().hitTestOverlay({ x, y })?.id ?? null,
     backendKind: () => current?.backendKind ?? '',
     backendNote: () => current?.backendNote ?? '',
     readPixel: (x, y) => require_().readPixel(x, y),

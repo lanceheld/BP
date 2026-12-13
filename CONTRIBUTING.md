@@ -21,7 +21,7 @@ These rules come from issue #2. They decide where our knowledge of XD may come f
 ### What must be our own
 
 - **Icons:** an original icon set drawn on a 24px grid in a 1.5px stroke style, similar in weight to XD's. An icon may show the same concept as XD's (a pen for the Pen tool) but is drawn from scratch, never extracted, traced or redrawn from XD or its screenshots. Cursors count as icons.
-- **Font:** XD's UI font is proprietary. BP uses **Source Sans 3** (SIL Open Font License) as a close match and ships its license with the app. Font files live in one place, `packages/ui/assets/fonts/` with `OFL.txt` beside them, shared by the app, the tests and the About notices.
+- **Font:** XD's UI font is proprietary. BP uses **Source Sans 3** (SIL Open Font License) as a close match and ships its license with the app. Font files live in one place, `packages/render/assets/fonts/` with `OFL.txt` and a provenance `README.md` beside them, shared by the app, the tests and the About notices (the renderer draws canvas chrome with them, and `@bp/ui` already depends on `@bp/render`; see ADR 0007).
 - **Names and marks:** no XD names, logos or product marks in BP's UI, installer, app icon, store listings or file-association icons, except as allowed under "Naming XD" below. BP has its own app icon.
 - **Text:** docs, tooltips, dialogs and error messages are written from scratch. Don't paraphrase XD's help pages; describe what BP does in our own words.
 
