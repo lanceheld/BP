@@ -67,8 +67,11 @@ export const WIRE_COLOR = '#1473e6ff';
 export const WIRE_WIDTH = 2;
 /** CSS px. A wire whose source is selected (or inside a selected artboard). */
 export const WIRE_WIDTH_SELECTED = 3;
-/** 0..1, multiplied into the color of wires that are not selected; keeps at least 3:1 contrast on the pasteboard. */
-export const WIRE_ALPHA_DIM = 0.75;
+/**
+ * 0..1, multiplied into the color of wires that are not selected. WCAG contrast of WIRE_COLOR at this alpha over the
+ * pasteboard (#e5e5e5): 3.19:1 at 0.9 (0.85 gives 2.99:1, 0.75 gives 2.60:1; full alpha is 3.61:1).
+ */
+export const WIRE_ALPHA_DIM = 0.9;
 /** CSS px, along the curve's end. The tip touches the destination's left edge. */
 export const WIRE_ARROW_SIZE = 8;
 /** CSS px, the arrowhead's base. */

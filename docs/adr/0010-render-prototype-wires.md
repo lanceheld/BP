@@ -7,7 +7,7 @@
 
 ## Context
 
-The model stores prototype links as `interactions` on any node (`InteractionSchema`, `packages/model/src/schema/nodes.ts`): a trigger plus an action that is `transition`, `autoAnimate` or `overlay` (with a `destinationId`), `scrollTo` (with a `destinationId`) or `previous` (none). The document also has `flows` (`startArtboardId`) and `homeArtboardId`. In XD's Prototype mode users see each link as a wire: a connector from the right edge of the source element to the left edge of the destination artboard, near its top, ending in an arrowhead. Wires show only in Prototype mode and, by default, only for the selection. Slice 3e draws them in the overlay pass (ADR 0007 §5, 0008, 0009). **Out of scope:** the Design/Prototype mode switch and the Prototype inspector (UI); creating, retargeting or deleting wires by dragging, and wire hit testing (a prototype tool, #9-ish); flow-start and home markers (§6); Preview playback. Visual values are theme tokens (§7); behavior follows what XD users see (#2), with no XD code or assets.
+The model stores prototype links as `interactions` on any node (`InteractionSchema`, `packages/model/src/schema/nodes.ts`): a trigger plus an action that is `transition`, `autoAnimate` or `overlay` (with a `destinationId`), `scrollTo` (with a `destinationId`) or `previous` (none). The document also has `flows` (`startArtboardId`) and `homeArtboardId`. In XD's Prototype mode users see each link as a wire: a connector from the right edge of the source element to the left edge of the destination artboard, near its top, ending in an arrowhead. Wires show only in Prototype mode and, by default, only for the selection. Slice 3e draws them in the overlay pass (ADR 0007 §5, 0008, 0009). **Out of scope:** the Design/Prototype mode switch and the Prototype inspector (UI); creating, retargeting or deleting wires by dragging, and wire hit testing (the prototype tool (#9)); flow-start and home markers (§6); Preview playback. Visual values are theme tokens (§7); behavior follows what XD users see (#2), with no XD code or assets.
 
 ## Decision
 
@@ -43,7 +43,7 @@ export interface WireLayout {
   readonly sourceId: NodeId;
   readonly destinationId: NodeId;
   readonly interactionId: Id;
-  readonly action: 'transition' | 'autoAnimate' | 'overlay' | 'scrollTo';
+  readonly action: WireAction; // 'transition' | 'autoAnimate' | 'overlay' | 'scrollTo'
   readonly start: Point; // CSS px, unsnapped
   readonly end: Point; // the arrow tip, on the device grid
   readonly points: readonly number[]; // the flattened curve, x,y pairs, ending at the arrow's base
@@ -61,7 +61,7 @@ export function layoutWires(doc, parents, pageId, selection, frame, mode: Protot
 - **Constant width, crisp enough:** stroke width `wd = max(1, round(w × dpr))` device px, drawn as `wd / dpr` CSS px, at every zoom, with `w = WIRE_WIDTH_SELECTED` for a selected-style wire and `WIRE_WIDTH` otherwise.
 - **Selected and dim styles:** in `'selection'` mode every drawn wire is selected-style. In `'all'` mode a wire is selected-style when its source is selected or inside a selected artboard (the `'selection'` rule); the rest are dim: `WIRE_WIDTH`, with `WIRE_ALPHA_DIM` multiplied into the color (the arrow too), and no start dot. Dim wires draw first, selected ones last. The dimming **[verify against XD]**. Curves are anti-aliased and **not snapped** (a curve can't sit on the pixel grid); only the arrow tip is rounded to the device grid so it touches the artboard edge exactly. The polyline ends at the arrow's base, so the stroke doesn't poke through the tip.
 - **Culling and cap:** a wire whose control-point AABB (which contains the curve), grown by `WIRE_ARROW_SIZE`, misses the canvas is skipped and left out of `wires`. A frame-wide safety cap `MAX_WIRES_PER_FRAME = 1024` (a constant like `MAX_GRID_RECTS_PER_FRAME`, not a token) stops laying out wires once reached, in page order.
-- **Per-document cache:** `WeakMap<BpDocument, Map<Id, WireSource[]>>` lists, per page, the nodes that own at least one interaction with a destination, built once per document object in O(nodes) and only when `prototypeWires !== 'off'`. Source and destination boxes come from the overlay's existing per-document base cache (ADR 0008 §2), so panning a large prototype only re-applies the view. Same Immer auto-freeze invariant.
+- **Per-document cache:** `WeakMap<BpDocument, Map<Id, WireSource[]>>` lists, per page, the nodes that own at least one interaction with a destination, built once per document object in O(nodes) and only when `prototypeWires !== 'off'`. Source and destination boxes come from the overlay's existing per-document base cache (ADR 0008 §2), which lives in the leaf module `draw/overlay-base.ts` shared by `overlay.ts` and `wires.ts` (no import cycle), so panning a large prototype only re-applies the view. Same Immer auto-freeze invariant.
 
 ### 4. Z-order in the overlay
 
@@ -86,21 +86,21 @@ export function layoutWires(doc, parents, pageId, selection, frame, mode: Protot
 
 All screen-constant; retuned in `theme.ts` only.
 
-| Token                     | Value        | Notes                                                                                          |
-| ------------------------- | ------------ | ---------------------------------------------------------------------------------------------- |
-| `WIRE_COLOR`              | `#1473e6ff`  | same as `SELECTION_COLOR`                                                                      |
-| `WIRE_WIDTH`              | 2            | CSS px; not-selected wires (`'all'` mode)                                                      |
-| `WIRE_WIDTH_SELECTED`     | 3            | CSS px; selected-style wires                                                                   |
-| `WIRE_ALPHA_DIM`          | 0.75         | multiplied into the color of not-selected wires; keeps at least 3:1 contrast on the pasteboard |
-| `WIRE_ARROW_SIZE`         | 8            | CSS px, length; filled triangle, tip on the destination's left edge, curve ends at the base    |
-| `WIRE_ARROW_WIDTH`        | 8            | CSS px, the base                                                                               |
-| `WIRE_START_DOT_RADIUS`   | 4            | CSS px; selected-style wires only                                                              |
-| `WIRE_START_FILL`         | `WIRE_COLOR` |                                                                                                |
-| `WIRE_START_STROKE`       | `#ffffffff`  |                                                                                                |
-| `WIRE_START_STROKE_WIDTH` | 1            | CSS px                                                                                         |
-| `WIRE_END_INSET`          | 40           | CSS px below the destination's top, clamped to half its height [verify against XD]             |
-| `WIRE_MIN_TANGENT`        | 40           | CSS px                                                                                         |
-| `WIRE_MAX_TANGENT`        | 200          | CSS px                                                                                         |
+| Token                     | Value        | Notes                                                                                                                                                            |
+| ------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WIRE_COLOR`              | `#1473e6ff`  | same as `SELECTION_COLOR`                                                                                                                                        |
+| `WIRE_WIDTH`              | 2            | CSS px; not-selected wires (`'all'` mode)                                                                                                                        |
+| `WIRE_WIDTH_SELECTED`     | 3            | CSS px; selected-style wires                                                                                                                                     |
+| `WIRE_ALPHA_DIM`          | 0.9          | multiplied into the color of not-selected wires; WCAG contrast over the pasteboard `#e5e5e5` is 3.19:1 (0.85 gives 2.99:1, 0.75 gives 2.60:1, full alpha 3.61:1) |
+| `WIRE_ARROW_SIZE`         | 8            | CSS px, length; filled triangle, tip on the destination's left edge, curve ends at the base                                                                      |
+| `WIRE_ARROW_WIDTH`        | 8            | CSS px, the base                                                                                                                                                 |
+| `WIRE_START_DOT_RADIUS`   | 4            | CSS px; selected-style wires only                                                                                                                                |
+| `WIRE_START_FILL`         | `WIRE_COLOR` |                                                                                                                                                                  |
+| `WIRE_START_STROKE`       | `#ffffffff`  |                                                                                                                                                                  |
+| `WIRE_START_STROKE_WIDTH` | 1            | CSS px                                                                                                                                                           |
+| `WIRE_END_INSET`          | 40           | CSS px below the destination's top, clamped to half its height [verify against XD]                                                                               |
+| `WIRE_MIN_TANGENT`        | 40           | CSS px                                                                                                                                                           |
+| `WIRE_MAX_TANGENT`        | 200          | CSS px                                                                                                                                                           |
 
 `FLOW_START_*` names are reserved for the deferred flow-start marker (§6) and not defined yet.
 
@@ -118,7 +118,7 @@ Bench, no-op backend, warm caches, on the 5k-leaf document with 500 interactions
 
 ## Consequences and risks
 
-- `ViewOptions` gains `prototypeWires` (`PrototypeWires` exported); `OverlayLayout` gains `wires`; new `draw/wires.ts` exports `WireLayout`, `wireCurve`, `layoutWires` and `MAX_WIRES_PER_FRAME`, plus `drawWires` and `wireStartDot` (internal helpers). `DrawBackend` is unchanged. The `ui` test hooks gain `overlayWires()`. No schema, file-format or plugin-API change; no new dependency.
+- `ViewOptions` gains `prototypeWires` (`PrototypeWires` exported); `OverlayLayout` gains `wires`; new `draw/wires.ts` exports `WireLayout`, `wireCurve`, `layoutWires` and `MAX_WIRES_PER_FRAME`, plus `WireAction` (all exported from `@bp/render`); `drawWires` and `wireStartDot` stay internal to `draw/`. `DrawBackend` is unchanged. The `ui` test hooks gain `overlayWires()`. No schema, file-format or plugin-API change; no new dependency.
 - The `'selection'` rule (artboard selection shows its descendants' wires, outgoing only), skipping `previous`, the landing height, the dim style in `'all'` mode and the S-loop for backward links are UI/UX-reviewable **[verify against XD]** defaults; changing them doesn't change the API.
 - The overlap deviation of ADR 0009 §1 applies to wires too: they draw above all content, which matches how XD users see them.
 - Hiding resize handles in Prototype mode is left to #9; until then wires and handles can overlap (§4).
