@@ -81,6 +81,12 @@
   --bp-size-left-panel-width: 240px; /* when open (10b) */
   --bp-size-left-panel-min: 200px;
   --bp-size-left-panel-max: 400px;
+  --bp-size-left-panel-header-height: 40px;
+  --bp-size-left-panel-resizer-hit: 8px; /* splitter hit area, centered on the 1px separator */
+  --bp-size-left-panel-step: 8px; /* arrow-key resize step (Shift = 4x) */
+  --bp-size-panel-toggle-hit: 40px;
+  --bp-size-panel-toggle-visual: 32px;
+  --bp-size-panel-toggle-indicator: 2px; /* active-open bar on the column edge */
   --bp-size-inspector-width: 240px;
   --bp-size-control-height: 28px; /* app-bar buttons, tabs hit target height */
   --bp-size-zoom-readout-width: 56px;
