@@ -9,6 +9,7 @@ import { fill, makeDoc, PAGE, stroke } from '../test-helpers';
 import type { DrawBackend, FrameInfo } from './backend';
 import { drawScene } from './draw-scene';
 import { buildParentIndex } from '../geometry/bounds';
+import { DEFAULT_VIEW_OPTIONS } from './grids';
 import { drawOverlay, layoutSelection, type OverlayFont } from './overlay';
 
 const noop: DrawBackend = {
@@ -219,7 +220,10 @@ describe('grids and guides, no-op backend, warm caches', () => {
   for (const [name, frame] of Object.entries(GRID_FRAMES)) {
     test(`5k leaves, no grids, ${name} (+0.05 ms over 3c)`, async ({ bench }) => {
       const input = { doc: plain, pageId: PAGE, frame, font: null };
-      const off = { ...input, view: { showGuides: false, showLayoutGrids: false, showSquareGrids: false } };
+      const off = {
+        ...input,
+        view: { ...DEFAULT_VIEW_OPTIONS, showGuides: false, showLayoutGrids: false, showSquareGrids: false },
+      };
       drawOverlay(noop, input);
       const without = await bench('off', () => {
         drawOverlay(noop, off);
@@ -234,7 +238,10 @@ describe('grids and guides, no-op backend, warm caches', () => {
     });
     test(`50 artboards with grids and 4 guides, ${name} (+0.3 ms)`, async ({ bench }) => {
       const on = { doc: gridded, pageId: PAGE, frame, font: null };
-      const off = { ...on, view: { showGuides: false, showLayoutGrids: false, showSquareGrids: false } };
+      const off = {
+        ...on,
+        view: { ...DEFAULT_VIEW_OPTIONS, showGuides: false, showLayoutGrids: false, showSquareGrids: false },
+      };
       drawOverlay(noop, on);
       const without = await bench('off', () => {
         drawOverlay(noop, off);

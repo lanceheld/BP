@@ -13,7 +13,7 @@ import {
 } from './canvaskit/surface';
 import { drawScene } from './draw/draw-scene';
 import { buildParentIndex, type ParentIndex } from './geometry/bounds';
-import { DEFAULT_VIEW_OPTIONS, type ViewOptions } from './draw/grids';
+import { DEFAULT_VIEW_OPTIONS, type PrototypeWires, type ViewOptions } from './draw/grids';
 import { drawOverlay, hitTestOverlay, type OverlayHit, type OverlayLayout } from './draw/overlay';
 import { FrameScheduler } from './scheduler';
 import { DEFAULT_VIEWPORT, type Point, type Viewport } from './viewport';
@@ -42,10 +42,10 @@ export interface OverlayState {
   readonly hoverId: NodeId | null;
 }
 
-export { DEFAULT_VIEW_OPTIONS, type ViewOptions };
+export { DEFAULT_VIEW_OPTIONS, type PrototypeWires, type ViewOptions };
 
 const NO_OVERLAY: OverlayState = { selection: [], hoverId: null };
-const NO_LAYOUT: OverlayLayout = { grids: [], guides: [], titles: [], hover: null, selection: null };
+const NO_LAYOUT: OverlayLayout = { grids: [], guides: [], titles: [], hover: null, selection: null, wires: [] };
 
 /** Owns the CanvasKit surface, the view state and the on-demand frame loop for one canvas element. */
 export class Renderer {
@@ -147,7 +147,7 @@ export class Renderer {
   }
 
   /**
-   * Merges `options` into the view options (ADR 0009 §2: guides and the master grid switches, per window, not saved).
+   * Merges `options` into the view options (ADR 0009 §2, ADR 0010 §1: guides, the master grid switches and prototype wires, per window, not saved).
    * Does nothing when no value changes; otherwise redraws.
    */
   setViewOptions(options: Partial<ViewOptions>): void {
@@ -156,11 +156,13 @@ export class Renderer {
       showGuides: options.showGuides ?? cur.showGuides,
       showLayoutGrids: options.showLayoutGrids ?? cur.showLayoutGrids,
       showSquareGrids: options.showSquareGrids ?? cur.showSquareGrids,
+      prototypeWires: options.prototypeWires ?? cur.prototypeWires,
     };
     if (
       next.showGuides === cur.showGuides &&
       next.showLayoutGrids === cur.showLayoutGrids &&
-      next.showSquareGrids === cur.showSquareGrids
+      next.showSquareGrids === cur.showSquareGrids &&
+      next.prototypeWires === cur.prototypeWires
     ) {
       return;
     }
@@ -311,7 +313,10 @@ export class Renderer {
 
   private parents(): ParentIndex | undefined {
     const { doc, overlay } = this;
-    if (doc === null || (overlay.selection.length === 0 && overlay.hoverId === null)) {
+    if (
+      doc === null ||
+      (overlay.selection.length === 0 && overlay.hoverId === null && this.view.prototypeWires === 'off')
+    ) {
       return undefined;
     }
     if (this.parentsFor?.doc !== doc) {

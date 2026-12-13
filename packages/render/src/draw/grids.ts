@@ -8,7 +8,10 @@ import { GUIDE_STROKE_WIDTH, SQUARE_GRID_HIDE_CELL, SQUARE_GRID_MIN_CELL, SQUARE
 // Layout grids, square grids and ruler guides (ADR 0009): pure layout in CSS px for the screen-space overlay pass. No
 // CanvasKit types, no clip state: every line and column is intersected with its artboard and the canvas here.
 
-/** Per-window view settings that aren't saved in the file (ADR 0009 §2). */
+/** Which prototype wires the overlay draws (ADR 0010 §1): none, the selection's, or every wire on the page. */
+export type PrototypeWires = 'off' | 'selection' | 'all';
+
+/** Per-window view settings that aren't saved in the file (ADR 0009 §2, ADR 0010 §1). */
 export interface ViewOptions {
   /** View > Show/Hide Guides: artboard and page guides. */
   readonly showGuides: boolean;
@@ -16,12 +19,15 @@ export interface ViewOptions {
   readonly showLayoutGrids: boolean;
   /** Master switch over each `SquareGrid.visible`. */
   readonly showSquareGrids: boolean;
+  /** Prototype wires (Prototype mode): `'off'` in Design mode. */
+  readonly prototypeWires: PrototypeWires;
 }
 
 export const DEFAULT_VIEW_OPTIONS: ViewOptions = Object.freeze({
   showGuides: true,
   showLayoutGrids: true,
   showSquareGrids: true,
+  prototypeWires: 'off',
 });
 
 /** Past this many grid rects (and polygons) in one frame, the remaining grids are skipped (a safety cap, not a token). */

@@ -367,7 +367,12 @@ describe('Renderer', () => {
       renderer.setViewOptions({ showGuides: false });
       await renderer.whenIdle();
       expect(flush.mock.calls.length).toBeGreaterThan(0);
-      expect(renderer.viewOptions).toEqual({ showGuides: false, showLayoutGrids: true, showSquareGrids: true });
+      expect(renderer.viewOptions).toEqual({
+        showGuides: false,
+        showLayoutGrids: true,
+        showSquareGrids: true,
+        prototypeWires: 'off',
+      });
       expect(renderer.overlayLayout.guides).toEqual([]);
       expect(pixel(real, surface, 120, 100)).not.toEqual([0x00, 0xb8, 0xc8]);
       const drawn = flush.mock.calls.length;
@@ -378,6 +383,55 @@ describe('Renderer', () => {
       await renderer.whenIdle();
       expect(renderer.overlayLayout.grids).toEqual([]);
       expect(flush.mock.calls.length).toBeGreaterThan(drawn);
+    });
+
+    it('draws prototype wires only when asked: default off, equal options do not redraw, a change does', async () => {
+      const { kit, renderer, doc } = selecting();
+      const next = structuredClone(doc.doc);
+      next.nodes.b = {
+        ...structuredClone(next.nodes.ab),
+        id: 'b',
+        name: 'B',
+        children: [],
+        transform: [1, 0, 0, 1, 230, 40],
+      } as never;
+      next.pages[0]?.children.push('b');
+      (next.nodes.r as { interactions?: unknown }).interactions = [
+        {
+          id: 'i1',
+          trigger: { type: 'tap' },
+          action: { type: 'transition', destinationId: 'b', animation: 'none', easing: 'linear', duration: 0 },
+        },
+      ];
+      renderer.setDocument(next, PAGE);
+      renderer.setOverlayState({ selection: ['r'], hoverId: null });
+      await renderer.whenIdle();
+      expect(renderer.viewOptions.prototypeWires).toBe('off');
+      expect(renderer.overlayLayout.wires).toEqual([]);
+      const surface = kit.surfaces.at(-1) as Surface;
+      const flush = vi.spyOn(surface, 'flush');
+      renderer.setViewOptions({ prototypeWires: 'off' });
+      await renderer.whenIdle();
+      expect(flush).not.toHaveBeenCalled();
+      renderer.setViewOptions({ prototypeWires: 'selection' });
+      await renderer.whenIdle();
+      expect(flush.mock.calls.length).toBeGreaterThan(0);
+      expect(renderer.overlayLayout.wires.map((w) => [w.sourceId, w.destinationId])).toEqual([['r', 'b']]);
+      // Inside the arrowhead, a few px left of the tip on the destination's left edge.
+      expect(pixel(real, surface, 226, 80)).toEqual([0x14, 0x73, 0xe6]);
+      expect(renderer.hitTestOverlay({ x: 226, y: 80 })).toBeNull();
+      const drawn = flush.mock.calls.length;
+      renderer.setViewOptions({ prototypeWires: 'selection' });
+      await renderer.whenIdle();
+      expect(flush).toHaveBeenCalledTimes(drawn);
+      renderer.setOverlayState({ selection: [], hoverId: null });
+      renderer.setViewOptions({ prototypeWires: 'all' });
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.wires).toHaveLength(1);
+      expect(renderer.overlayLayout.wires[0]?.selected).toBe(false);
+      renderer.setViewOptions({ prototypeWires: 'off' });
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.wires).toEqual([]);
     });
 
     it('lets the hovered node draw an outline and the hover title state', async () => {

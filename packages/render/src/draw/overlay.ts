@@ -14,6 +14,7 @@ import {
   type ViewOptions,
 } from './grids';
 import { parseColor } from './paint';
+import { drawWires, layoutWires, type WireLayout } from './wires';
 import {
   ARTBOARD_TITLE_COLOR,
   ARTBOARD_TITLE_COLOR_HOVER,
@@ -141,6 +142,8 @@ export interface OverlayLayout {
   readonly titles: readonly ArtboardTitle[];
   readonly hover: HoverLayout | null;
   readonly selection: SelectionLayout | null;
+  /** Prototype wires in page order (ADR 0010); empty unless `view.prototypeWires` is on. */
+  readonly wires: readonly WireLayout[];
 }
 
 const ELLIPSIS = '\u2026';
@@ -415,7 +418,8 @@ function ptsAxisAligned(p: Pts): boolean {
   return flat || turned;
 }
 
-function ptsBounds(p: Pts): { x0: number; y0: number; x1: number; y1: number } {
+/** The axis-aligned bounds of a quad's four corners. */
+export function ptsBounds(p: Pts): { x0: number; y0: number; x1: number; y1: number } {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -544,7 +548,7 @@ function resolveBase(
 }
 
 /** The node's oriented box on screen: its base through the view. `null` for an unusable node. */
-function memberOf(
+export function memberOf(
   doc: BpDocument,
   parents: ParentIndex,
   pageRoots: () => ReadonlySet<NodeId>,
@@ -593,7 +597,7 @@ function memberOf(
   return { id, pts, artboard: base.artboard, locked: base.locked };
 }
 
-function pageRootSet(doc: BpDocument, pageId: Id): ReadonlySet<NodeId> {
+export function pageRootSet(doc: BpDocument, pageId: Id): ReadonlySet<NodeId> {
   return new Set(doc.pages.find((p) => p.id === pageId)?.children ?? []);
 }
 
@@ -806,6 +810,7 @@ const HANDLE_STROKE_RGBA = parseColor(HANDLE_STROKE);
 
 const GUIDE_RGBA = parseColor(GUIDE_COLOR);
 
+const NO_WIRES: readonly WireLayout[] = Object.freeze([]);
 const NO_TITLES: readonly ArtboardTitle[] = Object.freeze([]);
 const EMPTY_LAYOUT: OverlayLayout = Object.freeze({
   grids: Object.freeze([]),
@@ -813,6 +818,7 @@ const EMPTY_LAYOUT: OverlayLayout = Object.freeze({
   titles: NO_TITLES,
   hover: null,
   selection: null,
+  wires: Object.freeze([]),
 });
 
 /** Grids, then artboard guides, then page guides: one `drawOverlayRects` per grid and per guide group (ADR 0009 §4). */
@@ -906,7 +912,7 @@ function onCanvas(points: Pts, frame: FrameInfo): boolean {
 /**
  * The screen-space overlay pass, drawn after the document in CSS-px space (`scale(dpr)`, no viewport), bottom to top:
  * layout-grid columns, square-grid lines, artboard guides, page guides (ADR 0009 §1), artboard titles, the hover
- * outline, per-item outlines, the selection box, then handles (ADR 0008 §3). Returns the
+ * outline, per-item outlines, the selection box, prototype wires (ADR 0010 §4), then handles (ADR 0008 §3). Returns the
  * layout it drew, which hit testing uses so the clickable area matches the pixels. Titles need the font; selection
  * and hover don't.
  */
@@ -920,7 +926,8 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
   const guides = layoutGuides(doc, input.pageId, frame, view);
   const selection = input.selection ?? [];
   const hoverId = input.hoverId ?? null;
-  const active = selection.length > 0 || hoverId !== null;
+  const wiresOn = view.prototypeWires !== 'off';
+  const active = selection.length > 0 || hoverId !== null || wiresOn;
   const parents = active ? (input.parents ?? buildParentIndex(doc)) : undefined;
   const titles =
     input.font === null
@@ -936,10 +943,21 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
     parents === undefined ? null : layoutHover(doc, parents, input.pageId, hoverId, selection, frame, input.measure);
   const sel =
     parents === undefined ? null : layoutSelection(doc, parents, input.pageId, selection, frame, input.measure);
-  const layout: OverlayLayout = { grids, guides, titles, hover, selection: sel };
+  const wires =
+    parents === undefined || !wiresOn
+      ? NO_WIRES
+      : layoutWires(doc, parents, input.pageId, selection, frame, view.prototypeWires, input.measure);
+  const layout: OverlayLayout = { grids, guides, titles, hover, selection: sel, wires };
   const drawHover = hover !== null && onCanvasShape(hover.shape, frame);
   const drawSel = sel !== null && onCanvas(quadPts(sel.box), frame);
-  if (grids.length === 0 && guides.length === 0 && titles.length === 0 && !drawHover && !drawSel) {
+  if (
+    grids.length === 0 &&
+    guides.length === 0 &&
+    titles.length === 0 &&
+    wires.length === 0 &&
+    !drawHover &&
+    !drawSel
+  ) {
     return layout;
   }
   const { dpr } = frame;
@@ -958,6 +976,9 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
       drawShape(backend, item.shape, itemStroke);
     }
     drawShape(backend, sel.outline, { color: SELECTION_RGBA, width: strokeDevice(SELECTION_STROKE_WIDTH, dpr) / dpr });
+  }
+  drawWires(backend, wires, dpr);
+  if (sel !== null && drawSel) {
     // Corners come first in hit order and are drawn last, over the edge handles.
     for (let i = sel.handles.length - 1; i >= 0; i -= 1) {
       drawHandle(backend, sel.handles[i] as Handle, dpr);
