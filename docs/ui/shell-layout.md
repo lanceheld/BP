@@ -18,7 +18,7 @@ Tokens live in `packages/ui/src/theme/tokens.css` (the table below mirrors it). 
 
 - App bar: 40px high, full width, top. Bottom 1px separator, drawn inside the 40px (inset shadow, not a border) so the content box is a full 40px.
 - Toolbar column: 48px wide, from below the app bar to the window bottom. Right 1px separator.
-- Left panel: collapsed by default in 10a, so it takes 0px and the canvas starts at x=48. Open width (10b): 240px default, min 200px, max 400px. The element still exists in the DOM (hidden, `hidden` attribute and `display: none`) so the landmark test can find it. Left panel has a right 1px separator when open.
+- Left panel: closed by default, so it takes 0px and the canvas starts at x=48. Open width: 240px default, min 200px, max 400px (section 11). When closed the element still exists in the DOM (`hidden` attribute and `display: none`) so the landmark test can find it. Left panel has a right 1px separator when open (inside its width, border-box).
 - Inspector: 240px wide, from below the app bar to the bottom. Left 1px separator.
 - Canvas area: the remaining space (1440 - 48 - 240 = 1152 wide, 900 - 40 = 860 high at default), background `--bp-color-pasteboard`. It hosts the existing canvas component and must not scroll the page.
 - Implement with CSS grid on a root `100vw x 100vh` container: rows `var(--bp-size-app-bar-height) 1fr`; columns `toolbar | left-panel | canvas | inspector` as `var(--bp-size-toolbar-width) auto minmax(0, 1fr) var(--bp-size-inspector-width)`. Use `overflow: hidden` on the root.
@@ -45,15 +45,15 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
 
 ## 3. Empty regions
 
-- Toolbar column: empty in 10a, background `--bp-color-chrome`, 1px right separator. No placeholder content. Tools arrive with #15. Reserve a flex column with 8px top padding and 4px item gap so tool buttons (40x40 hit targets, 32px visual) can drop in.
+- Toolbar column: tools empty in 10a (the panel toggles at its bottom arrive in 10b, section 11), background `--bp-color-chrome`, 1px right separator. No placeholder content. Tools arrive with #15. Reserve a flex column with 8px top padding and 4px item gap so tool buttons (40x40 hit targets, 32px visual) can drop in.
 - Inspector, nothing selected: background `--bp-color-chrome`. Centered vertically in the upper third (padding-top 48px), horizontally centered, text in `--bp-color-text-secondary`, 12px small, center aligned, max width 200px: title line `No selection` (14px semibold, `--bp-color-text-primary`) and below it `Select an object to see its properties.` Contrast is checked below. No sections, no inputs. Real sections come with #20.
-- Left panel: empty and hidden in 10a.
+- Left panel: empty and hidden in 10a; 10b adds header and empty state when open (section 11).
 - Canvas area: hosts the existing canvas component unchanged. Add `aria-label="Design canvas"` on the `<canvas>` if not already there (#100).
 
 ## 4. Minimum window size
 
 - Minimum 960x600 (`--bp-size-min-window-width/height`). Set as the desktop window's minimum in the Tauri config (engineer task, outside the UI persona's files). On the web build, below the minimum the root keeps `min-width: 960px; min-height: 600px` and the page scrolls (browser scrollbars) rather than squashing regions.
-- Below 1100px width nothing collapses in 10a; panel auto-collapse is a 10b decision.
+- Below 1100px width nothing collapses in 10a; there is no auto-collapse (decided in 10b, section 11).
 - The canvas shrinks first: at 960x600 it is 672x560.
 
 ## 5. ARIA landmarks and test ids
@@ -76,13 +76,13 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
 | Inspector             | `<aside aria-label="Properties">` (landmark `complementary`)          | `inspector`             |
 | Inspector empty state | `<div>` inside inspector                                              | `inspector-empty`       |
 
-Notes: a `<nav>` with `role="toolbar"` overrides its role; use `<div role="toolbar">` instead to avoid the conflict (a toolbar is not a navigation landmark). The two `<aside>` elements each have a distinct label so they are distinguishable. There is exactly one `banner` and one `main`. Tabs have `aria-controls` omitted in 10a (no tab panels yet); add it when modes have panels. The hidden left panel is `hidden`, so it is excluded from the accessibility tree until 10b opens it, but the test id must still be present in the DOM (`toBeAttached`).
+Notes: a `<nav>` with `role="toolbar"` overrides its role; use `<div role="toolbar">` instead to avoid the conflict (a toolbar is not a navigation landmark). The two `<aside>` elements each have a distinct label so they are distinguishable. There is exactly one `banner` and one `main`. Tabs have `aria-controls` omitted in 10a (no tab panels yet); add it when modes have panels. The hidden left panel is `hidden`, so it is excluded from the accessibility tree while closed, but the test id must still be present in the DOM (`toBeAttached`).
 
 **E2E Layout landmarks test** asserts: each testid above is attached; `app-bar` role banner; `mode-tabs` has three `role=tab`; `mode-tab-design` has `aria-selected=true`; clicking `mode-tab-share` flips selection (share true, design false); `doc-title` has text `Untitled`; `zoom-readout` has text `100%`; `inspector-empty` is visible; at 1440x900 the bounding boxes match section 1 (app bar height 40, toolbar width 48, inspector width 240, canvas area 1152x860).
 
 ## 6. Keyboard focus and focus ring
 
-Tab order: mode tabs (a single tab stop on the selected tab, roving tabindex) -> zoom readout -> preview -> mobile preview -> toolbar (empty in 10a, skipped) -> canvas area (tabindex 0 on `main` so the canvas is reachable; the canvas itself later handles keys) -> inspector (no focusable content in 10a, skipped). Left panel is hidden so it is skipped.
+Tab order: mode tabs (a single tab stop on the selected tab, roving tabindex) -> zoom readout -> preview -> mobile preview -> toolbar (empty in 10a, skipped) -> canvas area (tabindex 0 on `main` so the canvas is reachable; the canvas itself later handles keys) -> inspector (no focusable content in 10a, skipped). Left panel is hidden so it is skipped; 10b inserts the panel toggles after the tools and the open panel's resizer before the canvas (section 11).
 
 Tablist keys (WAI-ARIA tabs, automatic activation): Left/Right move to the previous/next tab with wraparound and select it; Home/End go to first/last. Selecting by arrow key moves focus with it.
 
@@ -128,12 +128,12 @@ Light theme only in 10a. Dark would be a second `[data-theme='dark']` block over
 
 ### Spacing, radii, sizes, layers
 
-| Group              | Tokens                                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Spacing (4px base) | `--bp-space-0..7` = 0, 2, 4, 8, 12, 16, 24, 32 px                                                                |
-| Radii              | sm 2px, md 4px, lg 8px, round 9999px                                                                             |
-| Layout             | app bar 40px, toolbar 48px, left panel 240px (200-400), inspector 240px, control height 28px, min window 960x600 |
-| Z-index            | canvas 0, panel 10, app bar 20, popover 100, modal 200, toast 300                                                |
+| Group              | Tokens                                                                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spacing (4px base) | `--bp-space-0..7` = 0, 2, 4, 8, 12, 16, 24, 32 px                                                                                                                                                      |
+| Radii              | sm 2px, md 4px, lg 8px, round 9999px                                                                                                                                                                   |
+| Layout             | app bar 40px, toolbar 48px, left panel 240px (200-400), inspector 240px, control height 28px, min window 960x600; panel header 40px, panel toggle 40 hit / 32 visual, resizer hit 8px, resize step 8px |
+| Z-index            | canvas 0, panel 10, app bar 20, popover 100, modal 200, toast 300                                                                                                                                      |
 
 ## 9. Contrast (WCAG AA, computed)
 
@@ -158,7 +158,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 
 ## 10. Deferred
 
-- 10b: left panel toggle (Assets / Layers / Plugins from the bottom of the toolbar), resize and collapse, persistence across reload, auto-collapse rules.
+- 10b: left panel, specified in section 11.
 - 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes.
 - 10d: Windows hamburger variant (#11), baseline screenshots at 1440x900.
 - 10e: side-by-side comparison and sign-off (#56).
@@ -176,3 +176,77 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - Text sizes (14/12) and tab weight (600).
 - Zoom readout box width and caret style.
 - Minimum window size (960x600).
+- Left panel (10b): toggle order and position, the three shortcuts (section 11.2), active-open treatment, panel header height (40px), double-click reset to 240px, resizer behavior (no snap-to-collapse).
+
+## 11. Left panel (slice 10b)
+
+Supersedes the 10a statements that the left panel is always hidden. Tokens added to `tokens.css`: `--bp-size-panel-toggle-hit: 40px`, `--bp-size-panel-toggle-visual: 32px`, `--bp-size-left-panel-header-height: 40px`, `--bp-size-left-panel-resizer-hit: 8px`, `--bp-size-left-panel-step: 8px`, `--bp-size-panel-toggle-indicator: 2px`. Existing: `--bp-size-left-panel-width/min/max`.
+
+### 11.1 Panel toggle buttons
+
+- Placement: the toolbar column wrapper (no role, 48px wide, full height) holds the existing `role="toolbar"` tools div (`toolbar` testid, grows, keeps 8px top padding) and, after it, a `<div role="group" aria-label="Panel toggles" data-testid="panel-toggles">` pinned to the bottom (`margin-top: auto`, padding-bottom 8px, gap 4px, centered). Toggles are not inside the tools toolbar, so arrow-key roving there is unaffected.
+- Order top to bottom: Assets, Layers, Plugins. Ids `assets`, `layers`, `plugins`.
+- Each button: 40x40 hit area, 32x32 visual (hit area is the button; the visual is a 32x32 box with `--bp-radius-md` centered inside it via padding), `type="button"`. Accessible names: `Assets`, `Layers`, `Plugins` (also `title` for the hover tooltip). `data-testid`: `panel-toggle-assets`, `panel-toggle-layers`, `panel-toggle-plugins`.
+- Semantics: toggle buttons with `aria-pressed="true|false"` and `aria-controls="left-panel"` (give the aside `id="left-panel"`). Not tabs: the panel can be fully closed (a tablist always has a selected tab), they live in a toolbar column not beside their panel,. Each button is its own tab stop (no roving).
+- Temporary glyphs (icons are 10c): a single aria-hidden letter, `A`, `L`, `P`, 14px semibold, centered. 10c replaces the letter with an original SVG; the button, names and test ids do not change.
+- States (visual box): rest transparent, text `--bp-color-text-secondary`; hover background `--bp-color-chrome-hover`, text primary; pressed (`:active`) background `--bp-color-chrome-pressed`; active-open (`aria-pressed="true"`) background `--bp-color-chrome-raised`, text primary, plus a 2px `--bp-color-accent` indicator bar on the toolbar column's left edge, 32px tall, centered on the button (the same accent language as the active mode tab); focus-visible ring per section 6 with offset `-2px` (inside the 40px hit box so the column does not clip it). Active-open + hover keeps the raised fill. All text pairs pass AA (section 9).
+
+### 11.2 Behavior
+
+- State: `openPanel: 'assets' | 'layers' | 'plugins' | null` and `width` (px). Default `null` and 240.
+- Click a closed panel's button: open it (the previous one, if any, closes). Click the open panel's button: close (`null`). Only one panel is open at a time. Closing keeps `width`, and reopening restores it. All three panels share one width.
+- Shortcuts: XD documents Layers as Cmd/Ctrl+Y, Assets as Cmd/Ctrl+Shift+Y and Plugins as Cmd/Ctrl+Shift+P, from our reading of its public shortcut list; we are not certain, **Lance to verify (and Windows Ctrl+Y vs redo)**. Decision: shortcuts are deferred to the keymap work, not 10b. The state hook exposes `togglePanel(id)` so the keymap can call it. 10b buttons may show no shortcut in the tooltip.
+- Focus: opening or closing by button leaves focus on that button (no focus move into the panel). Switching panels keeps focus on the clicked button. Focus is never lost: the panel is not focus-trapped and closing it while focus is inside (only possible later via the shortcut) moves focus to that panel's toggle button.
+- Tab order: tools -> Assets -> Layers -> Plugins toggles -> (panel, when open: the resizer; panel content has no focusables in 10b) -> canvas area. The header title is not focusable.
+
+### 11.3 Panel content (10b)
+
+- Open panel: `<aside id="left-panel" aria-label="Panels" keep the 10a label. When closed it is `hidden`.
+- Header (`data-testid="left-panel-header"`): 40px high, horizontal padding 12px, bottom 1px separator (inset), contains `<h2 data-testid="left-panel-title">` with the panel name (`Assets`, `Layers`, `Plugins`), panel-heading type (12/16, 600, 0.02em), `--bp-color-text-primary`, vertically centered, single line ellipsis.
+- Body (`data-testid="left-panel-body"`): fills the rest, `overflow: hidden` in 10b. Empty state `data-testid="left-panel-empty"`: padding-top 24px, centered, small type (12/16), `--bp-color-text-secondary`, text `<Title> will appear here.` (e.g. `Layers will appear here.`). No other content; real panels are later issues.
+- Panel box: `position: relative; width: var(--bp-left-panel-current)` (inline custom property set from state); `box-sizing: border-box`; right separator inside the width; `z-index: var(--bp-z-panel)` so the resizer hit area overlaps the canvas.
+
+### 11.4 Resize and collapse
+
+- Splitter: `<div role="separator" aria-orientation="vertical" aria-label="Resize panel" aria-valuenow={width} aria-valuemin="200" aria-valuemax="400" tabIndex={0} data-testid="left-panel-resizer">` as the last child of the panel (so it renders only when open). Absolutely positioned on the right edge, full height, `--bp-size-left-panel-resizer-hit` (8px) wide, centered on the 1px separator (4px inside the panel, 4px over the canvas), transparent, `cursor: col-resize`, `touch-action: none`. Hover and dragging: a 2px accent line over the separator (`--bp-color-accent`); focus-visible: the same 2px line plus no outline needed (the line is the visible indicator, 4.2:1 on chrome). Pressed/dragging also sets `cursor: col-resize` and `user-select: none` on the document for the duration.
+- Pointer: `pointerdown` captures the pointer; width = `clientX - panelLeft` (panel left edge measured at drag start, 48 in practice), rounded to integer, clamped to 200-400, applied live. Dragging past the limits stays clamped; there is no snap-to-collapse (closing is only via the toggle button). `pointerup`/`pointercancel` ends the drag and persists once.
+- Keyboard (separator focused): Left/Right change width by 8px (Shift = 32px), Home = 200, End = 400, all clamped; `aria-valuenow` follows. Enter or double-click resets to 240.
+- Double-click on the splitter: reset to 240 (the default).
+- Auto-collapse: none. The canvas shrinks to whatever remains; at the 960px minimum window with the maximum panel it is 960 - 48 - 400 - 240 = 272px wide (still usable). Below 960 the web build scrolls (section 4).
+- Grid: the second column stays `auto`; the open panel sets the width through its own inline width, the closed panel is `display: none` (0px). The canvas is `minmax(0, 1fr)`, so it shrinks.
+
+### 11.5 Persistence
+
+- Per-installation UI preference, not part of any document. Storage: `localStorage` key `bp.ui.leftPanel` (works in the web build and the Tauri webview).
+- Value: JSON `{"v":1,"open":"layers","width":240}`; `open` is `"assets" | "layers" | "plugins" | null`.
+- Read once synchronously on first render (lazy state initializer, no flash of the default). Write on every committed change: toggle click, keyboard step, end of a drag (not on every pointermove).
+- Invalid input falls back per field: unparsable JSON, wrong `v`, or non-object returns defaults (`null`, 240); unknown `open` becomes `null`; non-finite or non-numeric `width` becomes 240; out-of-range `width` is clamped to 200-400 (and rounded). Never throws.
+- All `localStorage` access (get, set, and `window.localStorage` itself, which can throw under blocked storage) is in try/catch; on failure the UI works with in-memory state only.
+- Implement the parse/serialize/clamp and a `togglePanel` reducer as pure functions in a small module so they unit test without the DOM.
+
+### 11.6 Layout expectations at 1440x900 (E2E)
+
+| State                  | toolbar column | left panel | canvas area | inspector |
+| ---------------------- | -------------- | ---------- | ----------- | --------- |
+| closed (default)       | 48 x 860       | not shown  | 1152 x 860  | 240 x 860 |
+| Layers open at 240     | 48 x 860       | 240 x 860  | 912 x 860   | 240 x 860 |
+| Layers open at 400 max | 48 x 860       | 400 x 860  | 752 x 860   | 240 x 860 |
+
+The three toggle buttons are 40x40 each, 4px apart, horizontally centered in the 48px column (x = 4), the last one's bottom edge 8px above the window bottom (y bottom = 892).
+
+### 11.7 Tests
+
+E2E (`e2e/shell.spec.ts`), **Panel toggle and resize persist across reload**:
+
+1. Fresh storage: `left-panel` attached and not visible, all three toggles `aria-pressed=false`, canvas 1152x860.
+2. Click `panel-toggle-layers`: `left-panel` visible, 240 wide, `left-panel-title` text `Layers`, toggle `aria-pressed=true`, canvas 912x860, focus remains on the toggle.
+3. Click `panel-toggle-assets`: title `Assets`, assets pressed, layers not pressed (only one open).
+4. Click `panel-toggle-assets` again: panel hidden, canvas 1152 wide.
+5. Open Layers, drag `left-panel-resizer` +100px: panel width 340 (+/-1), `aria-valuenow` 340; drag far past the edge to the right: 400; far to the left: 200.
+6. Keyboard: focus the resizer, ArrowRight, width 208; Home 200; End 400; double-click resets 240.
+7. Set width 320, `page.reload()`: Layers still open, width 320, `panel-toggle-layers` pressed, canvas 1440-48-320-240 wide.
+8. Close the panel, reload: stays closed; reopen: width is still 320.
+9. Corrupt storage (`localStorage.setItem('bp.ui.leftPanel','{nope')` or `{"v":1,"open":"x","width":9999}` before reload): defaults for the first (closed, 240), and closed with width 400 for the second.
+10. Tab order: Tab from the last tool/preview area reaches Assets, Layers, Plugins toggles in order, then (panel open) the resizer, then canvas area.
+
+Unit (pure module): parse missing/garbage/wrong version/unknown open/NaN/string width/out-of-range (clamps 100 -> 200, 999 -> 400)/valid round-trip; serialize shape; `togglePanel` (closed to open, open to other, same to closed); `clampWidth` and `stepWidth` (8, shift 32, Home, End); a component test that storage throwing (`getItem`/`setItem` mocked to throw) still renders and toggles.
