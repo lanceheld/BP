@@ -1,5 +1,5 @@
 import type { BlendMode, Matrix } from '@bp/model';
-import type { Canvas, CanvasKit, ImageFilter, Paint, Path } from 'canvaskit-wasm';
+import type { Canvas, CanvasKit, ImageFilter, Paint, Path, TextBlob } from 'canvaskit-wasm';
 import type {
   DrawBackend,
   FilterSpec,
@@ -9,9 +9,11 @@ import type {
   ShaderSpec,
   ShadowSpec,
   ShapeSpec,
+  TextSpec,
 } from '../draw/backend';
 import type { PathCommand } from '../geometry/path-data';
 import type { Rect } from '../matrix';
+import type { ChromeFont } from './chrome-font';
 
 interface Deletable {
   delete(): void;
@@ -42,8 +44,30 @@ interface CachedPath {
   used: boolean;
 }
 
+interface CachedBlob {
+  readonly blob: TextBlob;
+  used: boolean;
+}
+
 /** Cached paths beyond this many are dropped after a frame when the frame didn't use them. */
 const PATH_CACHE_SOFT_LIMIT = 512;
+/** The same rule for text blobs, keyed by the final (already truncated) string (ADR 0007 §3). */
+const BLOB_CACHE_SOFT_LIMIT = 256;
+
+/** Drops the entries a frame didn't use once the cache is over `limit`, then clears the marks for the next frame. */
+function sweep<K, V extends { used: boolean }>(cache: Map<K, V>, limit: number, drop: (v: V) => void): void {
+  if (cache.size > limit) {
+    for (const [key, entry] of cache) {
+      if (!entry.used) {
+        drop(entry);
+        cache.delete(key);
+      }
+    }
+  }
+  for (const entry of cache.values()) {
+    entry.used = false;
+  }
+}
 
 /** A {@link DrawBackend} over a CanvasKit `Canvas`. Make one per surface; call `begin`/`end` around each frame. */
 export class CanvasKitBackend implements DrawBackend {
@@ -52,6 +76,8 @@ export class CanvasKitBackend implements DrawBackend {
   /** How many canvas saves each open `save`/`saveLayer` made, innermost last. */
   private depths: number[] = [];
   private readonly paths = new Map<object, CachedPath>();
+  private readonly blobs = new Map<string, CachedBlob>();
+  private chromeFont: ChromeFont | null = null;
 
   constructor(private readonly ck: CanvasKit) {}
 
@@ -68,31 +94,42 @@ export class CanvasKitBackend implements DrawBackend {
       object.delete();
     }
     this.frameObjects = [];
-    if (this.paths.size > PATH_CACHE_SOFT_LIMIT) {
-      for (const [key, entry] of this.paths) {
-        if (!entry.used) {
-          entry.path.delete();
-          this.paths.delete(key);
-        }
-      }
-    }
-    for (const entry of this.paths.values()) {
-      entry.used = false;
-    }
+    sweep(this.paths, PATH_CACHE_SOFT_LIMIT, (e) => e.path.delete());
+    sweep(this.blobs, BLOB_CACHE_SOFT_LIMIT, (e) => e.blob.delete());
   }
 
-  /** CanvasKit objects still alive: this frame's plus the path cache. A leak test reads it. */
+  /** CanvasKit objects still alive: this frame's plus the path and text blob caches. A leak test reads it. */
   get liveObjects(): number {
-    return this.frameObjects.length + this.paths.size;
+    return this.frameObjects.length + this.paths.size + this.blobs.size;
   }
 
-  /** Deletes everything, including the cached paths. */
+  /**
+   * The font `drawText` uses; `null` makes `drawText` a no-op. The caller owns the font and disposes it after
+   * replacing it here. Blobs made with the old font are deleted.
+   */
+  setChromeFont(font: ChromeFont | null): void {
+    if (font !== this.chromeFont) {
+      this.clearBlobs();
+      this.chromeFont = font;
+    }
+  }
+
+  /** Deletes everything, including the cached paths and blobs. */
   dispose(): void {
     this.end();
     for (const entry of this.paths.values()) {
       entry.path.delete();
     }
     this.paths.clear();
+    this.clearBlobs();
+    this.chromeFont = null;
+  }
+
+  private clearBlobs(): void {
+    for (const entry of this.blobs.values()) {
+      entry.blob.delete();
+    }
+    this.blobs.clear();
   }
 
   private get c(): Canvas {
@@ -211,6 +248,30 @@ export class CanvasKitBackend implements DrawBackend {
         this.c.drawPath(this.pathFor(s), paint);
         break;
     }
+  }
+
+  drawText(t: TextSpec): void {
+    const font = this.chromeFont;
+    if (font === null || t.text === '') {
+      return;
+    }
+    const c = this.c;
+    let entry = this.blobs.get(t.text);
+    if (entry === undefined) {
+      // From the measured glyphs, so the drawn width is the measured width.
+      const blob = this.ck.TextBlob.MakeFromGlyphs(Array.from(font.glyphs(t.text)), font.font);
+      if (blob === null) {
+        return;
+      }
+      entry = { blob, used: true };
+      this.blobs.set(t.text, entry);
+    }
+    entry.used = true;
+    const paint = this.track(new this.ck.Paint());
+    paint.setAntiAlias(true);
+    const [r, g, b, a] = t.color;
+    paint.setColor(this.ck.Color4f(r, g, b, a));
+    c.drawTextBlob(entry.blob, t.x, t.baseline, paint);
   }
 
   private blendMode(mode: BlendMode) {

@@ -2,7 +2,7 @@ import { solidPaint } from '@bp/model';
 import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeKit, FakeCanvas } from './canvaskit/fake-surfaces';
-import { loadNodeCanvasKit } from './canvaskit/node-canvaskit';
+import { loadNodeCanvasKit, loadNodeChromeFont } from './canvaskit/node-canvaskit';
 import { Renderer } from './renderer';
 import { fill, makeDoc, PAGE, translateM } from './test-helpers';
 
@@ -182,5 +182,87 @@ describe('Renderer', () => {
     renderer.resize(50, 50, 1);
     renderer.setDocument(doc.doc, PAGE);
     await expect(renderer.whenIdle()).resolves.toBeUndefined();
+  });
+
+  describe('artboard titles', () => {
+    function titled() {
+      const kit = fakeKit(real, true);
+      const canvas = new FakeCanvas();
+      const renderer = Renderer.create(kit.ck, canvas as unknown as HTMLCanvasElement);
+      const doc = makeDoc();
+      doc.add('artboard', 'ab', { name: 'Artboard', width: 100, height: 40, transform: translateM(10, 30) });
+      renderer.resize(140, 80, 1);
+      renderer.setDocument(doc.doc, PAGE);
+      return { kit, renderer };
+    }
+
+    /** Pixels in the title strip clearly darker than the pasteboard. */
+    function inkInStrip(surface: Surface): number {
+      let ink = 0;
+      for (let y = 12; y < 30; y += 1) {
+        for (let x = 10; x < 110; x += 1) {
+          if ((pixel(real, surface, x, y)[0] as number) < 0xc0) {
+            ink += 1;
+          }
+        }
+      }
+      return ink;
+    }
+
+    it('skips titles until the chrome font is set, then redraws with them', async () => {
+      const { kit, renderer } = titled();
+      await renderer.whenIdle();
+      expect(renderer.hasChromeFont).toBe(false);
+      expect(renderer.overlayTitles).toEqual([]);
+      expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBe(0);
+
+      renderer.setChromeFont(loadNodeChromeFont());
+      expect(renderer.hasChromeFont).toBe(true);
+      await renderer.whenIdle();
+      expect(renderer.overlayTitles.map((t) => [t.id, t.text, t.x, t.baseline])).toEqual([['ab', 'Artboard', 10, 24]]);
+      expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBeGreaterThan(40);
+      // Nothing is drawn below the baseline's descent: the artboard's own white starts at y = 30.
+      expect(pixel(real, kit.surfaces.at(-1) as Surface, 60, 31)).toEqual([255, 255, 255]);
+
+      renderer.setChromeFont(null);
+      await renderer.whenIdle();
+      expect(renderer.overlayTitles).toEqual([]);
+      expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBe(0);
+    });
+
+    it('hit tests the title the last frame drew', async () => {
+      const { renderer } = titled();
+      renderer.setChromeFont(loadNodeChromeFont());
+      await renderer.whenIdle();
+      expect(renderer.hitTestOverlay({ x: 20, y: 20 })).toEqual({ kind: 'artboardTitle', id: 'ab' });
+      expect(renderer.hitTestOverlay({ x: 20, y: 30 })).toBeNull();
+      expect(renderer.hitTestOverlay({ x: 130, y: 20 })).toBeNull();
+    });
+
+    it('warns once and leaves titles off for bytes that are not a font', async () => {
+      const { renderer } = titled();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      renderer.setChromeFont(new Uint8Array([1, 2, 3]).buffer);
+      await renderer.whenIdle();
+      expect(warn).toHaveBeenCalledOnce();
+      expect(renderer.hasChromeFont).toBe(false);
+      expect(renderer.overlayTitles).toEqual([]);
+    });
+
+    it('keeps the font through a context loss and frees it on dispose', async () => {
+      const { kit, renderer } = titled();
+      renderer.setChromeFont(loadNodeChromeFont());
+      await renderer.whenIdle();
+      const canvas = renderer.element;
+      canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+      canvas.dispatchEvent(new Event('webglcontextrestored'));
+      await renderer.whenIdle();
+      expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBeGreaterThan(40);
+      renderer.dispose();
+      expect(renderer.hasChromeFont).toBe(false);
+      expect(renderer.overlayTitles).toEqual([]);
+      renderer.setChromeFont(loadNodeChromeFont());
+      expect(renderer.hasChromeFont).toBe(false);
+    });
   });
 });

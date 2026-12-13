@@ -1,11 +1,14 @@
 // Run with `pnpm vitest bench --run packages/render --silent=false`. Not part of `pnpm test`.
 // Budgets from ADR 0005: under 2 ms per frame on the CPU side at fit-to-screen, under 0.5 ms zoomed in so that
 // about 1% of the leaves are visible. The backend does nothing, so this measures the scene walk and the cull.
+// Overlay budgets from ADR 0007: drawOverlay at most 0.2 ms at fit-to-screen with warm caches, and at most 1 ms on a
+// zoom frame where every visible title is truncated again (advances cached, arithmetic only).
 import { describe, test } from 'vitest';
 import { multiply, rotate, translate } from '../matrix';
 import { fill, makeDoc, PAGE, stroke } from '../test-helpers';
 import type { DrawBackend, FrameInfo } from './backend';
 import { drawScene } from './draw-scene';
+import { drawOverlay, type OverlayFont } from './overlay';
 
 const noop: DrawBackend = {
   save() {},
@@ -17,6 +20,7 @@ const noop: DrawBackend = {
   saveLayer() {},
   backdropBlur() {},
   drawShape() {},
+  drawText() {},
 };
 
 function scene(artboards = 50, perBoard = 100) {
@@ -63,6 +67,62 @@ describe('drawScene, 5k leaves, no-op backend', () => {
         drawScene(noop, t.doc, PAGE, frame);
       }).run();
       console.log(`${name}: mean ${result.latency.mean.toFixed(4)} ms`);
+    });
+  }
+});
+
+/** Like ChromeFont: advances cached per string, so warm frames only do arithmetic. */
+function fakeFont(): OverlayFont {
+  const cache = new Map<string, Float32Array>();
+  return {
+    advances(text) {
+      let a = cache.get(text);
+      if (a === undefined) {
+        a = Float32Array.from(Array.from(text, () => 6));
+        cache.set(text, a);
+      }
+      return a;
+    },
+  };
+}
+
+describe('drawOverlay (artboard titles), fake font, no-op backend', () => {
+  const cases = {
+    '50 artboards, fit to screen': { boards: 50, frame: FRAMES['fit to screen'] as FrameInfo },
+    '500 artboards, fit to screen': {
+      boards: 500,
+      frame: { viewport: { zoom: 0.07, panX: 0, panY: 0 }, dpr: 1, cssWidth: 1440, cssHeight: 900 },
+    },
+  };
+  for (const [name, { boards, frame }] of Object.entries(cases)) {
+    test(name, async ({ bench }) => {
+      const t = scene(boards, 0);
+      const font = fakeFont();
+      const input = { doc: t.doc, pageId: PAGE, frame, font };
+      drawOverlay(noop, input); // warm the caches
+      const result = await bench(name, () => {
+        drawOverlay(noop, input);
+      }).run();
+      console.log(`${name}: mean ${result.latency.mean.toFixed(4)} ms`);
+    });
+    const zooming = `${name}, zooming (every title truncated again)`;
+    test(zooming, async ({ bench }) => {
+      const t = scene(boards, 0);
+      const font = fakeFont();
+      drawOverlay(noop, { doc: t.doc, pageId: PAGE, frame, font });
+      let step = 0;
+      const result = await bench(name, () => {
+        step = (step + 1) % 50;
+        // A different width every frame; the titles stay visible and too long, so each one is cut again.
+        const zoom = frame.viewport.zoom * (1 + step * 0.004);
+        drawOverlay(noop, {
+          doc: t.doc,
+          pageId: PAGE,
+          frame: { ...frame, viewport: { ...frame.viewport, zoom } },
+          font,
+        });
+      }).run();
+      console.log(`${name}, zooming: mean ${result.latency.mean.toFixed(4)} ms`);
     });
   }
 });

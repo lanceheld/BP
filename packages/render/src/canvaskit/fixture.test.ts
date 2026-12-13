@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { drawScene } from '../draw/draw-scene';
+import { drawOverlay } from '../draw/overlay';
+import { ChromeFont } from './chrome-font';
 import { CanvasKitBackend } from './ck-backend';
-import { loadNodeCanvasKit } from './node-canvaskit';
+import { loadNodeCanvasKit, loadNodeChromeFont } from './node-canvaskit';
 
 // The E2E fixture and its pixel samples (e2e/render.spec.ts checks the same points in a real browser). Drawing
 // it on a CPU surface here keeps the samples honest without a browser.
@@ -32,7 +34,7 @@ describe('e2e fixture render-basic.bp', () => {
   });
 
   for (const dpr of [1, 2]) {
-    it(`draws every sample point correctly at ${dpr}x`, () => {
+    it(`draws every sample point and the artboard title correctly at ${dpr}x`, () => {
       if (!result.ok) {
         throw new Error('fixture does not load');
       }
@@ -40,13 +42,14 @@ describe('e2e fixture render-basic.bp', () => {
       const height = 900;
       const surface = ck.MakeSurface(width * dpr, height * dpr) as Surface;
       const backend = new CanvasKitBackend(ck);
+      const font = ChromeFont.fromData(ck, loadNodeChromeFont());
+      backend.setChromeFont(font);
       backend.begin(surface.getCanvas());
-      drawScene(backend, result.doc, result.doc.pages[0]?.id ?? '', {
-        viewport: spec.viewport,
-        dpr,
-        cssWidth: width,
-        cssHeight: height,
-      });
+      const frame = { viewport: spec.viewport, dpr, cssWidth: width, cssHeight: height };
+      const pageId = result.doc.pages[0]?.id ?? '';
+      drawScene(backend, result.doc, pageId, frame);
+      // The title, as in the app (the samples are all below it).
+      const titles = drawOverlay(backend, { doc: result.doc, pageId, frame, font });
       surface.flush();
       const info = {
         width: width * dpr,
@@ -57,6 +60,7 @@ describe('e2e fixture render-basic.bp', () => {
       };
       const pixels = surface.getCanvas().readPixels(0, 0, info) as Uint8Array;
       backend.dispose();
+      font?.dispose();
       surface.delete();
       const failures: string[] = [];
       for (const s of spec.samples) {
@@ -69,6 +73,24 @@ describe('e2e fixture render-basic.bp', () => {
         }
       }
       expect(failures).toEqual([]);
+
+      // The same title check as e2e/render.spec.ts: ink inside the title box, pasteboard 4 px left of it.
+      expect(titles.map((t) => [t.text, t.x, t.baseline])).toEqual([['Artboard', 75, 59]]);
+      const box = titles[0]?.box ?? { x: 0, y: 0, width: 0, height: 0 };
+      const rgb = (x: number, y: number) => {
+        const i = (Math.floor(y * dpr) * info.width + Math.floor(x * dpr)) * 4;
+        return [pixels[i], pixels[i + 1], pixels[i + 2]];
+      };
+      let ink = 0;
+      for (let y = box.y; y < box.y + box.height; y += 1 / dpr) {
+        for (let x = box.x; x < box.x + box.width; x += 1 / dpr) {
+          if ((rgb(x, y)[0] as number) < 0xe5 - 40) {
+            ink += 1;
+          }
+        }
+      }
+      expect(ink).toBeGreaterThan(30 * dpr * dpr);
+      expect(rgb(box.x - 4, box.y + box.height / 2)).toEqual([0xe5, 0xe5, 0xe5]);
     });
   }
 });

@@ -19,6 +19,15 @@ declare global {
       loadDocument(json: string): void;
       setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
       whenIdle(): Promise<void>;
+      overlayTitles(): {
+        id: string;
+        text: string;
+        x: number;
+        baseline: number;
+        width: number;
+        box: { x: number; y: number; width: number; height: number };
+      }[];
+      hitTestOverlay(x: number, y: number): string | null;
       backendKind(): string;
       backendNote(): string;
       readPixel(x: number, y: number): number[] | null;
@@ -98,6 +107,36 @@ async function expectSamples(page: Page, dpr: number): Promise<void> {
   });
 }
 
+const PASTEBOARD = [0xe5, 0xe5, 0xe5];
+
+/**
+ * The fixture's artboard title (ADR 0007): laid out where the spec puts it, drawn with ink inside its box (anti-aliased
+ * text isn't sampled pixel by pixel), pasteboard just left of it, and hit-testable.
+ */
+async function expectTitle(page: Page, dpr: number): Promise<void> {
+  await page.evaluate(() => window.__bpTest?.whenIdle());
+  const titles = (await page.evaluate(() => window.__bpTest?.overlayTitles())) ?? [];
+  // Artboard at document (100, 100), zoom 1.25, pan (-50, -60): top-left at (75, 65), baseline 6 px above.
+  expect(titles.map((t) => [t.id, t.text, t.x, t.baseline])).toEqual([['board', 'Artboard', 75, 59]]);
+  const box = titles[0]?.box ?? { x: 0, y: 0, width: 0, height: 0 };
+  const points: { x: number; y: number }[] = [];
+  for (let y = Math.ceil(box.y * dpr); y < Math.floor((box.y + box.height) * dpr); y += 1) {
+    for (let x = Math.ceil(box.x * dpr); x < Math.floor((box.x + box.width) * dpr); x += 1) {
+      points.push({ x, y });
+    }
+  }
+  const left = { x: Math.floor((box.x - 4) * dpr), y: Math.floor((box.y + box.height / 2) * dpr) };
+  const colors = await samplePng(page, await page.getByTestId('canvas').screenshot(), [...points, left]);
+  const ink = colors.slice(0, -1).filter((c) => (c[0] as number) < 0xe5 - 40).length;
+  expect(ink).toBeGreaterThan(30 * dpr * dpr);
+  const leftColor = colors.at(-1) ?? [];
+  expect(leftColor.every((v, i) => Math.abs(v - (PASTEBOARD[i] as number)) <= spec.tolerance)).toBe(true);
+  expect(await page.evaluate(() => window.__bpTest?.hitTestOverlay(80, 55))).toBe('board');
+  // The artboard's top edge belongs to the artboard, not the title.
+  expect(await page.evaluate(() => window.__bpTest?.hitTestOverlay(80, 66))).toBeNull();
+  expect(pageErrors.get(page)).toEqual([]);
+}
+
 for (const dpr of [1, 2]) {
   test.describe(`renderer at ${dpr}x`, () => {
     test.use({ deviceScaleFactor: dpr });
@@ -113,6 +152,16 @@ for (const dpr of [1, 2]) {
     test('draws the fixture (forced software renderer)', async ({ page }) => {
       expect(await open(page, URL_SOFTWARE)).toBe('software');
       await expectSamples(page, dpr);
+    });
+
+    test('draws the artboard title (default backend)', async ({ page }) => {
+      await open(page, URL_DEFAULT);
+      await expectTitle(page, dpr);
+    });
+
+    test('draws the artboard title (forced software renderer)', async ({ page }) => {
+      expect(await open(page, URL_SOFTWARE)).toBe('software');
+      await expectTitle(page, dpr);
     });
 
     test('sizes the canvas buffer to the CSS size times the pixel ratio', async ({ page }) => {

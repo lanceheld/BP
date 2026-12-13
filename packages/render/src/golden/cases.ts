@@ -8,14 +8,21 @@ import {
   type Stroke,
 } from '@bp/model';
 import { multiply, rotate, translate } from '../matrix';
+import type { Viewport } from '../viewport';
 import { makeDoc, type TestDoc } from '../test-helpers';
 
-/** One golden image: a document drawn at `width` x `height` (96 x 96 by default) at zoom 1 and DPR 1. */
+/** One golden image: a document drawn at `width` x `height` CSS px (96 x 96 by default), by default at zoom 1 and DPR 1. */
 export interface GoldenCase {
   /** The file name in `goldens/` without `.png`. */
   readonly name: string;
   readonly width?: number;
   readonly height?: number;
+  /** Draw the screen-space overlay (artboard titles, bundled font) too. Off by default, so older cases don't change. */
+  readonly overlay?: boolean;
+  /** Device pixel ratio; the image is (width × dpr) x (height × dpr) pixels. Default 1. */
+  readonly dpr?: number;
+  /** Default: zoom 1, no pan. */
+  readonly viewport?: Viewport;
   build(): BpDocument;
   /** pixelmatch color distance, 0..1 (default 0.05). An override needs a comment saying why. */
   readonly threshold?: number;
@@ -23,7 +30,8 @@ export interface GoldenCase {
   readonly maxDiffPixels?: number;
 }
 
-// ---- Small builders: everything has fixed ids and no text or images, so renders are reproducible. ----
+// ---- Small builders: everything has fixed ids and no images, and text only comes from the bundled font, so renders
+// are reproducible. ----
 
 const RED = '#e03030ff';
 const BLUE = '#2060e0ff';
@@ -601,4 +609,43 @@ const EFFECTS: GoldenCase[] = [
   },
 ];
 
-export const GOLDEN_CASES: readonly GoldenCase[] = [...NODES, ...FILLS, ...STROKES, ...BLENDS, ...EFFECTS];
+// ---- Artboard titles (ADR 0007): the overlay pass with the bundled Source Sans 3 ----
+
+function titled(t: TestDoc, id: string, name: string, x: number, y: number, width: number, height: number): void {
+  t.add('artboard', id, { name, width, height, transform: [1, 0, 0, 1, x, y], fills: fills(WHITE), strokes: [] });
+}
+
+const TITLE_SIZE = { width: 160, height: 64, overlay: true } as const;
+
+const TITLES: GoldenCase[] = [
+  { name: 'title-basic', ...TITLE_SIZE, build: one((t) => titled(t, 'ab', 'Artboard 1', 8, 28, 144, 30)) },
+  {
+    name: 'title-truncated',
+    ...TITLE_SIZE,
+    build: one((t) => titled(t, 'ab', 'iPhone 15 Pro Max – Home screen', 8, 28, 72, 30)),
+  },
+  {
+    // Zoom 0.5: the text keeps its size, and the half-width artboard cuts it shorter.
+    name: 'title-zoom-out',
+    ...TITLE_SIZE,
+    viewport: { zoom: 0.5, panX: 0, panY: 0 },
+    build: one((t) => titled(t, 'ab', 'Desktop – Landing page', 16, 56, 200, 60)),
+  },
+  {
+    name: 'title-dpr2',
+    ...TITLE_SIZE,
+    dpr: 2,
+    build: one((t) => titled(t, 'ab', 'Artboard 1', 8, 28, 144, 30)),
+  },
+  {
+    // Cyrillic and Vietnamese have glyphs; the CJK character draws as the .notdef box (no fallback font, ADR 0007 §7).
+    name: 'title-scripts',
+    ...TITLE_SIZE,
+    build: one((t) => {
+      titled(t, 'ru', 'Главная', 8, 28, 64, 30);
+      titled(t, 'vi', 'Tiếng Việt 中', 80, 28, 72, 30);
+    }),
+  },
+];
+
+export const GOLDEN_CASES: readonly GoldenCase[] = [...NODES, ...FILLS, ...STROKES, ...BLENDS, ...EFFECTS, ...TITLES];

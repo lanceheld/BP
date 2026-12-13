@@ -2,6 +2,7 @@ import type { BpDocument, Id } from '@bp/model';
 import {
   DEFAULT_VIEWPORT,
   loadCanvasKit,
+  loadChromeFont,
   Renderer,
   type CanvasKit,
   type RendererOptions,
@@ -17,6 +18,8 @@ type Status = 'loading' | 'ready' | 'error';
 export interface CanvasViewProps {
   /** Loads CanvasKit. Tests inject one that never resolves or fails; defaults to {@link loadCanvasKit}. */
   readonly load?: () => Promise<CanvasKit>;
+  /** Loads the bundled chrome font (artboard titles); a test seam, defaults to {@link loadChromeFont}. */
+  readonly loadFont?: () => Promise<ArrayBuffer>;
   /** Makes the renderer for a loaded CanvasKit; a test seam, defaults to `Renderer.create`. */
   readonly createRenderer?: (ck: CanvasKit, canvas: HTMLCanvasElement, options: RendererOptions) => Renderer;
   readonly doc?: BpDocument;
@@ -31,6 +34,7 @@ function defaultCreate(ck: CanvasKit, canvas: HTMLCanvasElement, options: Render
 /** The canvas: it paints at once, then CanvasKit loads and draws the page. */
 export function CanvasView({
   load = loadCanvasKit,
+  loadFont = loadChromeFont,
   createRenderer = defaultCreate,
   doc,
   pageId,
@@ -60,6 +64,16 @@ export function CanvasView({
         setStatus('error');
       }
     };
+
+    // The font loads alongside CanvasKit and never holds up the first frame: titles appear once it arrives. Without
+    // it everything else still draws, so a failure is a warning, not an error.
+    const font = loadFont().then(
+      (bytes): ArrayBuffer | null => bytes,
+      (error: unknown) => {
+        console.warn('Blank Page: the canvas font could not be loaded; artboard titles are hidden.', error);
+        return null;
+      },
+    );
 
     load().then((ck) => {
       if (cancelled) {
@@ -91,11 +105,16 @@ export function CanvasView({
         rendererRef.current = renderer;
         stopWatching = watchSize(canvas, renderer);
         setStatus('ready');
+        const created = renderer;
+        const fontApplied = font.then((bytes) => {
+          if (!cancelled && bytes !== null) {
+            created.setChromeFont(bytes);
+          }
+        });
         if (import.meta.env.MODE === 'e2e') {
-          const created = renderer;
           void import('./test-hooks').then((hooks) => {
             if (!cancelled) {
-              hooks.attachTestHooks(created);
+              hooks.attachTestHooks(created, fontApplied);
               detachHooks = () => hooks.detachTestHooks(created);
             }
           });
@@ -113,7 +132,7 @@ export function CanvasView({
       renderer?.dispose();
       rendererRef.current = null;
     };
-  }, [generation, load, createRenderer]);
+  }, [generation, load, loadFont, createRenderer]);
 
   useEffect(() => {
     const renderer = rendererRef.current;

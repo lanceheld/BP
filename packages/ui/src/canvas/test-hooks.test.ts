@@ -11,6 +11,18 @@ function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas
     setDocument: vi.fn(),
     setViewport: vi.fn(),
     whenIdle: vi.fn(() => Promise.resolve()),
+    overlayTitles: [
+      {
+        id: 'ab',
+        text: 'Artboard',
+        x: 75,
+        baseline: 59,
+        width: 44,
+        box: { x: 73, y: 45, width: 48, height: 20 },
+        state: 'default',
+      },
+    ],
+    hitTestOverlay: (p: { x: number; y: number }) => (p.y < 65 ? { kind: 'artboardTitle', id: 'ab' } : null),
   };
 }
 
@@ -31,6 +43,24 @@ describe('window.__bpTest', () => {
     await window.__bpTest?.whenIdle();
     expect(r.whenIdle).toHaveBeenCalled();
     expect(window.__bpTest?.backendKind()).toBe('webgl');
+  });
+
+  it('waits for the chrome font before the idle wait, and reports titles and title hits', async () => {
+    const r = fakeRenderer();
+    let fontDone: () => void = () => {};
+    attachTestHooks(r as unknown as Renderer, new Promise<void>((resolve) => (fontDone = resolve)));
+    let idle = false;
+    const waiting = window.__bpTest?.whenIdle().then(() => (idle = true));
+    await Promise.resolve();
+    expect(r.whenIdle).not.toHaveBeenCalled();
+    fontDone();
+    await waiting;
+    expect(idle).toBe(true);
+    expect(window.__bpTest?.overlayTitles()).toEqual([
+      { id: 'ab', text: 'Artboard', x: 75, baseline: 59, width: 44, box: { x: 73, y: 45, width: 48, height: 20 } },
+    ]);
+    expect(window.__bpTest?.hitTestOverlay(80, 50)).toBe('ab');
+    expect(window.__bpTest?.hitTestOverlay(80, 70)).toBeNull();
   });
 
   it('rejects documents that fail validation', () => {

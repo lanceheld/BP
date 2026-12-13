@@ -1,6 +1,6 @@
 import type { Matrix } from '@bp/model';
 import type { Rect } from '../matrix';
-import type { DrawBackend, LayerSpec, PaintSpec, RGBA, ShapeSpec } from './backend';
+import type { DrawBackend, LayerSpec, PaintSpec, RGBA, ShapeSpec, TextSpec } from './backend';
 
 /** One recorded call, as a plain object so tests can match it with `toEqual`/`toMatchObject`. */
 export type Call =
@@ -19,7 +19,8 @@ export type Call =
       readonly brightness: number;
       readonly opacity: number;
     }
-  | { readonly op: 'drawShape'; readonly shape: ShapeSpec; readonly paint: PaintSpec };
+  | { readonly op: 'drawShape'; readonly shape: ShapeSpec; readonly paint: PaintSpec }
+  | ({ readonly op: 'drawText' } & TextSpec);
 
 /** A {@link DrawBackend} that only records what it is asked to draw. Used by tests, never shipped. */
 export class RecordingBackend implements DrawBackend {
@@ -52,10 +53,18 @@ export class RecordingBackend implements DrawBackend {
   drawShape(shape: ShapeSpec, paint: PaintSpec): void {
     this.calls.push({ op: 'drawShape', shape, paint });
   }
+  drawText(t: TextSpec): void {
+    this.calls.push({ op: 'drawText', text: t.text, x: t.x, baseline: t.baseline, color: t.color });
+  }
 
   /** Every `drawShape` call, in order. */
   get draws(): Extract<Call, { op: 'drawShape' }>[] {
     return this.calls.filter((c): c is Extract<Call, { op: 'drawShape' }> => c.op === 'drawShape');
+  }
+
+  /** Every `drawText` call, in order. */
+  get texts(): Extract<Call, { op: 'drawText' }>[] {
+    return this.calls.filter((c): c is Extract<Call, { op: 'drawText' }> => c.op === 'drawText');
   }
 
   /** Calls are balanced when every `save`/`saveLayer` has a `restore`. */

@@ -5,6 +5,12 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasView, CONTEXT_RESTORE_TIMEOUT_MS } from './CanvasView';
 
+// The real font loader fetches a bundled asset; tests that care pass their own `loadFont`.
+vi.mock('@bp/render', async (original) => ({
+  ...(await original<typeof import('@bp/render')>()),
+  loadChromeFont: () => new Promise<ArrayBuffer>(() => {}),
+}));
+
 const KIT = {} as CanvasKit;
 
 function fakeRenderer() {
@@ -12,6 +18,7 @@ function fakeRenderer() {
     setDocument: vi.fn(),
     setViewport: vi.fn(),
     resize: vi.fn(),
+    setChromeFont: vi.fn(),
     dispose: vi.fn(),
     backendKind: 'software',
   };
@@ -130,6 +137,62 @@ describe('CanvasView states', () => {
       await vi.advanceTimersByTimeAsync(CONTEXT_RESTORE_TIMEOUT_MS * 2);
     });
     expect(created).toHaveLength(1);
+  });
+});
+
+describe('CanvasView chrome font', () => {
+  const FONT = new ArrayBuffer(8);
+
+  it('loads the font alongside CanvasKit and hands it to the renderer', async () => {
+    const { created, createRenderer } = harness();
+    const loadFont = vi.fn<() => Promise<ArrayBuffer>>(() => Promise.resolve(FONT));
+    let resolveKit: (ck: CanvasKit) => void = () => {};
+    render(
+      <CanvasView
+        load={() => new Promise((r) => (resolveKit = r))}
+        loadFont={loadFont}
+        createRenderer={createRenderer}
+      />,
+    );
+    // Started together, before CanvasKit has arrived.
+    expect(loadFont).toHaveBeenCalledOnce();
+    resolveKit(KIT);
+    await settle();
+    expect(created[0]?.renderer.setChromeFont).toHaveBeenCalledWith(FONT);
+  });
+
+  it('keeps the canvas working and warns when the font fails to load', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { created, createRenderer } = harness();
+    render(
+      <CanvasView
+        load={() => Promise.resolve(KIT)}
+        loadFont={() => Promise.reject(new Error('404'))}
+        createRenderer={createRenderer}
+      />,
+    );
+    await settle();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(console.error).not.toHaveBeenCalled();
+    expect(created[0]?.renderer.setChromeFont).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('canvas-error')).toBeNull();
+  });
+
+  it('does not hand a late font to a renderer that is gone', async () => {
+    const { created, createRenderer } = harness();
+    let resolveFont: (b: ArrayBuffer) => void = () => {};
+    const { unmount } = render(
+      <CanvasView
+        load={() => Promise.resolve(KIT)}
+        loadFont={() => new Promise((r) => (resolveFont = r))}
+        createRenderer={createRenderer}
+      />,
+    );
+    await settle();
+    unmount();
+    resolveFont(FONT);
+    await settle();
+    expect(created[0]?.renderer.setChromeFont).not.toHaveBeenCalled();
   });
 });
 
