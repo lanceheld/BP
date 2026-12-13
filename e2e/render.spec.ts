@@ -173,10 +173,12 @@ for (const dpr of [1, 2]) {
         }));
       let s = await sizes();
       expect(s.buffer).toEqual(s.css.map((v) => Math.round(v * dpr)));
-      await page.setViewportSize({ width: 800, height: 600 });
-      await expect.poll(sizes).toEqual({ css: [800, 600], buffer: [800 * dpr, 600 * dpr] });
+      await page.setViewportSize({ width: 1000, height: 700 });
+      // The canvas fills the canvas area: the window minus the tool column (48), inspector (240) and app bar (40).
+      const css = [1000 - 48 - 240, 700 - 40];
+      await expect.poll(sizes).toEqual({ css, buffer: css.map((v) => v * dpr) });
       s = await sizes();
-      expect(s.buffer).toEqual([800 * dpr, 600 * dpr]);
+      expect(s.buffer).toEqual(css.map((v) => v * dpr));
     });
 
     test('recovers from a lost WebGL context', async ({ page }) => {

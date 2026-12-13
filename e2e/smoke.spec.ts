@@ -23,14 +23,17 @@ for (const { name, url } of entries) {
       const canvas = page.getByTestId('canvas');
       await expect(canvas).toBeVisible();
 
-      const viewport = page.viewportSize();
+      // The canvas fills the canvas area, which sits between the tool column and the inspector, below the app bar.
+      const area = await page.getByTestId('canvas-area').boundingBox();
       const box = await canvas.boundingBox();
-      expect(viewport).not.toBeNull();
+      expect(area).not.toBeNull();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThan(0);
       expect(box!.height).toBeGreaterThan(0);
-      expect(box!.width).toBe(viewport!.width);
-      expect(box!.height).toBe(viewport!.height);
+      expect(box!.x).toBe(area!.x);
+      expect(box!.y).toBe(area!.y);
+      expect(box!.width).toBe(area!.width);
+      expect(box!.height).toBe(area!.height);
 
       expect(errors).toEqual([]);
     });

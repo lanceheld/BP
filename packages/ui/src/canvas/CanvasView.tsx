@@ -148,7 +148,7 @@ export function CanvasView({
 
   return (
     <div className="bp-canvas-host">
-      <canvas key={generation} ref={canvasRef} data-testid="canvas" className="bp-canvas" />
+      <canvas key={generation} ref={canvasRef} aria-label="Design canvas" data-testid="canvas" className="bp-canvas" />
       {status === 'error' && (
         <div data-testid="canvas-error" role="alert" className="bp-canvas-error">
           Blank Page couldn't start the canvas. Reload this page, or restart the app, and try again.
