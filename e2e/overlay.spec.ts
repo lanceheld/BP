@@ -213,10 +213,13 @@ for (const dpr of [1, 2]) {
 
     test('a handle hit wins over the artboard title it overlaps', async ({ page }) => {
       await open(page);
-      const titles = await page.evaluate(() =>
-        (window as unknown as { __bpTest: { overlayTitles(): { box: Rect }[] } }).__bpTest.overlayTitles(),
-      );
-      const box = titles[0]?.box as Rect;
+      // Titles appear only after the chrome font has loaded and a frame drew them: wait for that, not for a delay.
+      const readTitles = () =>
+        page.evaluate(() =>
+          (window as unknown as { __bpTest: { overlayTitles(): { box: Rect }[] } }).__bpTest.overlayTitles(),
+        );
+      await expect.poll(async () => (await readTitles()).length, { timeout: 15_000 }).toBeGreaterThan(0);
+      const box = (await readTitles())[0]?.box as Rect;
       const tx = box.x + 4;
       const ty = box.y + box.height / 2;
       await select(page, []);
