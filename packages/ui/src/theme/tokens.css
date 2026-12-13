@@ -1,0 +1,98 @@
+/*
+ * Blank Page theme tokens (light). Spec: docs/ui/shell-layout.md.
+ * Canvas colors must stay in sync with packages/render/src/draw/theme.ts
+ * (PASTEBOARD_COLOR, SELECTION_COLOR); those are the source of truth for the canvas.
+ */
+
+/* The UI loads the same bundled file the renderer uses; see docs/ui/shell-layout.md, "Font loading". */
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url('../../../render/assets/fonts/SourceSans3-Regular.ttf.woff2') format('woff2');
+}
+
+:root {
+  /* Color: surfaces */
+  --bp-color-chrome: #f5f5f5; /* app bar, toolbar, left panel, inspector */
+  --bp-color-chrome-raised: #ffffff; /* inputs, menus, active tab surface */
+  --bp-color-chrome-hover: #e8e8e8;
+  --bp-color-chrome-pressed: #dcdcdc;
+  --bp-color-pasteboard: #e5e5e5; /* = PASTEBOARD_COLOR */
+  --bp-color-separator: #d4d4d4; /* hairlines between regions */
+  --bp-color-border-control: #8a8a8a; /* input/button borders, 3:1 */
+
+  /* Color: text */
+  --bp-color-text-primary: #2c2c2c;
+  --bp-color-text-secondary: #5a5a5a;
+  --bp-color-text-disabled: #8e8e8e; /* exempt from contrast (disabled) */
+  --bp-color-text-on-accent: #ffffff;
+
+  /* Color: accent */
+  --bp-color-accent: #1473e6; /* = SELECTION_COLOR; fills, rings, underlines */
+  --bp-color-accent-text: #0d66d0; /* accent-colored text on chrome (5.0:1) */
+  --bp-color-accent-hover: #0d66d0;
+  --bp-color-focus-ring: #1473e6;
+
+  /* Focus ring */
+  --bp-focus-ring-width: 2px;
+  --bp-focus-ring-offset: 2px;
+  --bp-focus-ring: var(--bp-focus-ring-width) solid var(--bp-color-focus-ring);
+
+  /* Typography */
+  --bp-font-family: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --bp-font-weight-regular: 400;
+  --bp-font-weight-semibold: 600;
+  --bp-font-size-app-bar: 14px;
+  --bp-line-height-app-bar: 20px;
+  --bp-font-size-tab: 14px;
+  --bp-line-height-tab: 20px;
+  --bp-font-weight-tab: 600;
+  --bp-font-size-panel-heading: 12px;
+  --bp-line-height-panel-heading: 16px;
+  --bp-font-weight-panel-heading: 600;
+  --bp-letter-spacing-panel-heading: 0.02em;
+  --bp-font-size-body: 14px;
+  --bp-line-height-body: 20px;
+  --bp-font-size-small: 12px;
+  --bp-line-height-small: 16px;
+
+  /* Spacing (4px base) */
+  --bp-space-0: 0;
+  --bp-space-1: 2px;
+  --bp-space-2: 4px;
+  --bp-space-3: 8px;
+  --bp-space-4: 12px;
+  --bp-space-5: 16px;
+  --bp-space-6: 24px;
+  --bp-space-7: 32px;
+
+  /* Radii */
+  --bp-radius-sm: 2px; /* inputs */
+  --bp-radius-md: 4px; /* buttons, tabs, menus */
+  --bp-radius-lg: 8px; /* dialogs */
+  --bp-radius-round: 9999px;
+
+  /* Layout sizes */
+  --bp-size-app-bar-height: 40px;
+  --bp-size-toolbar-width: 48px;
+  --bp-size-left-panel-width: 240px; /* when open (10b) */
+  --bp-size-left-panel-min: 200px;
+  --bp-size-left-panel-max: 400px;
+  --bp-size-inspector-width: 240px;
+  --bp-size-control-height: 28px; /* app-bar buttons, tabs hit target height */
+  --bp-size-min-window-width: 960px;
+  --bp-size-min-window-height: 600px;
+
+  /* Shadows */
+  --bp-shadow-menu: 0 2px 8px rgb(0 0 0 / 0.2);
+
+  /* Z-index layers */
+  --bp-z-canvas: 0;
+  --bp-z-panel: 10;
+  --bp-z-app-bar: 20;
+  --bp-z-popover: 100; /* menus, dropdowns */
+  --bp-z-modal: 200;
+  --bp-z-toast: 300;
+}

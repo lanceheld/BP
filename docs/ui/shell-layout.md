@@ -1,0 +1,181 @@
+# Workspace shell layout and theme tokens (slice 10a)
+
+Spec for issue #10, slice 10a: theme tokens and the static layout skeleton. Everything here is observation-based and written in our own words; Lance checks it against XD in the side-by-side (#56). User-facing name is **Blank Page**. No icons in 10a (those are 10c); use plain text or empty boxes.
+
+Tokens live in `packages/ui/src/theme/tokens.css` (the table below mirrors it). Components use `var(--bp-*)` only, with no hard-coded colors or sizes.
+
+## 1. Grid at 1440x900
+
+```
++--------------------------------------------------------------+
+| app bar: 40px full width                                     |
++----+-------------+-----------------------------+-------------+
+|tool|  left panel |         canvas area         |  inspector  |
+|48px| 0 (closed)  |  fills the rest             |   240px     |
+|    |             |   1152 x 860                |   x 860     |
++----+-------------+-----------------------------+-------------+
+```
+
+- App bar: 40px high, full width, top. Bottom 1px separator.
+- Toolbar column: 48px wide, from below the app bar to the window bottom. Right 1px separator.
+- Left panel: collapsed by default in 10a, so it takes 0px and the canvas starts at x=48. Open width (10b): 240px default, min 200px, max 400px. The element still exists in the DOM (hidden, `hidden` attribute and `display: none`) so the landmark test can find it. Left panel has a right 1px separator when open.
+- Inspector: 240px wide, from below the app bar to the bottom. Left 1px separator.
+- Canvas area: the remaining space (1440 - 48 - 240 = 1152 wide, 900 - 40 = 860 high at default), background `--bp-color-pasteboard`. It hosts the existing canvas component and must not scroll the page.
+- Implement with CSS grid on a root `100vw x 100vh` container: rows `var(--bp-size-app-bar-height) 1fr`; columns `toolbar | left-panel | canvas | inspector` as `var(--bp-size-toolbar-width) auto minmax(0, 1fr) var(--bp-size-inspector-width)`. Use `overflow: hidden` on the root.
+
+## 2. App bar (left to right)
+
+Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) so the title is truly centered regardless of side widths. Horizontal padding 8px (`--bp-space-3`).
+
+1. Left zone: mode tabs Design / Prototype / Share (`role="tablist"`). Each tab is a text button, height 40px (full bar height so the active underline sits on the bar's bottom edge), horizontal padding 12px, gap 0, 14px semibold, no icon. States:
+   - Inactive: text `--bp-color-text-secondary`.
+   - Hover: text `--bp-color-text-primary`, background `--bp-color-chrome-hover`.
+   - Active (`aria-selected="true"`): text `--bp-color-text-primary`, 2px underline in `--bp-color-accent` at the bottom of the bar.
+   - Pressed: background `--bp-color-chrome-pressed`.
+   - Focus-visible: focus ring (section 6), inset so it is not clipped (offset `-2px` on tabs).
+   - Design is selected on load. In 10a, clicking a tab (or Arrow/Home/End then Enter or Space, see section 6) only changes which tab has `aria-selected="true"`. This is UI-only state (React state, not in the document model, not persisted). No mode behavior yet: Prototype and Share change nothing else on screen. Real behavior is later work.
+2. Center: document name, default text `Untitled`, 14px regular `--bp-color-text-primary`, centered, single line, ellipsis when truncated, max width 40% of the window. Static text in 10a (renaming comes with documents work). Element: `<span>`/`<h1>` is not used; use a `<div role="heading" aria-level="1">` or plain text with `aria-label="Document name"`. Choose a `<span>` with `aria-label`.
+3. Right zone, right-aligned, gap 8px:
+   - Zoom readout: text `100%`, 14px, in a 56px-wide button-like box (28px high, radius `--bp-radius-md`, right-aligned text with a small down-caret drawn in CSS or the text character; real dropdown is #14). Inert in 10a: `aria-disabled="true"`, not focusable-with-action. It stays in the tab order (focusable) so keyboard users can find it, but does nothing on activation.
+   - Preview button: 28x28, radius 4px, shows a play triangle drawn with a CSS border-triangle or inline SVG (a plain triangle is a generic shape, not a copied asset). `aria-label="Preview"`. Inert (`aria-disabled="true"`), real behavior in #46.
+   - Mobile preview button: 28x28, same treatment, a simple phone outline (CSS rounded rectangle). `aria-label="Preview on device"`. Inert (`aria-disabled="true"`).
+   - Inert states: hover background `--bp-color-chrome-hover` only; no pressed state; no pointer cursor change from default.
+
+- Windows hamburger variant at top-left is deferred to 10d (#11).
+
+## 3. Empty regions
+
+- Toolbar column: empty in 10a, background `--bp-color-chrome`, 1px right separator. No placeholder content. Tools arrive with #15. Reserve a flex column with 8px top padding and 4px item gap so tool buttons (40x40 hit targets, 32px visual) can drop in.
+- Inspector, nothing selected: background `--bp-color-chrome`. Centered vertically in the upper third (padding-top 48px), horizontally centered, text in `--bp-color-text-secondary`, 12px small, center aligned, max width 200px: title line `No selection` (14px semibold, `--bp-color-text-primary`) and below it `Select an object to see its properties.` Contrast is checked below. No sections, no inputs. Real sections come with #20.
+- Left panel: empty and hidden in 10a.
+- Canvas area: hosts the existing canvas component unchanged. Add `aria-label="Design canvas"` on the `<canvas>` if not already there (#100).
+
+## 4. Minimum window size
+
+- Minimum 960x600 (`--bp-size-min-window-width/height`). Set as the desktop window's minimum in the Tauri config (engineer task, outside the UI persona's files). On the web build, below the minimum the root keeps `min-width: 960px; min-height: 600px` and the page scrolls (browser scrollbars) rather than squashing regions.
+- Below 1100px width nothing collapses in 10a; panel auto-collapse is a 10b decision.
+- The canvas shrinks first: at 960x600 it is 672x560.
+
+## 5. ARIA landmarks and test ids
+
+| Region                | Element and role                                                                   | `data-testid`           |
+| --------------------- | ---------------------------------------------------------------------------------- | ----------------------- |
+| Whole shell           | `<div>` root                                                                       | `workspace`             |
+| App bar               | `<header role="banner">`                                                           | `app-bar`               |
+| Mode tabs container   | `<div role="tablist" aria-label="Mode">`                                           | `mode-tabs`             |
+| Design tab            | `<button role="tab" aria-selected>`                                                | `mode-tab-design`       |
+| Prototype tab         | `<button role="tab" aria-selected>`                                                | `mode-tab-prototype`    |
+| Share tab             | `<button role="tab" aria-selected>`                                                | `mode-tab-share`        |
+| Document name         | `<span aria-label="Document name">`                                                | `doc-title`             |
+| Zoom readout          | `<button aria-label="Zoom">` text `100%`                                           | `zoom-readout`          |
+| Preview               | `<button aria-label="Preview">`                                                    | `preview-button`        |
+| Mobile preview        | `<button aria-label="Preview on device">`                                          | `mobile-preview-button` |
+| Toolbar               | `<nav aria-label="Tools">` with `role="toolbar"` and `aria-orientation="vertical"` | `toolbar`               |
+| Left panel            | `<aside aria-label="Panels">` (landmark `complementary`)                           | `left-panel`            |
+| Canvas area           | `<main aria-label="Canvas">`                                                       | `canvas-area`           |
+| Inspector             | `<aside aria-label="Properties">` (landmark `complementary`)                       | `inspector`             |
+| Inspector empty state | `<div>` inside inspector                                                           | `inspector-empty`       |
+
+Notes: a `<nav>` with `role="toolbar"` overrides its role; use `<div role="toolbar">` instead to avoid the conflict (a toolbar is not a navigation landmark). The two `<aside>` elements each have a distinct label so they are distinguishable. There is exactly one `banner` and one `main`. Tabs have `aria-controls` omitted in 10a (no tab panels yet); add it when modes have panels. The hidden left panel is `hidden`, so it is excluded from the accessibility tree until 10b opens it, but the test id must still be present in the DOM (`toBeAttached`).
+
+**E2E Layout landmarks test** asserts: each testid above is attached; `app-bar` role banner; `mode-tabs` has three `role=tab`; `mode-tab-design` has `aria-selected=true`; clicking `mode-tab-share` flips selection (share true, design false); `doc-title` has text `Untitled`; `zoom-readout` has text `100%`; `inspector-empty` is visible; at 1440x900 the bounding boxes match section 1 (app bar height 40, toolbar width 48, inspector width 240, canvas area 1152x860).
+
+## 6. Keyboard focus and focus ring
+
+Tab order: mode tabs (a single tab stop on the selected tab, roving tabindex) -> zoom readout -> preview -> mobile preview -> toolbar (empty in 10a, skipped) -> canvas area (tabindex 0 on `main` so the canvas is reachable; the canvas itself later handles keys) -> inspector (no focusable content in 10a, skipped). Left panel is hidden so it is skipped.
+
+Tablist keys (WAI-ARIA tabs, automatic activation): Left/Right move to the previous/next tab with wraparound and select it; Home/End go to first/last. Selecting by arrow key moves focus with it.
+
+Focus ring: `outline: var(--bp-focus-ring)` with `outline-offset: var(--bp-focus-ring-offset)`, shown on `:focus-visible` only (keyboard focus, not mouse clicks), never removed without replacement. Ring color `--bp-color-focus-ring` is 4.2:1 on chrome and 4.5:1 on white (needs 3:1). For tabs and any control touching a region edge use `outline-offset: -2px` so it is not clipped.
+
+## 7. Font loading
+
+The UI should load Source Sans 3 itself via `@font-face` (already declared at the top of `tokens.css`) pointing at the bundled file `packages/render/assets/fonts/SourceSans3-Regular.ttf.woff2` (the same file the renderer uses, so it is bundled once and works offline; no CDN). The relative URL in `tokens.css` assumes the bundler resolves it from `packages/ui/src/theme/`; if the engineer prefers, import the file from the render package or copy it to `packages/ui/assets` (the UI/UX persona owns that folder; ask there). The file is the Regular instance only; the declared `font-weight: 200 900` range is correct only if it is a variable font. Check the file: if it is static Regular, declare `font-weight: 400` and add a SemiBold file (600) before relying on semibold (tabs, headings); until then the browser will synthesize bold, which is acceptable for 10a but noted as a follow-up. `font-display: swap`. The fallback stack is in `--bp-font-family`.
+
+## 8. Tokens
+
+Light theme only in 10a. Dark would be a second `[data-theme='dark']` block overriding the color tokens only (layout, type, spacing unchanged); not needed until requested. The canvas colors are exported from `packages/render/src/draw/theme.ts`; keep `--bp-color-pasteboard` and `--bp-color-accent` equal to `PASTEBOARD_COLOR` and `SELECTION_COLOR`. Canvas-side retuning (#100) must update both.
+
+### Color
+
+| Token                       | Value     | Use                                 |
+| --------------------------- | --------- | ----------------------------------- |
+| `--bp-color-chrome`         | `#f5f5f5` | app bar, toolbar, panels, inspector |
+| `--bp-color-chrome-raised`  | `#ffffff` | inputs, menus                       |
+| `--bp-color-chrome-hover`   | `#e8e8e8` | hover fill                          |
+| `--bp-color-chrome-pressed` | `#dcdcdc` | pressed fill                        |
+| `--bp-color-pasteboard`     | `#e5e5e5` | canvas area (= renderer)            |
+| `--bp-color-separator`      | `#d4d4d4` | 1px region borders                  |
+| `--bp-color-border-control` | `#8a8a8a` | control borders                     |
+| `--bp-color-text-primary`   | `#2c2c2c` | text                                |
+| `--bp-color-text-secondary` | `#5a5a5a` | secondary text                      |
+| `--bp-color-text-disabled`  | `#8e8e8e` | disabled text                       |
+| `--bp-color-text-on-accent` | `#ffffff` | text on accent fill                 |
+| `--bp-color-accent`         | `#1473e6` | fills, underline (= renderer)       |
+| `--bp-color-accent-text`    | `#0d66d0` | accent-colored text                 |
+| `--bp-color-accent-hover`   | `#0d66d0` | accent fill hover                   |
+| `--bp-color-focus-ring`     | `#1473e6` | focus ring                          |
+
+### Type
+
+| Role                     | Size / line height             | Weight |
+| ------------------------ | ------------------------------ | ------ |
+| App bar (doc name, zoom) | 14 / 20                        | 400    |
+| Tab                      | 14 / 20                        | 600    |
+| Panel heading            | 12 / 16, letter-spacing 0.02em | 600    |
+| Body                     | 14 / 20                        | 400    |
+| Small                    | 12 / 16                        | 400    |
+
+### Spacing, radii, sizes, layers
+
+| Group              | Tokens                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Spacing (4px base) | `--bp-space-0..7` = 0, 2, 4, 8, 12, 16, 24, 32 px                                                                |
+| Radii              | sm 2px, md 4px, lg 8px, round 9999px                                                                             |
+| Layout             | app bar 40px, toolbar 48px, left panel 240px (200-400), inspector 240px, control height 28px, min window 960x600 |
+| Z-index            | canvas 0, panel 10, app bar 20, popover 100, modal 200, toast 300                                                |
+
+## 9. Contrast (WCAG AA, computed)
+
+| Foreground on background                        | Ratio      | Needs  | Pass                                    |
+| ----------------------------------------------- | ---------- | ------ | --------------------------------------- |
+| text-primary `#2c2c2c` on chrome `#f5f5f5`      | 12.8:1     | 4.5    | yes                                     |
+| text-primary on white                           | 14.0:1     | 4.5    | yes                                     |
+| text-secondary `#5a5a5a` on chrome              | 6.3:1      | 4.5    | yes                                     |
+| text-secondary on white                         | 6.9:1      | 4.5    | yes                                     |
+| text-primary on hover `#e8e8e8`                 | about 11:1 | 4.5    | yes                                     |
+| accent-text `#0d66d0` on chrome                 | 5.0:1      | 4.5    | yes                                     |
+| accent-text on white                            | 5.5:1      | 4.5    | yes                                     |
+| text-on-accent white on accent `#1473e6`        | 4.5:1      | 4.5    | yes (just; use 14px semibold or larger) |
+| accent `#1473e6` underline/focus ring on chrome | 4.2:1      | 3 (UI) | yes                                     |
+| accent focus ring on white                      | 4.5:1      | 3 (UI) | yes                                     |
+| border-control `#8a8a8a` on chrome              | 3.2:1      | 3 (UI) | yes                                     |
+| border-control on white                         | 3.5:1      | 3 (UI) | yes                                     |
+| accent `#1473e6` on pasteboard `#e5e5e5`        | 3.6:1      | 3 (UI) | yes                                     |
+| text-disabled `#8e8e8e` on chrome               | 3.0:1      | exempt | n/a                                     |
+
+Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-color-accent-text`. Separators are decorative and exempt.
+
+## 10. Deferred
+
+- 10b: left panel toggle (Assets / Layers / Plugins from the bottom of the toolbar), resize and collapse, persistence across reload, auto-collapse rules.
+- 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes.
+- 10d: Windows hamburger variant (#11), baseline screenshots at 1440x900.
+- 10e: side-by-side comparison and sign-off (#56).
+- Later: zoom dropdown (#14), Preview behavior (#46), mode behaviors, document rename, inspector sections (#20), toolbar tools (#15), dark theme.
+
+## Needs Lance to check against XD
+
+- App bar height (40px) and toolbar width (48px).
+- Inspector width (240px) and left panel width (240px, min/max).
+- Chrome background (`#f5f5f5`), separator color (`#d4d4d4`), hover/pressed fills.
+- Active tab treatment (underline vs. filled/bold) and tab spacing.
+- Whether the doc name is plain text or has a dropdown affordance in this position.
+- Pasteboard gray `#e5e5e5` (already open in #100).
+- Text sizes (14/12) and tab weight (600).
+- Zoom readout box width and caret style.
+- Minimum window size (960x600).
+
+---
+
+Generated by [Claude Code](https://claude.ai/code)
