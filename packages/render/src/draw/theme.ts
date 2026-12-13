@@ -31,6 +31,34 @@ export const HANDLE_MIN_BOX = 24;
 /** CSS px. When both sides are shorter than this, no handles are drawn or hit. */
 export const HANDLE_ALL_MIN_BOX = 16;
 
+// ---- Grids and guides (ADR 0009, UI/UX spec for #7 slice 3d). Values by observation, not measured: retune here. ----
+
+/** Ruler guides, page and artboard alike (one color unless UI/UX asks for two). */
+export const GUIDE_COLOR = '#00b8c8ff';
+/** CSS px. Drawn as `max(1, round(width × DPR))` whole device pixels, snapped like the selection box (ADR 0008 §4). */
+export const GUIDE_STROKE_WIDTH = 1;
+/** CSS px. Square-grid lines, snapped like guides. */
+export const SQUARE_GRID_STROKE_WIDTH = 1;
+/** CSS px. Square-grid cells smaller than this on screen draw only every 2^k-th line, so the grid stays readable. */
+export const SQUARE_GRID_MIN_CELL = 8;
+/** CSS px. Square-grid cells smaller than this on screen hide the grid: thinning would need a step past 64. */
+export const SQUARE_GRID_HIDE_CELL = SQUARE_GRID_MIN_CELL / 64;
+/**
+ * Seed values for a newly turned-on grid (factories and `gridDefaults`, the tools' job). The renderer always draws
+ * the colors and sizes stored in the model, never these.
+ */
+export const LAYOUT_GRID_DEFAULT_COLOR = '#ff4d6d2e';
+/** Column count. */
+export const LAYOUT_GRID_DEFAULT_COLUMNS = 12;
+/** Document units. */
+export const LAYOUT_GRID_DEFAULT_GUTTER = 20;
+/** Document units, on every side. */
+export const LAYOUT_GRID_DEFAULT_MARGIN = 20;
+/** Faint black (8% alpha) so the grid reads on light and dark artboards without competing with content. */
+export const SQUARE_GRID_DEFAULT_COLOR = '#00000014';
+/** Document units. */
+export const SQUARE_GRID_DEFAULT_SIZE = 8;
+
 // ---- Artboard titles (ADR 0007, UI/UX spec for #7 slice 3b) ----
 // No XD captures were available: every value below is matched by eye, not measured, and may be retuned after a
 // side-by-side check. Only these tokens change then, not the draw code.

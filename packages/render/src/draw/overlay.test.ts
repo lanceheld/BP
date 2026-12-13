@@ -342,7 +342,7 @@ describe('hitTestOverlay', () => {
     // Right of the text ('Third' is 30 px wide, plus 2 px pad).
     expect(hitTestOverlay(layout, { x: 633, y: 90 })).toBeNull();
     expect(hitTestOverlay(layout, { x: 610, y: 70 })).toBeNull();
-    expect(hitTestOverlay({ titles: [], hover: null, selection: null }, { x: 610, y: 90 })).toBeNull();
+    expect(hitTestOverlay({ titles: [], selection: null }, { x: 610, y: 90 })).toBeNull();
   });
 
   it('gives overlapping titles to the later artboard', () => {

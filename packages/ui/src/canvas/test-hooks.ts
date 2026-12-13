@@ -1,5 +1,5 @@
 import { deserialize } from '@bp/model';
-import type { OverlayState, Renderer, Viewport } from '@bp/render';
+import type { OverlayState, Renderer, ViewOptions, Viewport } from '@bp/render';
 
 /** An artboard title as the last frame drew it, in CSS px. */
 export interface TestTitle {
@@ -37,6 +37,36 @@ export interface TestSelection {
   readonly items: number;
 }
 
+/** A layout or square grid as the last frame drew it (ADR 0009). */
+export interface TestGrid {
+  /** The artboard. */
+  readonly id: string;
+  readonly kind: 'layout' | 'square';
+  /** Columns or lines drawn, after culling and thinning. */
+  readonly count: number;
+  /** Square grids draw every `step`-th line; 1 for layout grids. */
+  readonly step: number;
+  readonly axisAligned: boolean;
+  /** The model color as 0..255 r, g, b, a. */
+  readonly color: number[];
+  /** The drawn rects, snapped (axis-aligned artboards); empty on a rotated one. */
+  readonly rects: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
+}
+
+/** A ruler guide as the last frame drew it (ADR 0009). */
+export interface TestGuide {
+  /** `page` or the artboard's id. */
+  readonly scope: string;
+  readonly index: number;
+  readonly orientation: 'vertical' | 'horizontal';
+  /** Unsnapped CSS px of the line on screen; `null` on a rotated artboard. */
+  readonly at: number | null;
+  /** The drawn rect, snapped; `null` on a rotated artboard. */
+  readonly rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  /** The unsnapped segment: x0, y0, x1, y1. */
+  readonly points: number[];
+}
+
 /** What Playwright can reach through `window.__bpTest`. Only built into the `e2e` mode, never into production. */
 export interface BpTestHooks {
   /** Loads canonical JSON through `deserialize` (validate and migrate) and shows its first page. */
@@ -56,6 +86,12 @@ export interface BpTestHooks {
   overlaySelection(): TestSelection | null;
   /** The hover outline's node id, or `null`. */
   overlayHover(): string | null;
+  /** Merges view options: guides and the master grid switches (View menu state, not saved). */
+  setViewOptions(options: Partial<ViewOptions>): void;
+  /** The guides the last frame drew: artboard guides, then page guides. */
+  overlayGuides(): TestGuide[];
+  /** The grids the last frame drew: layout grids, then square grids. */
+  overlayGrids(): TestGrid[];
   /** `webgl`, `software`, or `''` while CanvasKit is still loading. */
   backendKind(): string;
   /** Why the software renderer is in use, or `''`. */
@@ -134,6 +170,37 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
           };
     },
     overlayHover: () => require_().overlayLayout.hover?.id ?? null,
+    setViewOptions: (options) => require_().setViewOptions(options),
+    overlayGuides: () =>
+      require_().overlayLayout.guides.map((g) => ({
+        scope: g.scope,
+        index: g.index,
+        orientation: g.orientation,
+        at: Number.isNaN(g.at) ? null : g.at,
+        rect: g.rect === null ? null : { ...g.rect },
+        points: [...g.points],
+      })),
+    overlayGrids: () =>
+      require_().overlayLayout.grids.map((g) => {
+        const rects = [];
+        for (let i = 0; i + 3 < g.rects.length; i += 4) {
+          rects.push({
+            x: g.rects[i] as number,
+            y: g.rects[i + 1] as number,
+            width: g.rects[i + 2] as number,
+            height: g.rects[i + 3] as number,
+          });
+        }
+        return {
+          id: g.id,
+          kind: g.kind,
+          count: g.count,
+          step: g.step,
+          axisAligned: g.axisAligned,
+          color: g.color.map((c) => Math.round(c * 255)),
+          rects,
+        };
+      }),
     backendKind: () => current?.backendKind ?? '',
     backendNote: () => current?.backendNote ?? '',
     readPixel: (x, y) => require_().readPixel(x, y),

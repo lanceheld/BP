@@ -3,7 +3,7 @@ import type { CanvasKit, Surface } from 'canvaskit-wasm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeKit, FakeCanvas } from './canvaskit/fake-surfaces';
 import { loadNodeCanvasKit, loadNodeChromeFont } from './canvaskit/node-canvaskit';
-import { Renderer } from './renderer';
+import { DEFAULT_VIEW_OPTIONS, Renderer } from './renderer';
 import { fill, makeDoc, PAGE, translateM } from './test-helpers';
 
 let real: CanvasKit;
@@ -343,6 +343,41 @@ describe('Renderer', () => {
       renderer.setOverlayState({ selection: [], hoverId: null });
       await renderer.whenIdle();
       expect(renderer.overlayLayout.selection).toBeNull();
+    });
+
+    it('starts with every view option on; equal view options do not redraw, a change does', async () => {
+      const { kit, renderer, doc } = selecting();
+      const next = structuredClone(doc.doc);
+      (next.nodes.ab as { guides?: unknown }).guides = [{ orientation: 'vertical', position: 100 }];
+      (next.nodes.ab as { grid?: unknown }).grid = { square: { visible: true, size: 20, color: '#00000040' } };
+      renderer.setDocument(next, PAGE);
+      await renderer.whenIdle();
+      expect(renderer.viewOptions).toEqual(DEFAULT_VIEW_OPTIONS);
+      expect(renderer.overlayLayout.guides).toHaveLength(1);
+      expect(renderer.overlayLayout.grids.map((g) => g.kind)).toEqual(['square']);
+      const surface = kit.surfaces.at(-1) as Surface;
+      // The guide at document x = 120 (artboard x 20 + 100), on the canvas.
+      expect(pixel(real, surface, 120, 100)).toEqual([0x00, 0xb8, 0xc8]);
+      const flush = vi.spyOn(surface, 'flush');
+      renderer.setViewOptions({});
+      renderer.setViewOptions({ showGuides: true, showSquareGrids: true });
+      renderer.setViewOptions({ ...DEFAULT_VIEW_OPTIONS });
+      await renderer.whenIdle();
+      expect(flush).not.toHaveBeenCalled();
+      renderer.setViewOptions({ showGuides: false });
+      await renderer.whenIdle();
+      expect(flush.mock.calls.length).toBeGreaterThan(0);
+      expect(renderer.viewOptions).toEqual({ showGuides: false, showLayoutGrids: true, showSquareGrids: true });
+      expect(renderer.overlayLayout.guides).toEqual([]);
+      expect(pixel(real, surface, 120, 100)).not.toEqual([0x00, 0xb8, 0xc8]);
+      const drawn = flush.mock.calls.length;
+      renderer.setViewOptions({ showGuides: false });
+      await renderer.whenIdle();
+      expect(flush).toHaveBeenCalledTimes(drawn);
+      renderer.setViewOptions({ showSquareGrids: false });
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.grids).toEqual([]);
+      expect(flush.mock.calls.length).toBeGreaterThan(drawn);
     });
 
     it('lets the hovered node draw an outline and the hover title state', async () => {

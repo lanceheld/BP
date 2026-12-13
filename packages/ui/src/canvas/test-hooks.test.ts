@@ -12,6 +12,30 @@ function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas
     setViewport: vi.fn(),
     whenIdle: vi.fn(() => Promise.resolve()),
     overlayLayout: {
+      grids: [
+        {
+          id: 'ab',
+          kind: 'square',
+          color: [0, 0, 0, 0.2],
+          count: 2,
+          step: 1,
+          axisAligned: true,
+          rects: [8, 0, 1, 40, 0, 8, 40, 1],
+          polygons: [],
+          lineWidth: 1,
+        },
+      ],
+      guides: [
+        {
+          scope: 'ab',
+          index: 0,
+          orientation: 'vertical',
+          at: 20.2,
+          rect: { x: 20, y: 0, width: 1, height: 40 },
+          points: [20.2, 0, 20.2, 40],
+        },
+        { scope: 'rot', index: 1, orientation: 'horizontal', at: Number.NaN, rect: null, points: [1, 2, 3, 4] },
+      ],
       titles: [
         {
           id: 'ab',
@@ -49,6 +73,7 @@ function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas
       },
     },
     setOverlayState: vi.fn(),
+    setViewOptions: vi.fn<(options: object) => void>(),
     hitTestOverlay: (p: { x: number; y: number }) =>
       p.y < 20 ? { kind: 'handle', handle: 'nw' } : p.y < 65 ? { kind: 'artboardTitle', id: 'ab' } : null,
   };
@@ -115,6 +140,38 @@ describe('window.__bpTest', () => {
       items: 0,
     });
     expect(window.__bpTest?.overlayHover()).toBe('r');
+  });
+
+  it('sets view options and reports grids and guides', () => {
+    const r = fakeRenderer();
+    attachTestHooks(r as unknown as Renderer);
+    window.__bpTest?.setViewOptions({ showGuides: false });
+    expect(r.setViewOptions).toHaveBeenCalledWith({ showGuides: false });
+    expect(window.__bpTest?.overlayGrids()).toEqual([
+      {
+        id: 'ab',
+        kind: 'square',
+        count: 2,
+        step: 1,
+        axisAligned: true,
+        color: [0, 0, 0, 51],
+        rects: [
+          { x: 8, y: 0, width: 1, height: 40 },
+          { x: 0, y: 8, width: 40, height: 1 },
+        ],
+      },
+    ]);
+    expect(window.__bpTest?.overlayGuides()).toEqual([
+      {
+        scope: 'ab',
+        index: 0,
+        orientation: 'vertical',
+        at: 20.2,
+        rect: { x: 20, y: 0, width: 1, height: 40 },
+        points: [20.2, 0, 20.2, 40],
+      },
+      { scope: 'rot', index: 1, orientation: 'horizontal', at: null, rect: null, points: [1, 2, 3, 4] },
+    ]);
   });
 
   it('rejects documents that fail validation', () => {

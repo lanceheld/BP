@@ -24,6 +24,7 @@ const noop: DrawBackend = {
   drawText() {},
   drawOverlayRect() {},
   drawOverlayPolygon() {},
+  drawOverlayRects() {},
 };
 
 function scene(artboards = 50, perBoard = 100) {
@@ -175,5 +176,100 @@ describe('selection overlay, fake font, no-op backend', () => {
       buildParentIndex(t.doc);
     }).run();
     console.log(`buildParentIndex, 5k nodes: mean ${result.latency.mean.toFixed(4)} ms (budget 1 ms)`);
+  });
+});
+
+// ---- Grids and guides (ADR 0009 §4) ----
+
+const GRID_FRAMES: Record<string, FrameInfo> = {
+  'fit to screen': FRAMES['fit to screen'] as FrameInfo,
+  '100%': { viewport: { zoom: 1, panX: 0, panY: 0 }, dpr: 1, cssWidth: 1440, cssHeight: 900 },
+};
+
+/** The 5k-leaf scene with every artboard showing a layout grid, an 8 px square grid and 4 guides. */
+function gridScene() {
+  const t = scene();
+  const doc = structuredClone(t.doc);
+  for (let a = 0; a < 50; a += 1) {
+    Object.assign(doc.nodes[`ab${a}`] as object, {
+      grid: {
+        layout: {
+          visible: true,
+          columns: 12,
+          gutter: 20,
+          margins: { top: 20, right: 20, bottom: 20, left: 20 },
+          color: '#ff4d6d2e',
+        },
+        square: { visible: true, size: 8, color: '#00000014' },
+      },
+      guides: [
+        { orientation: 'vertical', position: 100 },
+        { orientation: 'vertical', position: 300 },
+        { orientation: 'horizontal', position: 100 },
+        { orientation: 'horizontal', position: 300 },
+      ],
+    });
+  }
+  return doc;
+}
+
+describe('grids and guides, no-op backend, warm caches', () => {
+  const plain = scene().doc;
+  const gridded = gridScene();
+  for (const [name, frame] of Object.entries(GRID_FRAMES)) {
+    test(`5k leaves, no grids, ${name} (+0.05 ms over 3c)`, async ({ bench }) => {
+      const input = { doc: plain, pageId: PAGE, frame, font: null };
+      const off = { ...input, view: { showGuides: false, showLayoutGrids: false, showSquareGrids: false } };
+      drawOverlay(noop, input);
+      const without = await bench('off', () => {
+        drawOverlay(noop, off);
+      }).run();
+      const result = await bench('on', () => {
+        drawOverlay(noop, input);
+      }).run();
+      console.log(
+        `no grids, ${name}: mean ${result.latency.mean.toFixed(4)} ms, all options off ${without.latency.mean.toFixed(4)} ms, ` +
+          `added ${(result.latency.mean - without.latency.mean).toFixed(4)} ms (budget +0.05 ms)`,
+      );
+    });
+    test(`50 artboards with grids and 4 guides, ${name} (+0.3 ms)`, async ({ bench }) => {
+      const on = { doc: gridded, pageId: PAGE, frame, font: null };
+      const off = { ...on, view: { showGuides: false, showLayoutGrids: false, showSquareGrids: false } };
+      drawOverlay(noop, on);
+      const without = await bench('off', () => {
+        drawOverlay(noop, off);
+      }).run();
+      const result = await bench('on', () => {
+        drawOverlay(noop, on);
+      }).run();
+      console.log(
+        `grids, ${name}: mean ${result.latency.mean.toFixed(4)} ms, added ${(result.latency.mean - without.latency.mean).toFixed(4)} ms (budget +0.3 ms)`,
+      );
+    });
+  }
+
+  test('one 10000 x 10000 artboard, 1 px square grid, zoom 0.02 to 64 (+0.5 ms)', async ({ bench }) => {
+    const t = makeDoc();
+    t.add('artboard', 'big', {
+      width: 10_000,
+      height: 10_000,
+      grid: { square: { visible: true, size: 1, color: '#00000014' } },
+    } as never);
+    const zooms = [0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
+    const frames = zooms.map((zoom) => ({
+      viewport: { zoom, panX: 0, panY: 0 },
+      dpr: 1,
+      cssWidth: 1440,
+      cssHeight: 900,
+    }));
+    for (const frame of frames) {
+      drawOverlay(noop, { doc: t.doc, pageId: PAGE, frame, font: null });
+    }
+    for (const frame of frames) {
+      const result = await bench(`zoom ${frame.viewport.zoom}`, () => {
+        drawOverlay(noop, { doc: t.doc, pageId: PAGE, frame, font: null });
+      }).run();
+      console.log(`LOD, zoom ${frame.viewport.zoom}: mean ${result.latency.mean.toFixed(4)} ms (budget +0.5 ms)`);
+    }
   });
 });

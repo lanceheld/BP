@@ -132,6 +132,11 @@ export interface DrawBackend {
   drawOverlayRect(r: Rect, fill: RGBA | null, stroke: OverlayStroke | null): void;
   /** Overlay chrome: a polyline or polygon from x,y pairs, filled (when closed) and/or stroked, centered. */
   drawOverlayPolygon(points: ArrayLike<number>, closed: boolean, fill: RGBA | null, stroke: OverlayStroke | null): void;
+  /**
+   * Overlay chrome (ADR 0009 §4): fills many rects in one color, given as flat x, y, width, height quadruples. One call
+   * per grid instead of hundreds; no CanvasKit objects are made.
+   */
+  drawOverlayRects(xywh: ArrayLike<number>, fill: RGBA): void;
 }
 
 /** What a frame needs to know about the view. */

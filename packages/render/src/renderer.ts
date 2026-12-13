@@ -13,6 +13,7 @@ import {
 } from './canvaskit/surface';
 import { drawScene } from './draw/draw-scene';
 import { buildParentIndex, type ParentIndex } from './geometry/bounds';
+import { DEFAULT_VIEW_OPTIONS, type ViewOptions } from './draw/grids';
 import { drawOverlay, hitTestOverlay, type OverlayHit, type OverlayLayout } from './draw/overlay';
 import { FrameScheduler } from './scheduler';
 import { DEFAULT_VIEWPORT, type Point, type Viewport } from './viewport';
@@ -41,8 +42,10 @@ export interface OverlayState {
   readonly hoverId: NodeId | null;
 }
 
+export { DEFAULT_VIEW_OPTIONS, type ViewOptions };
+
 const NO_OVERLAY: OverlayState = { selection: [], hoverId: null };
-const NO_LAYOUT: OverlayLayout = { titles: [], hover: null, selection: null };
+const NO_LAYOUT: OverlayLayout = { grids: [], guides: [], titles: [], hover: null, selection: null };
 
 /** Owns the CanvasKit surface, the view state and the on-demand frame loop for one canvas element. */
 export class Renderer {
@@ -62,6 +65,7 @@ export class Renderer {
   /** The overlay the last frame drew, for hit testing. */
   private layout: OverlayLayout = NO_LAYOUT;
   private overlay: OverlayState = NO_OVERLAY;
+  private view: ViewOptions = DEFAULT_VIEW_OPTIONS;
   /** One parent index per document object, built only when something is selected or hovered. */
   private parentsFor: { doc: BpDocument; index: ParentIndex } | null = null;
   /** A change (not our own settle frame) asked for the next frame. */
@@ -140,6 +144,33 @@ export class Renderer {
     }
     this.overlay = { selection: [...b], hoverId: state.hoverId };
     this.invalidate();
+  }
+
+  /**
+   * Merges `options` into the view options (ADR 0009 §2: guides and the master grid switches, per window, not saved).
+   * Does nothing when no value changes; otherwise redraws.
+   */
+  setViewOptions(options: Partial<ViewOptions>): void {
+    const cur = this.view;
+    const next: ViewOptions = {
+      showGuides: options.showGuides ?? cur.showGuides,
+      showLayoutGrids: options.showLayoutGrids ?? cur.showLayoutGrids,
+      showSquareGrids: options.showSquareGrids ?? cur.showSquareGrids,
+    };
+    if (
+      next.showGuides === cur.showGuides &&
+      next.showLayoutGrids === cur.showLayoutGrids &&
+      next.showSquareGrids === cur.showSquareGrids
+    ) {
+      return;
+    }
+    this.view = Object.freeze(next);
+    this.invalidate();
+  }
+
+  /** The current view options. */
+  get viewOptions(): ViewOptions {
+    return this.view;
   }
 
   setViewport(viewport: Viewport): void {
@@ -314,6 +345,7 @@ export class Renderer {
         selection: this.overlay.selection,
         hoverId: this.overlay.hoverId,
         parents: this.parents(),
+        view: this.view,
       });
       surface.flush();
       this.options.onFrame?.(this);

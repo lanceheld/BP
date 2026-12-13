@@ -33,7 +33,8 @@ export type Call =
       readonly closed: boolean;
       readonly fill: RGBA | null;
       readonly stroke: OverlayStroke | null;
-    };
+    }
+  | { readonly op: 'drawOverlayRects'; readonly rects: number[]; readonly fill: RGBA };
 
 /** A {@link DrawBackend} that only records what it is asked to draw. Used by tests, never shipped. */
 export class RecordingBackend implements DrawBackend {
@@ -79,6 +80,9 @@ export class RecordingBackend implements DrawBackend {
     stroke: OverlayStroke | null,
   ): void {
     this.calls.push({ op: 'drawOverlayPolygon', points: Array.from(points), closed, fill, stroke });
+  }
+  drawOverlayRects(xywh: ArrayLike<number>, fill: RGBA): void {
+    this.calls.push({ op: 'drawOverlayRects', rects: Array.from(xywh), fill });
   }
 
   /** Every `drawShape` call, in order. */
