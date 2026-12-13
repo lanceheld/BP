@@ -405,7 +405,7 @@ describe('layoutSelection: one node', () => {
     const t = makeDoc();
     rect(t, 'r', 10, 20, 40, 30);
     const l = select(t, ['r']) as NonNullable<ReturnType<typeof select>>;
-    expect(l.handles.map((h) => h.id)).toEqual(['nw', 'ne', 'se', 'sw', 'n', 's', 'e', 'w']);
+    expect(l.handles.map((h) => h.id)).toEqual(['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']);
     expect(centers(l)).toEqual({
       nw: [10, 20],
       ne: [50, 20],
@@ -513,9 +513,9 @@ describe('layoutSelection: handle visibility', () => {
   it('hides n and s below HANDLE_MIN_BOX wide, e and w below it tall, at exactly the threshold shows them', () => {
     expect(HANDLE_MIN_BOX).toBe(24);
     expect(ids(23.99, 100)).toEqual([...CORNERS, 'e', 'w']);
-    expect(ids(24, 100)).toEqual([...CORNERS, 'n', 's', 'e', 'w']);
+    expect(ids(24, 100)).toEqual([...CORNERS, 'n', 'e', 's', 'w']);
     expect(ids(100, 23.99)).toEqual([...CORNERS, 'n', 's']);
-    expect(ids(100, 24)).toEqual([...CORNERS, 'n', 's', 'e', 'w']);
+    expect(ids(100, 24)).toEqual([...CORNERS, 'n', 'e', 's', 'w']);
   });
 
   it('shows corners only for a box with both sides under 24 and at least one at 16', () => {
@@ -561,6 +561,38 @@ describe('layoutSelection: handle visibility', () => {
     t2.add('rectangle', 'c', { width: 50, height: 50 }, 'g');
     expect(select(t2, ['c'])?.handles).toEqual([]);
     expect(select(t, ['free'])?.handles).toHaveLength(8);
+  });
+});
+
+describe('layoutSelection: degenerate rotated boxes', () => {
+  it('keeps a unit orientation for a rotated vertical line, so far points are not handle hits', () => {
+    const t = makeDoc();
+    t.add('line', 'l', {
+      x1: 0,
+      y1: 0,
+      x2: 0,
+      y2: 100,
+      transform: multiply(translateM(200, 100), rotate(Math.PI / 6)),
+    });
+    const sel = select(t, ['l']) as NonNullable<ReturnType<typeof select>>;
+    expect(sel.axisAligned).toBe(false);
+    expect(sel.handles.map((h) => h.id)).toEqual(['nw', 'ne', 'se', 'sw']);
+    for (const h of sel.handles) {
+      expect(Math.hypot(h.cos, h.sin)).toBeCloseTo(1);
+    }
+    const layout = { titles: [], hover: null, selection: sel };
+    expect(hitTestOverlay(layout, { x: 900, y: 700 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 0, y: 0 })).toBeNull();
+    // The bottom end of the line is at (200 - 50, 100 + 86.6); its handle is still hittable.
+    expect(hitTestOverlay(layout, { x: 150, y: 100 + 100 * Math.cos(Math.PI / 6) })).toMatchObject({ kind: 'handle' });
+    expect(hitTestOverlay(layout, { x: 200, y: 100 })).toMatchObject({ kind: 'handle' });
+  });
+
+  it('stays upright for a point-sized rotated box', () => {
+    const t = makeDoc();
+    t.add('rectangle', 'r', { width: 0, height: 0, transform: multiply(translateM(50, 50), rotate(0.5)) });
+    const sel = select(t, ['r']);
+    expect(sel?.handles).toEqual([]);
   });
 });
 

@@ -165,14 +165,8 @@ for (const dpr of [1, 2]) {
       expect(near(far, PASTEBOARD)).toBe(true);
 
       const hs = await handles(page);
-      // Hit-test order: the four corners first (they win over edge handles), then the four edges.
-      expect(hs.slice(0, 4).map((h) => h.id)).toEqual(['nw', 'ne', 'se', 'sw']);
-      expect(
-        hs
-          .slice(4)
-          .map((h) => h.id)
-          .sort(),
-      ).toEqual(['e', 'n', 's', 'w']);
+      // Hit-test order: the four corners first (they win over edge handles), then the edges clockwise.
+      expect(hs.map((h) => h.id)).toEqual(['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w']);
       for (const h of hs) {
         // Handle square: blue stroke on its snapped edge, white fill at its center.
         const [edge, fill] = await probe(page, [

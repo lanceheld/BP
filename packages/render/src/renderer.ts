@@ -271,6 +271,7 @@ export class Renderer {
     this.chromeFont?.dispose();
     this.chromeFont = null;
     this.layout = NO_LAYOUT;
+    this.parentsFor = null;
     if (this.handle !== null) {
       disposeSurface(this.ck, this.handle, true);
       this.handle = null;

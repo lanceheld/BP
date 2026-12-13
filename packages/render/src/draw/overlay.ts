@@ -31,7 +31,7 @@ import {
 } from './theme';
 
 // The screen-space overlay pass (ADR 0007): everything here is in CSS px and carries no CanvasKit types, so it is
-// unit-tested with a fake font. Slice 3c adds selection chrome, handles and guides on top of the titles.
+// unit-tested with a fake font. Slice 3c adds selection chrome, resize handles and the hover outline on top of the titles; guides are 3d.
 
 /** Glyph metrics in CSS px at the title size (ADR 0007 \u00A74). */
 export interface OverlayFont {
@@ -39,7 +39,7 @@ export interface OverlayFont {
   advances(text: string): ArrayLike<number>;
 }
 
-/** How a title is drawn. Only `default` is used until the selection tool (#9) reports hover and selection. */
+/** How a title is drawn: `selected` if the artboard is selected, else `hover` if it is the hovered node (`titleStatesFor`). */
 export type TitleState = 'default' | 'hover' | 'selected';
 
 export interface ArtboardTitle {
@@ -110,7 +110,7 @@ export interface SelectionLayout {
   readonly outline: ChromeShape;
   /** Per-item outlines of a multi-selection; empty for one item. */
   readonly items: readonly { readonly id: NodeId; readonly shape: ChromeShape }[];
-  /** Hit-test order: corners nw ne se sw, then n e s w. Empty when hidden by size or by a locked member. */
+  /** Hit-test order: corners nw ne se sw, then n e s w (clockwise). Empty when hidden by size or by a locked member. */
   readonly handles: readonly Handle[];
   readonly locked: boolean;
 }
@@ -618,18 +618,36 @@ function layoutHandles(q: Quad, axisAligned: boolean, dpr: number): Handle[] {
   if (width < HANDLE_ALL_MIN_BOX && height < HANDLE_ALL_MIN_BOX) {
     return [];
   }
-  const len = width > 0 ? width : 1;
-  const cos = axisAligned ? 1 : (ne.x - nw.x) / len;
-  const sin = axisAligned ? 0 : (ne.y - nw.y) / len;
+  // The handle frame follows the top edge; a zero-width box uses the left edge turned back a quarter, and a point-sized
+  // one stays upright, so the orientation is always a unit vector (a zero one would make every point a hit).
+  let cos = 1;
+  let sin = 0;
+  if (!axisAligned) {
+    if (width >= 0.5) {
+      cos = (ne.x - nw.x) / width;
+      sin = (ne.y - nw.y) / width;
+    } else if (height >= 0.5) {
+      cos = (sw.y - nw.y) / height;
+      sin = -(sw.x - nw.x) / height;
+    }
+  }
   const make = (id: HandleId, c: Point): Handle => makeHandle(id, c, cos, sin, axisAligned, dpr);
   const out = [make('nw', nw), make('ne', ne), make('se', se), make('sw', sw)];
   // A flat box (a line) has no edges to grab: corners only.
   if (width >= 0.5 && height >= 0.5) {
-    if (width >= HANDLE_MIN_BOX) {
-      out.push(make('n', mid(nw, ne)), make('s', mid(sw, se)));
+    const wide = width >= HANDLE_MIN_BOX;
+    const tall = height >= HANDLE_MIN_BOX;
+    if (wide) {
+      out.push(make('n', mid(nw, ne)));
     }
-    if (height >= HANDLE_MIN_BOX) {
-      out.push(make('e', mid(ne, se)), make('w', mid(nw, sw)));
+    if (tall) {
+      out.push(make('e', mid(ne, se)));
+    }
+    if (wide) {
+      out.push(make('s', mid(sw, se)));
+    }
+    if (tall) {
+      out.push(make('w', mid(nw, sw)));
     }
   }
   return out;
