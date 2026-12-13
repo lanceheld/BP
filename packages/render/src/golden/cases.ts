@@ -4,9 +4,14 @@ import {
   type BlendMode,
   type BpDocument,
   type Effect,
+  type Guide,
+  type LayoutGrid,
   type Paint,
+  type SquareGrid,
   type Stroke,
 } from '@bp/model';
+import type { ViewOptions } from '../draw/grids';
+import { LAYOUT_GRID_DEFAULT_COLOR, SQUARE_GRID_DEFAULT_COLOR } from '../draw/theme';
 import { multiply, rotate, translate } from '../matrix';
 import type { Viewport } from '../viewport';
 import { makeDoc, type TestDoc } from '../test-helpers';
@@ -21,6 +26,8 @@ export interface GoldenCase {
   readonly overlay?: boolean;
   /** Selection and hover for the overlay (ADR 0008). Implies `overlay`. Default none, so older cases don't change. */
   readonly overlayState?: { readonly selection: readonly string[]; readonly hoverId?: string | null };
+  /** Grid and guide view options (ADR 0009), merged over the defaults (all on). Implies `overlay`. Default none. */
+  readonly viewOptions?: Partial<ViewOptions>;
   /** Device pixel ratio; the image is (width × dpr) x (height × dpr) pixels. Default 1. */
   readonly dpr?: number;
   /** Default: zoom 1, no pan. */
@@ -779,6 +786,192 @@ const SELECTION: GoldenCase[] = [
   },
 ];
 
+// ---- Grids and guides (ADR 0009, UI/UX spec 3d): the bottom of the overlay pass ----
+
+const GRID_SIZE = { width: 160, height: 96, overlay: true } as const;
+
+function layoutGrid(p: Partial<LayoutGrid> = {}): LayoutGrid {
+  return {
+    visible: true,
+    columns: 4,
+    gutter: 8,
+    margins: { top: 0, right: 0, bottom: 0, left: 0 },
+    color: LAYOUT_GRID_DEFAULT_COLOR,
+    ...p,
+  };
+}
+
+function squareGrid(p: Partial<SquareGrid> = {}): SquareGrid {
+  return { visible: true, size: 8, color: SQUARE_GRID_DEFAULT_COLOR, ...p };
+}
+
+const vGuide = (position: number): Guide => ({ orientation: 'vertical', position });
+const hGuide = (position: number): Guide => ({ orientation: 'horizontal', position });
+
+interface GridBoard {
+  readonly name?: string;
+  readonly transform?: readonly number[];
+  readonly width?: number;
+  readonly height?: number;
+  readonly layout?: LayoutGrid;
+  readonly square?: SquareGrid;
+  readonly guides?: Guide[];
+}
+
+/** A white, untitled artboard at (8, 8), 144 x 80, carrying the given grids and guides. */
+function gridBoard(t: TestDoc, p: GridBoard = {}, id = 'ab'): void {
+  t.add('artboard', id, {
+    name: p.name ?? '',
+    width: p.width ?? 144,
+    height: p.height ?? 80,
+    transform: (p.transform ?? [1, 0, 0, 1, 8, 8]) as never,
+    fills: fills(WHITE),
+    strokes: [],
+    grid: { ...(p.layout ? { layout: p.layout } : {}), ...(p.square ? { square: p.square } : {}) },
+    ...(p.guides ? { guides: p.guides } : {}),
+  } as never);
+}
+
+function pageGuides(t: TestDoc, guides: Guide[]): void {
+  const page = t.doc.pages[0];
+  if (page !== undefined) {
+    page.guides = guides;
+  }
+}
+
+/** Everything at once, for the view-off case. */
+const everything = one((t) => {
+  gridBoard(t, {
+    layout: layoutGrid({ color: '#ff4d6d60' }),
+    square: squareGrid({ color: '#00000030' }),
+    guides: [vGuide(50), hGuide(30)],
+  });
+  pageGuides(t, [vGuide(130)]);
+});
+
+const GRIDS: GoldenCase[] = [
+  { name: 'grid-layout', ...GRID_SIZE, build: one((t) => gridBoard(t, { layout: layoutGrid() })) },
+  {
+    // Fractional column edges (cw = 33.3) round to the device grid one by one.
+    name: 'grid-layout-margins',
+    ...GRID_SIZE,
+    build: one((t) =>
+      gridBoard(t, {
+        layout: layoutGrid({ columns: 3, gutter: 10, margins: { top: 8, right: 12, bottom: 8, left: 12 } }),
+      }),
+    ),
+  },
+  {
+    // The user-visible defaults (12 columns, gutter 20) don't fit 144 px: nothing is drawn, the artboard only.
+    name: 'grid-layout-degenerate',
+    ...GRID_SIZE,
+    build: one((t) => gridBoard(t, { layout: layoutGrid({ columns: 12, gutter: 20 }) })),
+  },
+  { name: 'grid-square', ...GRID_SIZE, build: one((t) => gridBoard(t, { square: squareGrid() })) },
+  { name: 'grid-square-dpr2', ...GRID_SIZE, dpr: 2, build: one((t) => gridBoard(t, { square: squareGrid() })) },
+  {
+    // Zoom 0.25: 8 px cells are 2 px on screen, so every 4th line is drawn (8 px apart), anchored at the origin.
+    name: 'grid-square-lod',
+    ...GRID_SIZE,
+    viewport: { zoom: 0.25, panX: 8, panY: 8 },
+    build: one((t) =>
+      gridBoard(t, {
+        width: 576,
+        height: 320,
+        transform: [1, 0, 0, 1, 0, 0],
+        square: squareGrid({ color: '#00000040' }),
+      }),
+    ),
+  },
+  {
+    name: 'grid-both',
+    ...GRID_SIZE,
+    build: one((t) => gridBoard(t, { layout: layoutGrid(), square: squareGrid() })),
+  },
+  {
+    // Both grids stored but turned off in the model: the artboard only.
+    name: 'grid-hidden-flag',
+    ...GRID_SIZE,
+    build: one((t) => gridBoard(t, { layout: layoutGrid({ visible: false }), square: squareGrid({ visible: false }) })),
+  },
+  {
+    name: 'grid-artboard-rotated-30',
+    ...GRID_SIZE,
+    build: one((t) =>
+      gridBoard(t, {
+        width: 96,
+        height: 56,
+        transform: rotated(32, 20, 96, 56, Math.PI / 6),
+        layout: layoutGrid({ columns: 3, gutter: 8 }),
+        square: squareGrid({ size: 16, color: '#00000030' }),
+        guides: [vGuide(48)],
+      }),
+    ),
+  },
+  {
+    // A quarter turn takes the axis-aligned (snapped) path.
+    name: 'grid-artboard-rotated-90',
+    ...GRID_SIZE,
+    build: one((t) =>
+      gridBoard(t, {
+        width: 96,
+        height: 56,
+        transform: rotated(32, 20, 96, 56, Math.PI / 2),
+        layout: layoutGrid({ columns: 3, gutter: 8 }),
+        square: squareGrid({ size: 16, color: '#00000030' }),
+        guides: [vGuide(48)],
+      }),
+    ),
+  },
+  {
+    // The guide at x = -4 is outside the artboard and isn't drawn; the one on the edge (x = 144) is.
+    name: 'guide-artboard',
+    ...GRID_SIZE,
+    build: one((t) => gridBoard(t, { guides: [vGuide(36), vGuide(100.4), hGuide(40), vGuide(-4), vGuide(144)] })),
+  },
+  {
+    // Page guides cross the artboard and the pasteboard, the whole canvas.
+    name: 'guide-page',
+    ...GRID_SIZE,
+    build: one((t) => {
+      gridBoard(t);
+      pageGuides(t, [vGuide(60), hGuide(70.6), vGuide(156)]);
+    }),
+  },
+  {
+    name: 'guide-dpr2',
+    ...GRID_SIZE,
+    dpr: 2,
+    build: one((t) => {
+      gridBoard(t, { guides: [vGuide(36), hGuide(40)] });
+      pageGuides(t, [vGuide(60), hGuide(70.6)]);
+    }),
+  },
+  {
+    // Z-order: columns, then guides, then the title and the selection box and handles on top.
+    name: 'guide-under-selection',
+    ...GRID_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => {
+      gridBoard(t, {
+        name: 'Artboard 1',
+        transform: [1, 0, 0, 1, 8, 20],
+        height: 68,
+        layout: layoutGrid({ color: '#ff4d6d60' }),
+        guides: [vGuide(50)],
+      });
+      rect(t, 'r', 30, 14, 60, 36, { fills: fills(YELLOW) }, 'ab');
+      pageGuides(t, [hGuide(50)]);
+    }),
+  },
+  {
+    name: 'grid-guides-view-off',
+    ...GRID_SIZE,
+    viewOptions: { showGuides: false, showLayoutGrids: false, showSquareGrids: false },
+    build: everything,
+  },
+];
+
 export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...NODES,
   ...FILLS,
@@ -787,4 +980,5 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...EFFECTS,
   ...TITLES,
   ...SELECTION,
+  ...GRIDS,
 ];

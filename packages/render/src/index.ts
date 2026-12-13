@@ -38,7 +38,24 @@ export {
 } from './geometry/bounds';
 export { DEFAULT_HIT_TOLERANCE_PX, hitTest, type HitOptions, type HitResult } from './hit-test';
 export { loadCanvasKit, loadChromeFont } from './canvaskit/load';
-export { Renderer, type DeviceSize, type OverlayState, type RendererOptions } from './renderer';
+export {
+  DEFAULT_VIEW_OPTIONS,
+  Renderer,
+  type DeviceSize,
+  type OverlayState,
+  type RendererOptions,
+  type ViewOptions,
+} from './renderer';
+export {
+  layoutColumns,
+  layoutGrids,
+  layoutGuides,
+  MAX_GRID_RECTS_PER_FRAME,
+  squareGridStep,
+  type Column,
+  type GridLayout,
+  type GuideLayout,
+} from './draw/grids';
 export type { BackendChoice, BackendKind } from './canvaskit/surface';
 export { FrameScheduler, type SchedulerOptions } from './scheduler';
 export { drawScene } from './draw/draw-scene';
@@ -53,6 +70,8 @@ export {
   ARTBOARD_TITLE_HIT_PAD,
   ARTBOARD_TITLE_MIN_WIDTH,
   ARTBOARD_TITLE_OFFSET_X,
+  GUIDE_COLOR,
+  GUIDE_STROKE_WIDTH,
   HANDLE_ALL_MIN_BOX,
   HANDLE_FILL,
   HANDLE_HIT_SIZE,
@@ -63,12 +82,21 @@ export {
   HANDLE_STROKE_WIDTH,
   HOVER_COLOR,
   HOVER_STROKE_WIDTH,
+  LAYOUT_GRID_DEFAULT_COLOR,
+  LAYOUT_GRID_DEFAULT_COLUMNS,
+  LAYOUT_GRID_DEFAULT_GUTTER,
+  LAYOUT_GRID_DEFAULT_MARGIN,
   PASTEBOARD_COLOR,
   SELECTION_COLOR,
   SELECTION_ITEM_ALPHA,
   SELECTION_ITEM_STROKE_WIDTH,
   SELECTION_MIN_BOX,
   SELECTION_STROKE_WIDTH,
+  SQUARE_GRID_DEFAULT_COLOR,
+  SQUARE_GRID_DEFAULT_SIZE,
+  SQUARE_GRID_HIDE_CELL,
+  SQUARE_GRID_MIN_CELL,
+  SQUARE_GRID_STROKE_WIDTH,
 } from './draw/theme';
 export {
   drawOverlay,

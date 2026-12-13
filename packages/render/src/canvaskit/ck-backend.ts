@@ -322,6 +322,20 @@ export class CanvasKitBackend implements DrawBackend {
     }
   }
 
+  drawOverlayRects(xywh: ArrayLike<number>, fill: RGBA): void {
+    if (xywh.length < 4) {
+      return;
+    }
+    // One color for the whole batch: the reused fill paint, and `drawRect4f` takes plain numbers (no allocation).
+    const paint = this.overlayPaint(fill, null);
+    const c = this.c;
+    for (let i = 0; i + 3 < xywh.length; i += 4) {
+      const x = xywh[i] as number;
+      const y = xywh[i + 1] as number;
+      c.drawRect4f(x, y, x + (xywh[i + 2] as number), y + (xywh[i + 3] as number), paint);
+    }
+  }
+
   /** The shared fill or stroke paint, set for this call. */
   private overlayPaint(fill: RGBA | null, stroke: OverlayStroke | null): Paint {
     const { ck } = this;

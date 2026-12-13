@@ -7,6 +7,7 @@ import { ChromeFont } from '../canvaskit/chrome-font';
 import { CanvasKitBackend } from '../canvaskit/ck-backend';
 import { loadNodeChromeFont } from '../canvaskit/node-canvaskit';
 import { drawScene } from '../draw/draw-scene';
+import { DEFAULT_VIEW_OPTIONS } from '../draw/grids';
 import { drawOverlay } from '../draw/overlay';
 import { PAGE } from '../test-helpers';
 import type { GoldenCase } from './cases';
@@ -48,7 +49,8 @@ export function updating(): boolean {
 
 /**
  * Renders a case through the real CanvasKit backend on a CPU surface of (width × dpr) x (height × dpr) pixels. Cases
- * with `overlay` also draw the screen-space overlay (artboard titles) with the bundled chrome font (ADR 0007).
+ * with `overlay` also draw the screen-space overlay (grids, guides, artboard titles, selection) with the bundled chrome
+ * font (ADR 0007-0009).
  */
 export function renderCase(ck: CanvasKit, c: GoldenCase): Pixels {
   const cssWidth = c.width ?? 96;
@@ -58,7 +60,7 @@ export function renderCase(ck: CanvasKit, c: GoldenCase): Pixels {
   const height = Math.round(cssHeight * dpr);
   const surface = ck.MakeSurface(width, height) as Surface;
   const backend = new CanvasKitBackend(ck);
-  const withOverlay = c.overlay === true || c.overlayState !== undefined;
+  const withOverlay = c.overlay === true || c.overlayState !== undefined || c.viewOptions !== undefined;
   const font = withOverlay ? ChromeFont.fromData(ck, loadNodeChromeFont()) : null;
   if (withOverlay && font === null) {
     throw new Error('the bundled chrome font does not parse');
@@ -77,6 +79,7 @@ export function renderCase(ck: CanvasKit, c: GoldenCase): Pixels {
         font,
         selection: c.overlayState?.selection,
         hoverId: c.overlayState?.hoverId,
+        view: { ...DEFAULT_VIEW_OPTIONS, ...c.viewOptions },
       });
     }
     surface.flush();

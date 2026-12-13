@@ -526,6 +526,92 @@ describe('CanvasKitBackend overlay primitives', () => {
     expect(backend.liveObjects).toBe(0);
   });
 
+  it('fills a batch of rects in one color on whole device pixels, ignoring a trailing partial quadruple', () => {
+    const backend = new CanvasKitBackend(ck);
+    const px = draw(backend, 40, 2, (b) => {
+      b.drawOverlayRects([5, 0, 1, 40, 0, 10.5, 40, 0.5, 30, 30], BLUE);
+      b.drawOverlayRects([], WHITE);
+      b.drawOverlayRects([1, 2], WHITE);
+    });
+    // DPR 2: x 5..6 CSS px is device columns 10 and 11; y 10.5..11 is device row 21.
+    expect(px(10, 30)).toEqual([51, 102, 230, 255]);
+    expect(px(11, 30)).toEqual([51, 102, 230, 255]);
+    expect(px(9, 30)).toEqual([0, 0, 0, 255]);
+    expect(px(12, 30)).toEqual([0, 0, 0, 255]);
+    expect(px(30, 21)).toEqual([51, 102, 230, 255]);
+    expect(px(30, 20)).toEqual([0, 0, 0, 255]);
+    expect(px(30, 22)).toEqual([0, 0, 0, 255]);
+    expect(px(2, 4)).toEqual([0, 0, 0, 255]);
+    backend.dispose();
+  });
+
+  it('draws grid batches with the reused fill paint: no per-call objects, and dispose frees it', () => {
+    const backend = new CanvasKitBackend(ck);
+    const rects = Array.from({ length: 4 * 500 }, (_, i) => (i % 4 < 2 ? i % 37 : 1));
+    draw(backend, 40, 1, (b) => {
+      for (let i = 0; i < 100; i += 1) {
+        b.drawOverlayRects(rects, i % 2 === 0 ? WHITE : BLUE);
+      }
+    });
+    expect(backend.liveObjects).toBe(1);
+    backend.dispose();
+    expect(backend.liveObjects).toBe(0);
+  });
+
+  it('draws grids and guides of a real document crisply at DPR 1 and 2, leaving gutters untouched', () => {
+    for (const dpr of [1, 2]) {
+      const t = makeDoc();
+      t.add('artboard', 'ab', {
+        width: 60,
+        height: 60,
+        fills: [solidPaint('#ffffffff')],
+        strokes: [],
+        transform: translateM(10, 10),
+        grid: {
+          layout: {
+            visible: true,
+            columns: 2,
+            gutter: 20,
+            margins: { top: 0, right: 0, bottom: 0, left: 0 },
+            color: '#ff000080',
+          },
+        },
+        guides: [{ orientation: 'horizontal', position: 30 }],
+      } as never);
+      t.doc.pages[0]!.guides = [{ orientation: 'vertical', position: 75 }];
+      const backend = new CanvasKitBackend(ck);
+      const surface = ck.MakeSurface(80 * dpr, 80 * dpr) as Surface;
+      backend.begin(surface.getCanvas());
+      const frame = { viewport: { zoom: 1, panX: 0, panY: 0 }, dpr, cssWidth: 80, cssHeight: 80 };
+      drawScene(backend, t.doc, PAGE, frame);
+      drawOverlay(backend, { doc: t.doc, pageId: PAGE, frame, font: null });
+      surface.flush();
+      const info = {
+        width: 80 * dpr,
+        height: 80 * dpr,
+        colorType: ck.ColorType.RGBA_8888,
+        alphaType: ck.AlphaType.Unpremul,
+        colorSpace: ck.ColorSpace.SRGB,
+      };
+      const data = surface.getCanvas().readPixels(0, 0, info) as Uint8Array;
+      const at = (x: number, y: number) => {
+        const i = (Math.floor(y * dpr) * 80 * dpr + Math.floor(x * dpr)) * 4;
+        return [data[i], data[i + 1], data[i + 2]];
+      };
+      // A column (red at half alpha over white), a gutter (white), the guide (exact color) and the page guide on the pasteboard.
+      expect(at(15, 20)).toEqual([255, 127, 127]);
+      expect(at(40, 20)).toEqual([255, 255, 255]);
+      expect(at(40, 40)).toEqual([0x00, 0xb8, 0xc8]);
+      expect(at(40, 41)).toEqual([255, 255, 255]);
+      expect(at(75, 5)).toEqual([0x00, 0xb8, 0xc8]);
+      expect(at(76, 5)).toEqual([0xe5, 0xe5, 0xe5]);
+      backend.end();
+      backend.dispose();
+      expect(backend.liveObjects).toBe(0);
+      surface.delete();
+    }
+  });
+
   it('draws the selection overlay of a real document crisply at DPR 1 and 2', () => {
     for (const dpr of [1, 2]) {
       const t = makeDoc();

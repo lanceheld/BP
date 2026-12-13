@@ -4,6 +4,15 @@ import type { TextMeasurer } from '../geometry/outline';
 import { multiply, scale, type Rect } from '../matrix';
 import { viewMatrix, type Point } from '../viewport';
 import type { DrawBackend, FrameInfo, OverlayStroke, RGBA } from './backend';
+import {
+  DEFAULT_VIEW_OPTIONS,
+  deviceWidth,
+  layoutGrids,
+  layoutGuides,
+  type GridLayout,
+  type GuideLayout,
+  type ViewOptions,
+} from './grids';
 import { parseColor } from './paint';
 import {
   ARTBOARD_TITLE_COLOR,
@@ -14,6 +23,8 @@ import {
   ARTBOARD_TITLE_HIT_PAD,
   ARTBOARD_TITLE_MIN_WIDTH,
   ARTBOARD_TITLE_OFFSET_X,
+  GUIDE_COLOR,
+  GUIDE_STROKE_WIDTH,
   HANDLE_ALL_MIN_BOX,
   HANDLE_FILL,
   HANDLE_HIT_SIZE,
@@ -31,7 +42,8 @@ import {
 } from './theme';
 
 // The screen-space overlay pass (ADR 0007): everything here is in CSS px and carries no CanvasKit types, so it is
-// unit-tested with a fake font. Slice 3c adds selection chrome, resize handles and the hover outline on top of the titles; guides are 3d.
+// unit-tested with a fake font. Slice 3c adds selection chrome, resize handles and the hover outline on top of the titles;
+// slice 3d adds layout grids, square grids and guides beneath them (`grids.ts`).
 
 /** Glyph metrics in CSS px at the title size (ADR 0007 \u00A74). */
 export interface OverlayFont {
@@ -70,7 +82,8 @@ export interface OverlayInput {
   /** The document's parent index; built on demand when absent and something is selected or hovered. */
   readonly parents?: ParentIndex;
   readonly measure?: TextMeasurer;
-  // 3d adds guides and tool chrome here. It's an object so call sites don't change.
+  /** Which grids and guides show (ADR 0009 §2). Default {@link DEFAULT_VIEW_OPTIONS}: all on. */
+  readonly view?: ViewOptions;
 }
 
 export type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -121,6 +134,10 @@ export interface HoverLayout {
 }
 
 export interface OverlayLayout {
+  /** Layout grids, then square grids, in draw order (ADR 0009). */
+  readonly grids: readonly GridLayout[];
+  /** Artboard guides, then page guides, in draw order (ADR 0009). */
+  readonly guides: readonly GuideLayout[];
   readonly titles: readonly ArtboardTitle[];
   readonly hover: HoverLayout | null;
   readonly selection: SelectionLayout | null;
@@ -787,8 +804,59 @@ const HOVER_RGBA = parseColor(HOVER_COLOR);
 const HANDLE_FILL_RGBA = parseColor(HANDLE_FILL);
 const HANDLE_STROKE_RGBA = parseColor(HANDLE_STROKE);
 
+const GUIDE_RGBA = parseColor(GUIDE_COLOR);
+
 const NO_TITLES: readonly ArtboardTitle[] = Object.freeze([]);
-const EMPTY_LAYOUT: OverlayLayout = Object.freeze({ titles: NO_TITLES, hover: null, selection: null });
+const EMPTY_LAYOUT: OverlayLayout = Object.freeze({
+  grids: Object.freeze([]),
+  guides: Object.freeze([]),
+  titles: NO_TITLES,
+  hover: null,
+  selection: null,
+});
+
+/** Grids, then artboard guides, then page guides: one `drawOverlayRects` per grid and per guide group (ADR 0009 §4). */
+function drawGridsAndGuides(
+  backend: DrawBackend,
+  grids: readonly GridLayout[],
+  guides: readonly GuideLayout[],
+  dpr: number,
+): void {
+  for (const g of grids) {
+    if (g.rects.length > 0) {
+      backend.drawOverlayRects(g.rects, g.color);
+    }
+    for (const poly of g.polygons) {
+      if (g.kind === 'layout') {
+        backend.drawOverlayPolygon(poly, true, g.color, null);
+      } else {
+        backend.drawOverlayPolygon(poly, false, null, { color: g.color, width: g.lineWidth });
+      }
+    }
+  }
+  if (guides.length === 0) {
+    return;
+  }
+  const stroke = { color: GUIDE_RGBA, width: deviceWidth(GUIDE_STROKE_WIDTH, dpr) / dpr };
+  const drawGroup = (page: boolean): void => {
+    const rects: number[] = [];
+    for (const g of guides) {
+      if ((g.scope === 'page') === page && g.rect !== null) {
+        rects.push(g.rect.x, g.rect.y, g.rect.width, g.rect.height);
+      }
+    }
+    if (rects.length > 0) {
+      backend.drawOverlayRects(rects, GUIDE_RGBA);
+    }
+    for (const g of guides) {
+      if ((g.scope === 'page') === page && g.rect === null) {
+        backend.drawOverlayPolygon(g.points, false, null, stroke);
+      }
+    }
+  };
+  drawGroup(false);
+  drawGroup(true);
+}
 
 function drawShape(backend: DrawBackend, shape: ChromeShape, stroke: OverlayStroke): void {
   if (shape.rect !== null) {
@@ -837,7 +905,8 @@ function onCanvas(points: Pts, frame: FrameInfo): boolean {
 
 /**
  * The screen-space overlay pass, drawn after the document in CSS-px space (`scale(dpr)`, no viewport), bottom to top:
- * artboard titles, the hover outline, per-item outlines, the selection box, then handles (ADR 0008 §3). Returns the
+ * layout-grid columns, square-grid lines, artboard guides, page guides (ADR 0009 §1), artboard titles, the hover
+ * outline, per-item outlines, the selection box, then handles (ADR 0008 §3). Returns the
  * layout it drew, which hit testing uses so the clickable area matches the pixels. Titles need the font; selection
  * and hover don't.
  */
@@ -846,6 +915,9 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
   if (doc === null) {
     return EMPTY_LAYOUT;
   }
+  const view = input.view ?? DEFAULT_VIEW_OPTIONS;
+  const grids = layoutGrids(doc, input.pageId, frame, view);
+  const guides = layoutGuides(doc, input.pageId, frame, view);
   const selection = input.selection ?? [];
   const hoverId = input.hoverId ?? null;
   const active = selection.length > 0 || hoverId !== null;
@@ -864,15 +936,16 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
     parents === undefined ? null : layoutHover(doc, parents, input.pageId, hoverId, selection, frame, input.measure);
   const sel =
     parents === undefined ? null : layoutSelection(doc, parents, input.pageId, selection, frame, input.measure);
-  const layout: OverlayLayout = { titles, hover, selection: sel };
+  const layout: OverlayLayout = { grids, guides, titles, hover, selection: sel };
   const drawHover = hover !== null && onCanvasShape(hover.shape, frame);
   const drawSel = sel !== null && onCanvas(quadPts(sel.box), frame);
-  if (titles.length === 0 && !drawHover && !drawSel) {
+  if (grids.length === 0 && guides.length === 0 && titles.length === 0 && !drawHover && !drawSel) {
     return layout;
   }
   const { dpr } = frame;
   backend.save();
   backend.concat(scale(dpr));
+  drawGridsAndGuides(backend, grids, guides, dpr);
   for (const t of titles) {
     backend.drawText({ text: t.text, x: t.x, baseline: t.baseline, color: TITLE_COLORS[t.state] });
   }
@@ -900,9 +973,10 @@ function onCanvasShape(shape: ChromeShape, frame: FrameInfo): boolean {
 
 /**
  * What a CSS-px point hits in a drawn layout: handles first, in hit order (corners beat edges where they overlap), then
- * titles topmost first. The box interior and edges are not overlay hits; dragging the body is a document hit.
+ * titles topmost first. The box interior and edges are not overlay hits; dragging the body is a document hit. Grids
+ * and guides are never hit (ADR 0009 §5).
  */
-export function hitTestOverlay(layout: OverlayLayout, point: Point): OverlayHit | null {
+export function hitTestOverlay(layout: Pick<OverlayLayout, 'titles' | 'selection'>, point: Point): OverlayHit | null {
   for (const h of layout.selection?.handles ?? []) {
     const dx = point.x - h.center.x;
     const dy = point.y - h.center.y;
