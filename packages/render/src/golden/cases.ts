@@ -879,6 +879,7 @@ const GRIDS: GoldenCase[] = [
         width: 576,
         height: 320,
         transform: [1, 0, 0, 1, 0, 0],
+        // The #00000040 color (25% alpha, darker than the default) is intentional: the thinned lines stay visible.
         square: squareGrid({ color: '#00000040' }),
       }),
     ),

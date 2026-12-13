@@ -48,11 +48,13 @@ export const SQUARE_GRID_HIDE_CELL = SQUARE_GRID_MIN_CELL / 64;
  * the colors and sizes stored in the model, never these.
  */
 export const LAYOUT_GRID_DEFAULT_COLOR = '#ff4d6d2e';
+/** Column count. */
 export const LAYOUT_GRID_DEFAULT_COLUMNS = 12;
 /** Document units. */
 export const LAYOUT_GRID_DEFAULT_GUTTER = 20;
 /** Document units, on every side. */
 export const LAYOUT_GRID_DEFAULT_MARGIN = 20;
+/** Faint black (8% alpha) so the grid reads on light and dark artboards without competing with content. */
 export const SQUARE_GRID_DEFAULT_COLOR = '#00000014';
 /** Document units. */
 export const SQUARE_GRID_DEFAULT_SIZE = 8;
