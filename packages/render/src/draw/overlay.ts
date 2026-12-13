@@ -3,7 +3,7 @@ import { buildParentIndex, geometryBox, getNode, type ParentIndex } from '../geo
 import type { TextMeasurer } from '../geometry/outline';
 import { multiply, scale, type Rect } from '../matrix';
 import { viewMatrix, type Point } from '../viewport';
-import type { DrawBackend, FrameInfo, RGBA } from './backend';
+import type { DrawBackend, FrameInfo, OverlayStroke, RGBA } from './backend';
 import { parseColor } from './paint';
 import {
   ARTBOARD_TITLE_COLOR,
@@ -385,59 +385,113 @@ function snapBox(
 
 const AXIS_EPS = 1e-6;
 
-function quadAxisAligned(q: Quad): boolean {
-  const [nw, ne, , sw] = q;
-  const flat = Math.abs(ne.y - nw.y) < AXIS_EPS && Math.abs(sw.x - nw.x) < AXIS_EPS;
-  const turned = Math.abs(ne.x - nw.x) < AXIS_EPS && Math.abs(sw.y - nw.y) < AXIS_EPS;
+/** Quad corners as x,y pairs: nw, ne, se, sw. */
+type Pts = readonly number[];
+
+function ptsAxisAligned(p: Pts): boolean {
+  const flat =
+    Math.abs((p[3] as number) - (p[1] as number)) < AXIS_EPS &&
+    Math.abs((p[6] as number) - (p[0] as number)) < AXIS_EPS;
+  const turned =
+    Math.abs((p[2] as number) - (p[0] as number)) < AXIS_EPS &&
+    Math.abs((p[7] as number) - (p[1] as number)) < AXIS_EPS;
   return flat || turned;
 }
 
-function quadBounds(q: Quad): { x0: number; y0: number; x1: number; y1: number } {
+function ptsBounds(p: Pts): { x0: number; y0: number; x1: number; y1: number } {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
-  for (const p of q) {
-    x0 = Math.min(x0, p.x);
-    x1 = Math.max(x1, p.x);
-    y0 = Math.min(y0, p.y);
-    y1 = Math.max(y1, p.y);
+  for (let i = 0; i < 8; i += 2) {
+    const x = p[i] as number;
+    const y = p[i + 1] as number;
+    x0 = x < x0 ? x : x0;
+    x1 = x > x1 ? x : x1;
+    y0 = y < y0 ? y : y0;
+    y1 = y > y1 ? y : y1;
   }
   return { x0, y0, x1, y1 };
 }
 
+const toQuad = (p: Pts): Quad => [
+  { x: p[0] as number, y: p[1] as number },
+  { x: p[2] as number, y: p[3] as number },
+  { x: p[4] as number, y: p[5] as number },
+  { x: p[6] as number, y: p[7] as number },
+];
+
+const quadPts = (q: Quad): Pts => [q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y];
+
 /** A tiny box is grown to `SELECTION_MIN_BOX` so it never vanishes. */
-function grown(x0: number, x1: number): [number, number] {
-  return x1 - x0 < SELECTION_MIN_BOX ? [x0, x0 + SELECTION_MIN_BOX] : [x0, x1];
+function grow(x0: number, x1: number): number {
+  return x1 - x0 < SELECTION_MIN_BOX ? x0 + SELECTION_MIN_BOX : x1;
 }
 
-function shapeOf(q: Quad, widthCss: number, dpr: number, outside: boolean): ChromeShape {
-  const points = [q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y];
-  if (!quadAxisAligned(q)) {
+function shapeOf(points: Pts, widthCss: number, dpr: number, outside: boolean): ChromeShape {
+  if (!ptsAxisAligned(points)) {
     return { rect: null, points };
   }
-  const b = quadBounds(q);
-  const [x0, x1] = grown(b.x0, b.x1);
-  const [y0, y1] = grown(b.y0, b.y1);
-  return { rect: snapBox(x0, y0, x1, y1, dpr, widthCss, outside), points };
+  const b = ptsBounds(points);
+  return { rect: snapBox(b.x0, b.y0, grow(b.x0, b.x1), grow(b.y0, b.y1), dpr, widthCss, outside), points };
 }
 
 interface Member {
   readonly id: NodeId;
-  readonly quad: Quad;
+  readonly pts: Pts;
   readonly artboard: boolean;
   readonly locked: boolean;
 }
 
-/** The node's oriented box on screen, or `null` when it is missing, hidden (itself or an ancestor) or off the page. */
-function memberOf(
+/** What a frame's view doesn't change: the world matrix, the geometric box and the flags of one node. */
+interface Base {
+  /** The world matrix, a b c d e f. */
+  readonly m: Matrix;
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly artboard: boolean;
+  readonly locked: boolean;
+}
+
+interface BaseCache {
+  readonly pageId: Id;
+  readonly measure: TextMeasurer | undefined;
+  readonly byId: Map<NodeId, Base | null>;
+}
+
+// Documents are immutable once handed to the renderer (ADR 0004), so what a node resolves to is cached per document
+// object: panning or zooming a big selection only re-applies the view (ADR 0008 §6, the "world-matrix cache").
+const bases = new WeakMap<BpDocument, BaseCache>();
+
+function baseOf(
+  doc: BpDocument,
+  parents: ParentIndex,
+  pageRoots: () => ReadonlySet<NodeId>,
+  pageId: Id,
+  id: NodeId,
+  measure: TextMeasurer | undefined,
+): Base | null {
+  let cache = bases.get(doc);
+  if (cache === undefined || cache.pageId !== pageId || cache.measure !== measure) {
+    cache = { pageId, measure, byId: new Map() };
+    bases.set(doc, cache);
+  }
+  const hit = cache.byId.get(id);
+  if (hit !== undefined) {
+    return hit;
+  }
+  const base = resolveBase(doc, parents, pageRoots(), id, measure);
+  cache.byId.set(id, base);
+  return base;
+}
+
+/** The node's world matrix and box, or `null` when it is missing, hidden (itself or an ancestor) or off the page. */
+function resolveBase(
   doc: BpDocument,
   parents: ParentIndex,
   pageRoots: ReadonlySet<NodeId>,
   id: NodeId,
-  view: Matrix,
   measure: TextMeasurer | undefined,
-): Member | null {
+): Base | null {
   const node = getNode(doc, id);
   if (node === undefined || !parents.has(id)) {
     return null;
@@ -466,18 +520,60 @@ function memberOf(
     cur = parent;
   }
   const box = geometryBox(doc, id, measure);
-  if (box === null) {
+  if (box === null || !m.every(Number.isFinite)) {
     return null;
   }
-  const t = multiply(view, m);
-  const at = (x: number, y: number): Point => ({ x: t[0] * x + t[2] * y + t[4], y: t[1] * x + t[3] * y + t[5] });
+  return { m, box, artboard: node.type === 'artboard', locked };
+}
+
+/** The node's oriented box on screen: its base through the view. `null` for an unusable node. */
+function memberOf(
+  doc: BpDocument,
+  parents: ParentIndex,
+  pageRoots: () => ReadonlySet<NodeId>,
+  pageId: Id,
+  id: NodeId,
+  view: Matrix,
+  measure: TextMeasurer | undefined,
+): Member | null {
+  const base = baseOf(doc, parents, pageRoots, pageId, id, measure);
+  if (base === null) {
+    return null;
+  }
+  const { m, box } = base;
+  // t = view · world.
+  const va = view[0];
+  const vb = view[1];
+  const vc = view[2];
+  const vd = view[3];
+  const ve = view[4];
+  const vf = view[5];
+  const ta = va * m[0] + vc * m[1];
+  const tb = vb * m[0] + vd * m[1];
+  const tc = va * m[2] + vc * m[3];
+  const td = vb * m[2] + vd * m[3];
+  const te = va * m[4] + vc * m[5] + ve;
+  const tf = vb * m[4] + vd * m[5] + vf;
+  const x0 = box.x;
+  const y0 = box.y;
   const x1 = box.x + box.width;
   const y1 = box.y + box.height;
-  const quad: Quad = [at(box.x, box.y), at(x1, box.y), at(x1, y1), at(box.x, y1)];
-  if (!quad.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))) {
-    return null;
+  const pts = [
+    ta * x0 + tc * y0 + te,
+    tb * x0 + td * y0 + tf,
+    ta * x1 + tc * y0 + te,
+    tb * x1 + td * y0 + tf,
+    ta * x1 + tc * y1 + te,
+    tb * x1 + td * y1 + tf,
+    ta * x0 + tc * y1 + te,
+    tb * x0 + td * y1 + tf,
+  ];
+  for (let i = 0; i < 8; i += 1) {
+    if (!Number.isFinite(pts[i])) {
+      return null;
+    }
   }
-  return { id, quad, artboard: node.type === 'artboard', locked };
+  return { id, pts, artboard: base.artboard, locked: base.locked };
 }
 
 function pageRootSet(doc: BpDocument, pageId: Id): ReadonlySet<NodeId> {
@@ -556,7 +652,8 @@ export function layoutSelection(
     return null;
   }
   const view = viewMatrix(frame.viewport);
-  const roots = pageRootSet(doc, pageId);
+  let roots: ReadonlySet<NodeId> | null = null;
+  const pageRoots = (): ReadonlySet<NodeId> => (roots ??= pageRootSet(doc, pageId));
   const members: Member[] = [];
   const seen = new Set<NodeId>();
   for (const id of ids) {
@@ -564,7 +661,7 @@ export function layoutSelection(
       continue;
     }
     seen.add(id);
-    const m = memberOf(doc, parents, roots, id, view, measure);
+    const m = memberOf(doc, parents, pageRoots, pageId, id, view, measure);
     if (m !== null) {
       members.push(m);
     }
@@ -576,14 +673,14 @@ export function layoutSelection(
   const { dpr } = frame;
   const locked = members.some((m) => m.locked);
   const only = members.length === 1;
-  let box: Quad = first.quad;
+  let box: Quad = toQuad(first.pts);
   if (!only) {
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
     for (const m of members) {
-      const b = quadBounds(m.quad);
+      const b = ptsBounds(m.pts);
       x0 = Math.min(x0, b.x0);
       y0 = Math.min(y0, b.y0);
       x1 = Math.max(x1, b.x1);
@@ -596,15 +693,15 @@ export function layoutSelection(
       { x: x0, y: y1 },
     ];
   }
-  const axisAligned = quadAxisAligned(box);
+  const axisAligned = ptsAxisAligned(quadPts(box));
   return {
     ids: members.map((m) => m.id),
     box,
     axisAligned,
-    outline: shapeOf(box, SELECTION_STROKE_WIDTH, dpr, only && first.artboard),
+    outline: shapeOf(only ? first.pts : quadPts(box), SELECTION_STROKE_WIDTH, dpr, only && first.artboard),
     items: only
       ? []
-      : members.map((m) => ({ id: m.id, shape: shapeOf(m.quad, SELECTION_ITEM_STROKE_WIDTH, dpr, m.artboard) })),
+      : members.map((m) => ({ id: m.id, shape: shapeOf(m.pts, SELECTION_ITEM_STROKE_WIDTH, dpr, m.artboard) })),
     handles: locked ? [] : layoutHandles(box, axisAligned, dpr),
     locked,
   };
@@ -626,8 +723,16 @@ export function layoutHover(
   if (hoverId === null || selection.includes(hoverId)) {
     return null;
   }
-  const m = memberOf(doc, parents, pageRootSet(doc, pageId), hoverId, viewMatrix(frame.viewport), measure);
-  return m === null ? null : { id: hoverId, shape: shapeOf(m.quad, HOVER_STROKE_WIDTH, frame.dpr, false) };
+  const m = memberOf(
+    doc,
+    parents,
+    () => pageRootSet(doc, pageId),
+    pageId,
+    hoverId,
+    viewMatrix(frame.viewport),
+    measure,
+  );
+  return m === null ? null : { id: hoverId, shape: shapeOf(m.pts, HOVER_STROKE_WIDTH, frame.dpr, false) };
 }
 
 /** Each artboard's title state: `selected` if it is selected, else `hover` if it is `hoverId`, else absent (default). */
@@ -667,8 +772,7 @@ const HANDLE_STROKE_RGBA = parseColor(HANDLE_STROKE);
 const NO_TITLES: readonly ArtboardTitle[] = Object.freeze([]);
 const EMPTY_LAYOUT: OverlayLayout = Object.freeze({ titles: NO_TITLES, hover: null, selection: null });
 
-function drawShape(backend: DrawBackend, shape: ChromeShape, color: RGBA, widthCss: number, dpr: number): void {
-  const stroke = { color, width: strokeDevice(widthCss, dpr) / dpr };
+function drawShape(backend: DrawBackend, shape: ChromeShape, stroke: OverlayStroke): void {
   if (shape.rect !== null) {
     backend.drawOverlayRect(shape.rect, null, stroke);
   } else {
@@ -707,8 +811,8 @@ function drawHandle(backend: DrawBackend, h: Handle, dpr: number): void {
 }
 
 /** Whether the quad, grown by the handle size, touches the canvas. */
-function onCanvas(q: Quad, frame: FrameInfo): boolean {
-  const b = quadBounds(q);
+function onCanvas(points: Pts, frame: FrameInfo): boolean {
+  const b = ptsBounds(points);
   const g = HANDLE_SIZE;
   return b.x1 + g >= 0 && b.y1 + g >= 0 && b.x0 - g <= frame.cssWidth && b.y0 - g <= frame.cssHeight;
 }
@@ -744,7 +848,7 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
     parents === undefined ? null : layoutSelection(doc, parents, input.pageId, selection, frame, input.measure);
   const layout: OverlayLayout = { titles, hover, selection: sel };
   const drawHover = hover !== null && onCanvasShape(hover.shape, frame);
-  const drawSel = sel !== null && onCanvas(sel.box, frame);
+  const drawSel = sel !== null && onCanvas(quadPts(sel.box), frame);
   if (titles.length === 0 && !drawHover && !drawSel) {
     return layout;
   }
@@ -755,13 +859,14 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
     backend.drawText({ text: t.text, x: t.x, baseline: t.baseline, color: TITLE_COLORS[t.state] });
   }
   if (hover !== null && drawHover) {
-    drawShape(backend, hover.shape, HOVER_RGBA, HOVER_STROKE_WIDTH, dpr);
+    drawShape(backend, hover.shape, { color: HOVER_RGBA, width: strokeDevice(HOVER_STROKE_WIDTH, dpr) / dpr });
   }
   if (sel !== null && drawSel) {
+    const itemStroke = { color: ITEM_RGBA, width: strokeDevice(SELECTION_ITEM_STROKE_WIDTH, dpr) / dpr };
     for (const item of sel.items) {
-      drawShape(backend, item.shape, ITEM_RGBA, SELECTION_ITEM_STROKE_WIDTH, dpr);
+      drawShape(backend, item.shape, itemStroke);
     }
-    drawShape(backend, sel.outline, SELECTION_RGBA, SELECTION_STROKE_WIDTH, dpr);
+    drawShape(backend, sel.outline, { color: SELECTION_RGBA, width: strokeDevice(SELECTION_STROKE_WIDTH, dpr) / dpr });
     // Corners come first in hit order and are drawn last, over the edge handles.
     for (let i = sel.handles.length - 1; i >= 0; i -= 1) {
       drawHandle(backend, sel.handles[i] as Handle, dpr);
@@ -772,16 +877,7 @@ export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayL
 }
 
 function onCanvasShape(shape: ChromeShape, frame: FrameInfo): boolean {
-  const p = shape.points;
-  return onCanvas(
-    [
-      { x: p[0] as number, y: p[1] as number },
-      { x: p[2] as number, y: p[3] as number },
-      { x: p[4] as number, y: p[5] as number },
-      { x: p[6] as number, y: p[7] as number },
-    ],
-    frame,
-  );
+  return onCanvas(shape.points, frame);
 }
 
 /**

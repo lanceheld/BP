@@ -103,9 +103,10 @@ export class CanvasKitBackend implements DrawBackend {
     sweep(this.blobs, BLOB_CACHE_SOFT_LIMIT, (e) => e.blob.delete());
   }
 
-  /** CanvasKit objects still alive: this frame's plus the path and text blob caches. A leak test reads it. */
+  /** CanvasKit objects still alive: this frame's, the path and text blob caches and the reused overlay objects. */
   get liveObjects(): number {
-    return this.frameObjects.length + this.paths.size + this.blobs.size;
+    const overlay = [this.overlayFill, this.overlayStroke, this.overlayBuilder].filter((o) => o !== null).length;
+    return this.frameObjects.length + this.paths.size + this.blobs.size + overlay;
   }
 
   /**
