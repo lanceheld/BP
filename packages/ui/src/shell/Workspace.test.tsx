@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../App';
+import { Workspace } from './Workspace';
+
+afterEach(cleanup);
+
+const TEST_IDS = [
+  'workspace',
+  'app-bar',
+  'mode-tabs',
+  'mode-tab-design',
+  'mode-tab-prototype',
+  'mode-tab-share',
+  'doc-title',
+  'zoom-readout',
+  'preview-button',
+  'mobile-preview-button',
+  'toolbar',
+  'left-panel',
+  'canvas-area',
+  'inspector',
+  'inspector-empty',
+];
+
+const selected = () =>
+  screen
+    .getAllByRole('tab')
+    .filter((t) => t.getAttribute('aria-selected') === 'true')
+    .map((t) => t.textContent);
+
+describe('Workspace', () => {
+  it('renders every landmark test id', () => {
+    render(<Workspace />);
+    for (const id of TEST_IDS) {
+      expect(screen.queryByTestId(id) !== null).toBe(true);
+    }
+  });
+
+  it('exposes the expected roles and labels', () => {
+    render(<Workspace />);
+    expect(screen.getAllByRole('banner')).toHaveLength(1);
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getByRole('main').getAttribute('aria-label')).toBe('Canvas');
+    expect(screen.getByRole('toolbar', { name: 'Tools' }).getAttribute('aria-orientation')).toBe('vertical');
+    expect(screen.getByRole('complementary', { name: 'Properties' })).toBe(screen.getByTestId('inspector'));
+    const left = screen.getByTestId('left-panel');
+    expect(left.hasAttribute('hidden')).toBe(true);
+    expect(left.getAttribute('aria-label')).toBe('Panels');
+    expect(screen.getByRole('tablist', { name: 'Mode' })).toBe(screen.getByTestId('mode-tabs'));
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+  });
+
+  it('shows the default document name and zoom', () => {
+    render(<Workspace />);
+    expect(screen.getByTestId('doc-title').textContent).toBe('Untitled');
+    expect(screen.getByTestId('doc-title').getAttribute('aria-label')).toBe('Document name');
+    expect(screen.getByTestId('zoom-readout').textContent).toBe('100%');
+  });
+
+  it('selects Design by default and switches on click', () => {
+    render(<Workspace />);
+    expect(selected()).toEqual(['Design']);
+    fireEvent.click(screen.getByTestId('mode-tab-share'));
+    expect(screen.getByTestId('mode-tab-share').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('mode-tab-design').getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('uses a roving tabindex', () => {
+    render(<Workspace />);
+    expect(screen.getByTestId('mode-tab-design').tabIndex).toBe(0);
+    expect(screen.getByTestId('mode-tab-prototype').tabIndex).toBe(-1);
+    fireEvent.click(screen.getByTestId('mode-tab-prototype'));
+    expect(screen.getByTestId('mode-tab-prototype').tabIndex).toBe(0);
+    expect(screen.getByTestId('mode-tab-design').tabIndex).toBe(-1);
+  });
+
+  it('moves selection and focus with arrow, Home and End keys, with wraparound', () => {
+    render(<Workspace />);
+    const key = (id: string, k: string) => fireEvent.keyDown(screen.getByTestId(id), { key: k });
+    key('mode-tab-design', 'ArrowRight');
+    expect(selected()).toEqual(['Prototype']);
+    expect(document.activeElement).toBe(screen.getByTestId('mode-tab-prototype'));
+    key('mode-tab-prototype', 'End');
+    expect(selected()).toEqual(['Share']);
+    key('mode-tab-share', 'ArrowRight');
+    expect(selected()).toEqual(['Design']);
+    key('mode-tab-design', 'ArrowLeft');
+    expect(selected()).toEqual(['Share']);
+    key('mode-tab-share', 'Home');
+    expect(selected()).toEqual(['Design']);
+    expect(document.activeElement).toBe(screen.getByTestId('mode-tab-design'));
+    key('mode-tab-design', 'a');
+    expect(selected()).toEqual(['Design']);
+  });
+
+  it('keeps the zoom, preview and device preview buttons inert', () => {
+    render(<Workspace />);
+    const buttons: [string, string][] = [
+      ['zoom-readout', 'Zoom'],
+      ['preview-button', 'Preview'],
+      ['mobile-preview-button', 'Preview on device'],
+    ];
+    for (const [id, label] of buttons) {
+      const button = screen.getByTestId(id);
+      expect(button.getAttribute('aria-label')).toBe(label);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.hasAttribute('disabled')).toBe(false);
+      fireEvent.click(button);
+    }
+    expect(selected()).toEqual(['Design']);
+    expect(screen.getByTestId('zoom-readout').textContent).toBe('100%');
+  });
+
+  it('shows the empty inspector state', () => {
+    render(<Workspace />);
+    const empty = within(screen.getByTestId('inspector')).getByTestId('inspector-empty');
+    expect(empty.textContent).toContain('No selection');
+    expect(empty.textContent).toContain('Select an object to see its properties.');
+  });
+
+  it('hosts the canvas inside the canvas area', () => {
+    render(<App load={() => new Promise(() => {})} />);
+    const canvas = within(screen.getByTestId('canvas-area')).getByTestId('canvas');
+    expect(canvas.tagName).toBe('CANVAS');
+    expect(canvas.getAttribute('aria-label')).toBe('Design canvas');
+  });
+});

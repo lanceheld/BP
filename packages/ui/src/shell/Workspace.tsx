@@ -1,0 +1,122 @@
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+
+const MODES = [
+  { id: 'design', label: 'Design' },
+  { id: 'prototype', label: 'Prototype' },
+  { id: 'share', label: 'Share' },
+] as const;
+
+type ModeId = (typeof MODES)[number]['id'];
+
+export interface WorkspaceProps {
+  /** Hosted in the canvas area. */
+  children?: ReactNode;
+  /** Document name shown in the app bar. */
+  documentName?: string;
+}
+
+/** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
+export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProps) {
+  const [mode, setMode] = useState<ModeId>('design');
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const select = (id: ModeId, focus: boolean) => {
+    setMode(id);
+    if (focus) {
+      tabRefs.current[id]?.focus();
+    }
+  };
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        next = (index + 1) % MODES.length;
+        break;
+      case 'ArrowLeft':
+        next = (index - 1 + MODES.length) % MODES.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = MODES.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    select(MODES[next]!.id, true);
+  };
+
+  return (
+    <div className="bp-workspace" data-testid="workspace">
+      <header role="banner" className="bp-app-bar" data-testid="app-bar">
+        <div role="tablist" aria-label="Mode" className="bp-mode-tabs" data-testid="mode-tabs">
+          {MODES.map((m, i) => (
+            <button
+              key={m.id}
+              ref={(el) => {
+                tabRefs.current[m.id] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={mode === m.id}
+              tabIndex={mode === m.id ? 0 : -1}
+              className="bp-mode-tab"
+              data-testid={`mode-tab-${m.id}`}
+              onClick={() => select(m.id, false)}
+              onKeyDown={(e) => onTabKeyDown(e, i)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <span className="bp-doc-title" aria-label="Document name" data-testid="doc-title">
+          {documentName}
+        </span>
+        <div className="bp-app-bar-actions">
+          <button
+            type="button"
+            aria-label="Zoom"
+            aria-disabled="true"
+            className="bp-app-bar-button bp-zoom-readout"
+            data-testid="zoom-readout"
+          >
+            <span>100%</span>
+            <span className="bp-zoom-caret" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Preview"
+            aria-disabled="true"
+            className="bp-app-bar-button bp-icon-button"
+            data-testid="preview-button"
+          >
+            <span className="bp-shape-play" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Preview on device"
+            aria-disabled="true"
+            className="bp-app-bar-button bp-icon-button"
+            data-testid="mobile-preview-button"
+          >
+            <span className="bp-shape-phone" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      <div role="toolbar" aria-label="Tools" aria-orientation="vertical" className="bp-toolbar" data-testid="toolbar" />
+      <aside aria-label="Panels" hidden className="bp-left-panel" data-testid="left-panel" />
+      <main aria-label="Canvas" tabIndex={0} className="bp-canvas-area" data-testid="canvas-area">
+        {children}
+      </main>
+      <aside aria-label="Properties" className="bp-inspector" data-testid="inspector">
+        <div className="bp-inspector-empty" data-testid="inspector-empty">
+          <div className="bp-inspector-empty-title">No selection</div>
+          <div>Select an object to see its properties.</div>
+        </div>
+      </aside>
+    </div>
+  );
+}

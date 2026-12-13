@@ -4,6 +4,8 @@ import { App } from './App';
 
 describe('App', () => {
   it('renders the canvas', () => {
-    expect(renderToStaticMarkup(<App />)).toContain('<canvas data-testid="canvas"');
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain('<canvas aria-label="Design canvas" data-testid="canvas"');
+    expect(html).toMatch(/data-testid="canvas-area"[^>]*><div class="bp-canvas-host"><canvas/);
   });
 });
