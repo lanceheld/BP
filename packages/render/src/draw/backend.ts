@@ -100,6 +100,12 @@ export interface TextSpec {
   readonly color: RGBA;
 }
 
+/** A centered stroke for the overlay primitives, in the current space (CSS px in the overlay pass). */
+export interface OverlayStroke {
+  readonly color: RGBA;
+  readonly width: number;
+}
+
 /** The only surface the scene walk draws on; it carries no CanvasKit types, so tests can record it. */
 export interface DrawBackend {
   save(): void;
@@ -119,6 +125,13 @@ export interface DrawBackend {
   drawShape(s: ShapeSpec, p: PaintSpec): void;
   /** Draws chrome text with the backend's chrome font; does nothing while no chrome font is set. */
   drawText(t: TextSpec): void;
+  /**
+   * Overlay chrome (ADR 0008 §4): fills `r`, then strokes it centered on its edge. Anti-aliased, no shaders, no path
+   * cache: the geometry changes every frame, so a backend should reuse its paints.
+   */
+  drawOverlayRect(r: Rect, fill: RGBA | null, stroke: OverlayStroke | null): void;
+  /** Overlay chrome: a polyline or polygon from x,y pairs, filled (when closed) and/or stroked, centered. */
+  drawOverlayPolygon(points: ArrayLike<number>, closed: boolean, fill: RGBA | null, stroke: OverlayStroke | null): void;
 }
 
 /** What a frame needs to know about the view. */

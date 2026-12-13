@@ -274,3 +274,71 @@ export function repeatGridLayout(
     pitchY: box.height + grid.rowGap,
   };
 }
+
+const leafBoxes = new WeakMap<Node, Rect | null>();
+
+function boxOfOutline(node: Node, measure: TextMeasurer): Rect | null {
+  const outline = localOutline(node, BOUNDS_FLATTEN_TOLERANCE, measure);
+  const box = outline === null ? null : outlineBox(outline);
+  return box === null ? null : { x: box.minX, y: box.minY, width: box.maxX - box.minX, height: box.maxY - box.minY };
+}
+
+function geometryBoxOf(doc: BpDocument, node: Node, measure: TextMeasurer, depth: number): Rect | null {
+  if (depth > 256) {
+    return null;
+  }
+  const unionChildren = (ids: readonly NodeId[]): Rect | null =>
+    ids.reduce<Rect | null>((acc, id) => {
+      const child = getNode(doc, id);
+      if (child?.visible !== true) {
+        return acc;
+      }
+      const box = geometryBoxOf(doc, child, measure, depth + 1);
+      return unionRect(acc, box === null ? null : transformRect(child.transform, box));
+    }, null);
+  switch (node.type) {
+    case 'artboard':
+    case 'repeatGrid':
+      return { x: 0, y: 0, width: node.width, height: node.height };
+    case 'rectangle':
+    case 'ellipse':
+      return { x: 0, y: 0, width: node.width, height: node.height };
+    case 'scrollGroup':
+      return { ...node.viewport };
+    case 'group': {
+      if (node.maskId !== undefined && node.children.includes(node.maskId)) {
+        const mask = getNode(doc, node.maskId);
+        const box = mask === undefined ? null : geometryBoxOf(doc, mask, measure, depth + 1);
+        return mask === undefined || box === null ? null : transformRect(mask.transform, box);
+      }
+      return unionChildren(node.children);
+    }
+    case 'booleanGroup':
+    case 'symbolMaster':
+    case 'symbolInstance':
+      return unionChildren(node.children);
+    case 'text':
+      // The measurer may change, so text isn't cached.
+      return boxOfOutline(node, measure);
+    default: {
+      if (leafBoxes.has(node)) {
+        return leafBoxes.get(node) ?? null;
+      }
+      const box = boxOfOutline(node, measure);
+      leafBoxes.set(node, box);
+      return box;
+    }
+  }
+}
+
+/**
+ * The geometric box of a node in its own local space (`transform` not applied), with no stroke extent, as the
+ * inspector's W/H shows it (ADR 0008 §2). Rectangles, ellipses, artboards and repeat grids are exactly
+ * `(0, 0, w, h)`; paths, polygons and lines the outline's box; text the measured box; scroll groups their viewport;
+ * groups and the like the union of their visible children's boxes through each child's transform. `null` for a
+ * missing node or an empty container. Leaf results are cached per node object.
+ */
+export function geometryBox(doc: BpDocument, id: NodeId, measure: TextMeasurer = estimateTextSize): Rect | null {
+  const node = getNode(doc, id);
+  return node === undefined ? null : geometryBoxOf(doc, node, measure, 0);
+}

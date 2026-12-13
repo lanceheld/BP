@@ -1,6 +1,8 @@
-import type { BpDocument, Id, NodeId } from '@bp/model';
-import { scale, type Rect } from '../matrix';
-import type { Point } from '../viewport';
+import type { BpDocument, Id, Matrix, NodeId } from '@bp/model';
+import { buildParentIndex, geometryBox, getNode, type ParentIndex } from '../geometry/bounds';
+import type { TextMeasurer } from '../geometry/outline';
+import { multiply, scale, type Rect } from '../matrix';
+import { viewMatrix, type Point } from '../viewport';
 import type { DrawBackend, FrameInfo, RGBA } from './backend';
 import { parseColor } from './paint';
 import {
@@ -12,6 +14,20 @@ import {
   ARTBOARD_TITLE_HIT_PAD,
   ARTBOARD_TITLE_MIN_WIDTH,
   ARTBOARD_TITLE_OFFSET_X,
+  HANDLE_ALL_MIN_BOX,
+  HANDLE_FILL,
+  HANDLE_HIT_SIZE,
+  HANDLE_MIN_BOX,
+  HANDLE_SIZE,
+  HANDLE_STROKE,
+  HANDLE_STROKE_WIDTH,
+  HOVER_COLOR,
+  HOVER_STROKE_WIDTH,
+  SELECTION_COLOR,
+  SELECTION_ITEM_ALPHA,
+  SELECTION_ITEM_STROKE_WIDTH,
+  SELECTION_MIN_BOX,
+  SELECTION_STROKE_WIDTH,
 } from './theme';
 
 // The screen-space overlay pass (ADR 0007): everything here is in CSS px and carries no CanvasKit types, so it is
@@ -47,13 +63,68 @@ export interface OverlayInput {
   readonly frame: FrameInfo;
   /** `null` while the chrome font isn't loaded: titles are skipped. */
   readonly font: OverlayFont | null;
-  /** Hover and selection state per artboard; absent ones are `default`. Nothing sets it until #9. */
-  readonly titleStates?: ReadonlyMap<NodeId, TitleState>;
-  // 3c adds selection, hover, guides and tool chrome here. It's an object so call sites don't change.
+  /** `EditorState.selection.ids`, in selection order. Missing, hidden and off-page ids are skipped. */
+  readonly selection?: readonly NodeId[];
+  /** The node the pointer is over (set by the selection tool), or `null`. */
+  readonly hoverId?: NodeId | null;
+  /** The document's parent index; built on demand when absent and something is selected or hovered. */
+  readonly parents?: ParentIndex;
+  readonly measure?: TextMeasurer;
+  // 3d adds guides and tool chrome here. It's an object so call sites don't change.
 }
 
-/** What a screen point hits in the overlay. 3c adds handle kinds. */
-export type OverlayHit = { readonly kind: 'artboardTitle'; readonly id: NodeId };
+export type HandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+/** Four corners in CSS px, in the node's local order: nw, ne, se, sw. */
+export type Quad = readonly [Point, Point, Point, Point];
+
+/** What a screen point hits in the overlay. */
+export type OverlayHit =
+  { readonly kind: 'handle'; readonly handle: HandleId } | { readonly kind: 'artboardTitle'; readonly id: NodeId };
+
+/** An outline as drawn: a snapped stroke-center rect when axis-aligned, else the polygon's x,y pairs. */
+export interface ChromeShape {
+  readonly rect: Rect | null;
+  readonly points: readonly number[];
+}
+
+export interface Handle {
+  readonly id: HandleId;
+  /** CSS px, unsnapped: on the box's corner or edge midpoint. */
+  readonly center: Point;
+  /** The drawn outer square, snapped to the device grid (upright; rotated boxes draw it turned by `cos`/`sin`). */
+  readonly rect: Rect;
+  /** The hit square (`HANDLE_HIT_SIZE`, centered on `center`, unsnapped), in the handle's own frame. */
+  readonly hit: Rect;
+  /** The handle's orientation (the box's top edge direction); `1, 0` when upright. */
+  readonly cos: number;
+  readonly sin: number;
+}
+
+export interface SelectionLayout {
+  /** Drawn members, after skipping missing, hidden and off-page ids. */
+  readonly ids: readonly NodeId[];
+  /** Unsnapped CSS px: the node's oriented quad, or the union's axis-aligned box for several. */
+  readonly box: Quad;
+  readonly axisAligned: boolean;
+  /** The box as drawn. */
+  readonly outline: ChromeShape;
+  /** Per-item outlines of a multi-selection; empty for one item. */
+  readonly items: readonly { readonly id: NodeId; readonly shape: ChromeShape }[];
+  /** Hit-test order: corners nw ne se sw, then n e s w. Empty when hidden by size or by a locked member. */
+  readonly handles: readonly Handle[];
+  readonly locked: boolean;
+}
+
+export interface HoverLayout {
+  readonly id: NodeId;
+  readonly shape: ChromeShape;
+}
+
+export interface OverlayLayout {
+  readonly titles: readonly ArtboardTitle[];
+  readonly hover: HoverLayout | null;
+  readonly selection: SelectionLayout | null;
+}
 
 const ELLIPSIS = '\u2026';
 /** Longer names are cut before measuring, so a huge name in an untrusted file costs nothing per frame. */
@@ -281,40 +352,455 @@ export function layoutArtboardTitles(
   return out;
 }
 
+// ---- Selection chrome (ADR 0008, UI/UX spec for slice 3c) ----
+
+/** The stroke width in device px (at least 1) and in CSS px (so it covers whole device pixels). */
+function strokeDevice(widthCss: number, dpr: number): number {
+  return Math.max(1, Math.round(widthCss * dpr));
+}
+
+/**
+ * The stroke-center rect of an axis-aligned box on the device grid (UI/UX spec §2): each edge rounds to a device
+ * pixel, odd stroke widths sit half a pixel in (on pixel centers), even ones on the pixel edge. `outside` puts the
+ * stroke's outer edge on the box edge (selected artboards).
+ */
+function snapBox(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  dpr: number,
+  widthCss: number,
+  outside: boolean,
+): Rect {
+  const wd = strokeDevice(widthCss, dpr);
+  const half = wd / 2;
+  const nudge = wd % 2 === 1 ? 0.5 : 0;
+  const lo = (v: number): number => Math.round(v * dpr) + (outside ? -half : nudge);
+  const hi = (v: number): number => Math.round(v * dpr) + (outside ? half : nudge);
+  const l = lo(x0);
+  const t = lo(y0);
+  return { x: l / dpr, y: t / dpr, width: (hi(x1) - l) / dpr, height: (hi(y1) - t) / dpr };
+}
+
+const AXIS_EPS = 1e-6;
+
+function quadAxisAligned(q: Quad): boolean {
+  const [nw, ne, , sw] = q;
+  const flat = Math.abs(ne.y - nw.y) < AXIS_EPS && Math.abs(sw.x - nw.x) < AXIS_EPS;
+  const turned = Math.abs(ne.x - nw.x) < AXIS_EPS && Math.abs(sw.y - nw.y) < AXIS_EPS;
+  return flat || turned;
+}
+
+function quadBounds(q: Quad): { x0: number; y0: number; x1: number; y1: number } {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of q) {
+    x0 = Math.min(x0, p.x);
+    x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** A tiny box is grown to `SELECTION_MIN_BOX` so it never vanishes. */
+function grown(x0: number, x1: number): [number, number] {
+  return x1 - x0 < SELECTION_MIN_BOX ? [x0, x0 + SELECTION_MIN_BOX] : [x0, x1];
+}
+
+function shapeOf(q: Quad, widthCss: number, dpr: number, outside: boolean): ChromeShape {
+  const points = [q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y];
+  if (!quadAxisAligned(q)) {
+    return { rect: null, points };
+  }
+  const b = quadBounds(q);
+  const [x0, x1] = grown(b.x0, b.x1);
+  const [y0, y1] = grown(b.y0, b.y1);
+  return { rect: snapBox(x0, y0, x1, y1, dpr, widthCss, outside), points };
+}
+
+interface Member {
+  readonly id: NodeId;
+  readonly quad: Quad;
+  readonly artboard: boolean;
+  readonly locked: boolean;
+}
+
+/** The node's oriented box on screen, or `null` when it is missing, hidden (itself or an ancestor) or off the page. */
+function memberOf(
+  doc: BpDocument,
+  parents: ParentIndex,
+  pageRoots: ReadonlySet<NodeId>,
+  id: NodeId,
+  view: Matrix,
+  measure: TextMeasurer | undefined,
+): Member | null {
+  const node = getNode(doc, id);
+  if (node === undefined || !parents.has(id)) {
+    return null;
+  }
+  let m: Matrix = node.transform;
+  let locked = node.locked;
+  let cur: NodeId = id;
+  for (let depth = 0; ; depth += 1) {
+    const here = getNode(doc, cur);
+    if (here === undefined || !here.visible || depth > 256) {
+      return null;
+    }
+    locked ||= here.locked;
+    const parent = parents.get(cur);
+    if (parent === null || parent === undefined) {
+      if (!pageRoots.has(cur)) {
+        return null;
+      }
+      break;
+    }
+    const p = getNode(doc, parent);
+    if (p === undefined) {
+      return null;
+    }
+    m = multiply(p.transform, m);
+    cur = parent;
+  }
+  const box = geometryBox(doc, id, measure);
+  if (box === null) {
+    return null;
+  }
+  const t = multiply(view, m);
+  const at = (x: number, y: number): Point => ({ x: t[0] * x + t[2] * y + t[4], y: t[1] * x + t[3] * y + t[5] });
+  const x1 = box.x + box.width;
+  const y1 = box.y + box.height;
+  const quad: Quad = [at(box.x, box.y), at(x1, box.y), at(x1, y1), at(box.x, y1)];
+  if (!quad.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))) {
+    return null;
+  }
+  return { id, quad, artboard: node.type === 'artboard', locked };
+}
+
+function pageRootSet(doc: BpDocument, pageId: Id): ReadonlySet<NodeId> {
+  return new Set(doc.pages.find((p) => p.id === pageId)?.children ?? []);
+}
+
+const dist = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
+const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+function makeHandle(id: HandleId, c: Point, cos: number, sin: number, upright: boolean, dpr: number): Handle {
+  const hh = HANDLE_HIT_SIZE / 2;
+  const sizeDev = Math.round(HANDLE_SIZE * dpr);
+  const size = sizeDev / dpr;
+  // Upright squares snap their outer edges to the device grid; turned ones only their center.
+  const rect = upright
+    ? {
+        x: Math.round((c.x - size / 2) * dpr) / dpr,
+        y: Math.round((c.y - size / 2) * dpr) / dpr,
+        width: size,
+        height: size,
+      }
+    : {
+        x: Math.round(c.x * dpr) / dpr - size / 2,
+        y: Math.round(c.y * dpr) / dpr - size / 2,
+        width: size,
+        height: size,
+      };
+  return {
+    id,
+    center: c,
+    rect,
+    hit: { x: c.x - hh, y: c.y - hh, width: HANDLE_HIT_SIZE, height: HANDLE_HIT_SIZE },
+    cos,
+    sin,
+  };
+}
+
+function layoutHandles(q: Quad, axisAligned: boolean, dpr: number): Handle[] {
+  const [nw, ne, se, sw] = q;
+  const width = dist(nw, ne);
+  const height = dist(nw, sw);
+  if (width < HANDLE_ALL_MIN_BOX && height < HANDLE_ALL_MIN_BOX) {
+    return [];
+  }
+  const len = width > 0 ? width : 1;
+  const cos = axisAligned ? 1 : (ne.x - nw.x) / len;
+  const sin = axisAligned ? 0 : (ne.y - nw.y) / len;
+  const make = (id: HandleId, c: Point): Handle => makeHandle(id, c, cos, sin, axisAligned, dpr);
+  const out = [make('nw', nw), make('ne', ne), make('se', se), make('sw', sw)];
+  // A flat box (a line) has no edges to grab: corners only.
+  if (width >= 0.5 && height >= 0.5) {
+    if (width >= HANDLE_MIN_BOX) {
+      out.push(make('n', mid(nw, ne)), make('s', mid(sw, se)));
+    }
+    if (height >= HANDLE_MIN_BOX) {
+      out.push(make('e', mid(ne, se)), make('w', mid(nw, sw)));
+    }
+  }
+  return out;
+}
+
+/**
+ * The selection chrome for `ids` (ADR 0008 §2-3, UI/UX spec §3-4): one oriented box for a single node, or per-item
+ * outlines plus one axis-aligned union box for several. Handles sit on the box; a locked member (or an ancestor)
+ * hides them. `null` when no id is drawable.
+ */
+export function layoutSelection(
+  doc: BpDocument,
+  parents: ParentIndex,
+  pageId: Id,
+  ids: readonly NodeId[],
+  frame: FrameInfo,
+  measure?: TextMeasurer,
+): SelectionLayout | null {
+  if (ids.length === 0) {
+    return null;
+  }
+  const view = viewMatrix(frame.viewport);
+  const roots = pageRootSet(doc, pageId);
+  const members: Member[] = [];
+  const seen = new Set<NodeId>();
+  for (const id of ids) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const m = memberOf(doc, parents, roots, id, view, measure);
+    if (m !== null) {
+      members.push(m);
+    }
+  }
+  const first = members[0];
+  if (first === undefined) {
+    return null;
+  }
+  const { dpr } = frame;
+  const locked = members.some((m) => m.locked);
+  const only = members.length === 1;
+  let box: Quad = first.quad;
+  if (!only) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const m of members) {
+      const b = quadBounds(m.quad);
+      x0 = Math.min(x0, b.x0);
+      y0 = Math.min(y0, b.y0);
+      x1 = Math.max(x1, b.x1);
+      y1 = Math.max(y1, b.y1);
+    }
+    box = [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+  }
+  const axisAligned = quadAxisAligned(box);
+  return {
+    ids: members.map((m) => m.id),
+    box,
+    axisAligned,
+    outline: shapeOf(box, SELECTION_STROKE_WIDTH, dpr, only && first.artboard),
+    items: only
+      ? []
+      : members.map((m) => ({ id: m.id, shape: shapeOf(m.quad, SELECTION_ITEM_STROKE_WIDTH, dpr, m.artboard) })),
+    handles: locked ? [] : layoutHandles(box, axisAligned, dpr),
+    locked,
+  };
+}
+
+/**
+ * The hover outline: the oriented box of `hoverId`, unless it is `null`, selected, missing or hidden. Artboards are
+ * outlined too: the tool only reports one when the pointer is on its title or in the layers panel (UI/UX spec §5).
+ */
+export function layoutHover(
+  doc: BpDocument,
+  parents: ParentIndex,
+  pageId: Id,
+  hoverId: NodeId | null,
+  selection: readonly NodeId[],
+  frame: FrameInfo,
+  measure?: TextMeasurer,
+): HoverLayout | null {
+  if (hoverId === null || selection.includes(hoverId)) {
+    return null;
+  }
+  const m = memberOf(doc, parents, pageRootSet(doc, pageId), hoverId, viewMatrix(frame.viewport), measure);
+  return m === null ? null : { id: hoverId, shape: shapeOf(m.quad, HOVER_STROKE_WIDTH, frame.dpr, false) };
+}
+
+/** Each artboard's title state: `selected` if it is selected, else `hover` if it is `hoverId`, else absent (default). */
+export function titleStatesFor(
+  doc: BpDocument,
+  selection: readonly NodeId[],
+  hoverId: NodeId | null,
+): ReadonlyMap<NodeId, TitleState> {
+  const states = new Map<NodeId, TitleState>();
+  if (hoverId !== null && getNode(doc, hoverId)?.type === 'artboard') {
+    states.set(hoverId, 'hover');
+  }
+  for (const id of selection) {
+    if (getNode(doc, id)?.type === 'artboard') {
+      states.set(id, 'selected');
+    }
+  }
+  return states;
+}
+
 const TITLE_COLORS: Readonly<Record<TitleState, RGBA>> = {
   default: parseColor(ARTBOARD_TITLE_COLOR),
   hover: parseColor(ARTBOARD_TITLE_COLOR_HOVER),
   selected: parseColor(ARTBOARD_TITLE_COLOR_SELECTED),
 };
+const SELECTION_RGBA = parseColor(SELECTION_COLOR);
+const ITEM_RGBA: RGBA = [
+  SELECTION_RGBA[0],
+  SELECTION_RGBA[1],
+  SELECTION_RGBA[2],
+  SELECTION_RGBA[3] * SELECTION_ITEM_ALPHA,
+];
+const HOVER_RGBA = parseColor(HOVER_COLOR);
+const HANDLE_FILL_RGBA = parseColor(HANDLE_FILL);
+const HANDLE_STROKE_RGBA = parseColor(HANDLE_STROKE);
 
 const NO_TITLES: readonly ArtboardTitle[] = Object.freeze([]);
+const EMPTY_LAYOUT: OverlayLayout = Object.freeze({ titles: NO_TITLES, hover: null, selection: null });
+
+function drawShape(backend: DrawBackend, shape: ChromeShape, color: RGBA, widthCss: number, dpr: number): void {
+  const stroke = { color, width: strokeDevice(widthCss, dpr) / dpr };
+  if (shape.rect !== null) {
+    backend.drawOverlayRect(shape.rect, null, stroke);
+  } else {
+    backend.drawOverlayPolygon(shape.points, true, null, stroke);
+  }
+}
+
+function drawHandle(backend: DrawBackend, h: Handle, dpr: number): void {
+  const width = strokeDevice(HANDLE_STROKE_WIDTH, dpr) / dpr;
+  const stroke = { color: HANDLE_STROKE_RGBA, width };
+  const r = h.rect;
+  // The stroke is centered on the path, so the path sits half a stroke inside the outer square.
+  const inset = width / 2;
+  if (h.cos === 1 && h.sin === 0) {
+    backend.drawOverlayRect(
+      { x: r.x + inset, y: r.y + inset, width: r.width - width, height: r.height - width },
+      HANDLE_FILL_RGBA,
+      stroke,
+    );
+    return;
+  }
+  const cx = r.x + r.width / 2;
+  const cy = r.y + r.height / 2;
+  const half = r.width / 2 - inset;
+  const { cos, sin } = h;
+  const pts: number[] = [];
+  for (const [ux, uy] of [
+    [-half, -half],
+    [half, -half],
+    [half, half],
+    [-half, half],
+  ] as const) {
+    pts.push(cx + ux * cos - uy * sin, cy + ux * sin + uy * cos);
+  }
+  backend.drawOverlayPolygon(pts, true, HANDLE_FILL_RGBA, stroke);
+}
+
+/** Whether the quad, grown by the handle size, touches the canvas. */
+function onCanvas(q: Quad, frame: FrameInfo): boolean {
+  const b = quadBounds(q);
+  const g = HANDLE_SIZE;
+  return b.x1 + g >= 0 && b.y1 + g >= 0 && b.x0 - g <= frame.cssWidth && b.y0 - g <= frame.cssHeight;
+}
 
 /**
- * The screen-space overlay pass, drawn after the document in CSS-px space (`scale(dpr)`, no viewport). Titles are
- * the bottom sub-pass; 3c draws selection, handles and guides after them in the same block. Returns the titles it
- * drew, which hit testing uses so the clickable area matches the pixels.
+ * The screen-space overlay pass, drawn after the document in CSS-px space (`scale(dpr)`, no viewport), bottom to top:
+ * artboard titles, the hover outline, per-item outlines, the selection box, then handles (ADR 0008 §3). Returns the
+ * layout it drew, which hit testing uses so the clickable area matches the pixels. Titles need the font; selection
+ * and hover don't.
  */
-export function drawOverlay(backend: DrawBackend, input: OverlayInput): readonly ArtboardTitle[] {
-  if (input.doc === null || input.font === null) {
-    return NO_TITLES;
+export function drawOverlay(backend: DrawBackend, input: OverlayInput): OverlayLayout {
+  const { doc, frame } = input;
+  if (doc === null) {
+    return EMPTY_LAYOUT;
   }
-  const titles = layoutArtboardTitles(input.doc, input.pageId, input.frame, input.font, input.titleStates);
-  if (titles.length === 0) {
-    return NO_TITLES;
+  const selection = input.selection ?? [];
+  const hoverId = input.hoverId ?? null;
+  const active = selection.length > 0 || hoverId !== null;
+  const parents = active ? (input.parents ?? buildParentIndex(doc)) : undefined;
+  const titles =
+    input.font === null
+      ? NO_TITLES
+      : layoutArtboardTitles(
+          doc,
+          input.pageId,
+          frame,
+          input.font,
+          active ? titleStatesFor(doc, selection, hoverId) : undefined,
+        );
+  const hover =
+    parents === undefined ? null : layoutHover(doc, parents, input.pageId, hoverId, selection, frame, input.measure);
+  const sel =
+    parents === undefined ? null : layoutSelection(doc, parents, input.pageId, selection, frame, input.measure);
+  const layout: OverlayLayout = { titles, hover, selection: sel };
+  const drawHover = hover !== null && onCanvasShape(hover.shape, frame);
+  const drawSel = sel !== null && onCanvas(sel.box, frame);
+  if (titles.length === 0 && !drawHover && !drawSel) {
+    return layout;
   }
+  const { dpr } = frame;
   backend.save();
-  backend.concat(scale(input.frame.dpr));
+  backend.concat(scale(dpr));
   for (const t of titles) {
     backend.drawText({ text: t.text, x: t.x, baseline: t.baseline, color: TITLE_COLORS[t.state] });
   }
+  if (hover !== null && drawHover) {
+    drawShape(backend, hover.shape, HOVER_RGBA, HOVER_STROKE_WIDTH, dpr);
+  }
+  if (sel !== null && drawSel) {
+    for (const item of sel.items) {
+      drawShape(backend, item.shape, ITEM_RGBA, SELECTION_ITEM_STROKE_WIDTH, dpr);
+    }
+    drawShape(backend, sel.outline, SELECTION_RGBA, SELECTION_STROKE_WIDTH, dpr);
+    // Corners come first in hit order and are drawn last, over the edge handles.
+    for (let i = sel.handles.length - 1; i >= 0; i -= 1) {
+      drawHandle(backend, sel.handles[i] as Handle, dpr);
+    }
+  }
   backend.restore();
-  return titles;
+  return layout;
 }
 
-/** The topmost title whose hit region contains `point` (CSS px). The artboard's top edge row isn't a title hit. */
-export function hitTestOverlay(titles: readonly ArtboardTitle[], point: Point): OverlayHit | null {
-  for (let i = titles.length - 1; i >= 0; i -= 1) {
-    const { box, id } = titles[i] as ArtboardTitle;
+function onCanvasShape(shape: ChromeShape, frame: FrameInfo): boolean {
+  const p = shape.points;
+  return onCanvas(
+    [
+      { x: p[0] as number, y: p[1] as number },
+      { x: p[2] as number, y: p[3] as number },
+      { x: p[4] as number, y: p[5] as number },
+      { x: p[6] as number, y: p[7] as number },
+    ],
+    frame,
+  );
+}
+
+/**
+ * What a CSS-px point hits in a drawn layout: handles first, in hit order (corners beat edges where they overlap), then
+ * titles topmost first. The box interior and edges are not overlay hits; dragging the body is a document hit.
+ */
+export function hitTestOverlay(layout: OverlayLayout, point: Point): OverlayHit | null {
+  for (const h of layout.selection?.handles ?? []) {
+    const dx = point.x - h.center.x;
+    const dy = point.y - h.center.y;
+    const u = dx * h.cos + dy * h.sin;
+    const v = -dx * h.sin + dy * h.cos;
+    const half = h.hit.width / 2;
+    if (u >= -half && u < half && v >= -half && v < half) {
+      return { kind: 'handle', handle: h.id };
+    }
+  }
+  for (let i = layout.titles.length - 1; i >= 0; i -= 1) {
+    const { box, id } = layout.titles[i] as ArtboardTitle;
     if (point.x >= box.x && point.x < box.x + box.width && point.y >= box.y && point.y < box.y + box.height) {
       return { kind: 'artboardTitle', id };
     }

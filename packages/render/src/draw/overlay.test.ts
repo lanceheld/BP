@@ -274,7 +274,7 @@ describe('drawOverlay', () => {
       const rec = new RecordingBackend();
       drawScene(rec, t.doc, PAGE, f);
       const sceneCalls = rec.calls.length;
-      const titles = drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: f, font });
+      const { titles } = drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: f, font });
       expect(titles).toHaveLength(2);
       const overlay = rec.calls.slice(sceneCalls);
       expect(overlay[0]).toEqual({ op: 'save' });
@@ -293,12 +293,8 @@ describe('drawOverlay', () => {
     const big = frame(1, 0, 0, 1, 5000, 1000);
     drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: big, font });
     expect(rec.texts.map((c) => c.color)).toEqual([parseColor(ARTBOARD_TITLE_COLOR), parseColor(ARTBOARD_TITLE_COLOR)]);
-    const states = new Map([
-      ['a', 'hover' as const],
-      ['b', 'selected' as const],
-    ]);
     const rec2 = new RecordingBackend();
-    drawOverlay(rec2, { doc: t.doc, pageId: PAGE, frame: big, font, titleStates: states });
+    drawOverlay(rec2, { doc: t.doc, pageId: PAGE, frame: big, font, selection: ['b'], hoverId: 'a' });
     expect(rec2.texts.map((c) => c.color)).toEqual([
       parseColor(ARTBOARD_TITLE_COLOR_HOVER),
       parseColor(ARTBOARD_TITLE_COLOR_SELECTED),
@@ -311,8 +307,8 @@ describe('drawOverlay', () => {
     drawScene(plain, t.doc, PAGE, frame());
     const rec = new RecordingBackend();
     drawScene(rec, t.doc, PAGE, frame());
-    expect(drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(), font: null })).toEqual([]);
-    expect(drawOverlay(rec, { doc: null, pageId: PAGE, frame: frame(), font })).toEqual([]);
+    expect(drawOverlay(rec, { doc: t.doc, pageId: PAGE, frame: frame(), font: null }).titles).toEqual([]);
+    expect(drawOverlay(rec, { doc: null, pageId: PAGE, frame: frame(), font }).titles).toEqual([]);
     expect(rec.calls).toEqual(plain.calls);
   });
 });
@@ -323,23 +319,24 @@ describe('hitTestOverlay', () => {
   board(t, 'b', 110, 100, 400, { name: 'Overlapping' });
   board(t, 'c', 600, 100, 400, { name: 'Third' });
   const titles = layoutArtboardTitles(t.doc, PAGE, frame(), font);
+  const layout = { titles, hover: null, selection: null };
 
   it('hits inside the padded text box down to the artboard edge, and nothing else', () => {
-    expect(hitTestOverlay(titles, { x: 610, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'c' });
+    expect(hitTestOverlay(layout, { x: 610, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'c' });
     // The left pad and the top pad.
-    expect(hitTestOverlay(titles, { x: 598.5, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'c' });
-    expect(hitTestOverlay(titles, { x: 610, y: 100 - 6 - 12 - 1.5 })).toEqual({ kind: 'artboardTitle', id: 'c' });
+    expect(hitTestOverlay(layout, { x: 598.5, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'c' });
+    expect(hitTestOverlay(layout, { x: 610, y: 100 - 6 - 12 - 1.5 })).toEqual({ kind: 'artboardTitle', id: 'c' });
     // Just above the artboard's top edge is still the title; the edge itself is the artboard.
-    expect(hitTestOverlay(titles, { x: 610, y: 99.5 })).toEqual({ kind: 'artboardTitle', id: 'c' });
-    expect(hitTestOverlay(titles, { x: 610, y: 100 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 610, y: 99.5 })).toEqual({ kind: 'artboardTitle', id: 'c' });
+    expect(hitTestOverlay(layout, { x: 610, y: 100 })).toBeNull();
     // Right of the text ('Third' is 30 px wide, plus 2 px pad).
-    expect(hitTestOverlay(titles, { x: 633, y: 90 })).toBeNull();
-    expect(hitTestOverlay(titles, { x: 610, y: 70 })).toBeNull();
-    expect(hitTestOverlay([], { x: 610, y: 90 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 633, y: 90 })).toBeNull();
+    expect(hitTestOverlay(layout, { x: 610, y: 70 })).toBeNull();
+    expect(hitTestOverlay({ titles: [], hover: null, selection: null }, { x: 610, y: 90 })).toBeNull();
   });
 
   it('gives overlapping titles to the later artboard', () => {
-    expect(hitTestOverlay(titles, { x: 112, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'b' });
-    expect(hitTestOverlay(titles, { x: 104, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'a' });
+    expect(hitTestOverlay(layout, { x: 112, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'b' });
+    expect(hitTestOverlay(layout, { x: 104, y: 90 })).toEqual({ kind: 'artboardTitle', id: 'a' });
   });
 });

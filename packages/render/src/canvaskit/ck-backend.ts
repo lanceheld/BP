@@ -1,9 +1,10 @@
 import type { BlendMode, Matrix } from '@bp/model';
-import type { Canvas, CanvasKit, ImageFilter, Paint, Path, TextBlob } from 'canvaskit-wasm';
+import type { Canvas, CanvasKit, ImageFilter, Paint, PaintStyle, Path, PathBuilder, TextBlob } from 'canvaskit-wasm';
 import type {
   DrawBackend,
   FilterSpec,
   LayerSpec,
+  OverlayStroke,
   PaintSpec,
   RGBA,
   ShaderSpec,
@@ -78,6 +79,10 @@ export class CanvasKitBackend implements DrawBackend {
   private readonly paths = new Map<object, CachedPath>();
   private readonly blobs = new Map<string, CachedBlob>();
   private chromeFont: ChromeFont | null = null;
+  /** Reused by every overlay primitive, so a frame of chrome allocates no CanvasKit objects (ADR 0008 §4). */
+  private overlayFill: Paint | null = null;
+  private overlayStroke: Paint | null = null;
+  private overlayBuilder: PathBuilder | null = null;
 
   constructor(private readonly ck: CanvasKit) {}
 
@@ -123,6 +128,12 @@ export class CanvasKitBackend implements DrawBackend {
     this.paths.clear();
     this.clearBlobs();
     this.chromeFont = null;
+    this.overlayFill?.delete();
+    this.overlayStroke?.delete();
+    this.overlayBuilder?.delete();
+    this.overlayFill = null;
+    this.overlayStroke = null;
+    this.overlayBuilder = null;
   }
 
   private clearBlobs(): void {
@@ -272,6 +283,65 @@ export class CanvasKitBackend implements DrawBackend {
     const [r, g, b, a] = t.color;
     paint.setColor(this.ck.Color4f(r, g, b, a));
     c.drawTextBlob(entry.blob, t.x, t.baseline, paint);
+  }
+
+  drawOverlayRect(r: Rect, fill: RGBA | null, stroke: OverlayStroke | null): void {
+    const rect = this.ck.XYWHRect(r.x, r.y, r.width, r.height);
+    if (fill !== null) {
+      this.c.drawRect(rect, this.overlayPaint(fill, null));
+    }
+    if (stroke !== null) {
+      this.c.drawRect(rect, this.overlayPaint(null, stroke));
+    }
+  }
+
+  drawOverlayPolygon(
+    points: ArrayLike<number>,
+    closed: boolean,
+    fill: RGBA | null,
+    stroke: OverlayStroke | null,
+  ): void {
+    if (points.length < 4) {
+      return;
+    }
+    // One reused builder; the immutable Path it detaches is the only CanvasKit object a polygon makes, and it is
+    // deleted right after drawing. Axis-aligned boxes and handles go through `drawOverlayRect` and make none.
+    const builder = (this.overlayBuilder ??= new this.ck.PathBuilder());
+    builder.addPolygon(Array.from(points), closed);
+    const path = builder.detach();
+    try {
+      if (fill !== null && closed) {
+        this.c.drawPath(path, this.overlayPaint(fill, null));
+      }
+      if (stroke !== null) {
+        this.c.drawPath(path, this.overlayPaint(null, stroke));
+      }
+    } finally {
+      path.delete();
+    }
+  }
+
+  /** The shared fill or stroke paint, set for this call. */
+  private overlayPaint(fill: RGBA | null, stroke: OverlayStroke | null): Paint {
+    const { ck } = this;
+    let paint: Paint;
+    if (fill !== null) {
+      paint = this.overlayFill ??= this.newOverlayPaint(ck.PaintStyle.Fill);
+      paint.setColor(ck.Color4f(fill[0], fill[1], fill[2], fill[3]));
+    } else {
+      const s = stroke as OverlayStroke;
+      paint = this.overlayStroke ??= this.newOverlayPaint(ck.PaintStyle.Stroke);
+      paint.setColor(ck.Color4f(s.color[0], s.color[1], s.color[2], s.color[3]));
+      paint.setStrokeWidth(s.width);
+    }
+    return paint;
+  }
+
+  private newOverlayPaint(style: PaintStyle): Paint {
+    const paint = new this.ck.Paint();
+    paint.setAntiAlias(true);
+    paint.setStyle(style);
+    return paint;
   }
 
   private blendMode(mode: BlendMode) {

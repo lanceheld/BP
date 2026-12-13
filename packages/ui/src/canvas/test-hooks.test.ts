@@ -11,18 +11,46 @@ function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas
     setDocument: vi.fn(),
     setViewport: vi.fn(),
     whenIdle: vi.fn(() => Promise.resolve()),
-    overlayTitles: [
-      {
-        id: 'ab',
-        text: 'Artboard',
-        x: 75,
-        baseline: 59,
-        width: 44,
-        box: { x: 73, y: 45, width: 48, height: 20 },
-        state: 'default',
+    overlayLayout: {
+      titles: [
+        {
+          id: 'ab',
+          text: 'Artboard',
+          x: 75,
+          baseline: 59,
+          width: 44,
+          box: { x: 73, y: 45, width: 48, height: 20 },
+          state: 'default',
+        },
+      ],
+      hover: { id: 'r', shape: { rect: null, points: [] } },
+      selection: {
+        ids: ['r'],
+        box: [
+          { x: 10, y: 10 },
+          { x: 50, y: 10 },
+          { x: 50, y: 40 },
+          { x: 10, y: 40 },
+        ],
+        axisAligned: true,
+        locked: false,
+        outline: { rect: { x: 10.5, y: 10.5, width: 40, height: 30 }, points: [] },
+        items: [],
+        handles: [
+          {
+            id: 'nw',
+            center: { x: 10, y: 10 },
+            rect: { x: 6, y: 6, width: 8, height: 8 },
+            hit: { x: 4, y: 4, width: 12, height: 12 },
+            cos: 1,
+            sin: 0,
+          },
+        ],
       },
-    ],
-    hitTestOverlay: (p: { x: number; y: number }) => (p.y < 65 ? { kind: 'artboardTitle', id: 'ab' } : null),
+    },
+    setOverlayState: vi.fn(),
+    hitTestOverlay: (p: { x: number; y: number }) =>
+      p.y < 20 ? { kind: 'handle', handle: 'nw' } : p.y < 65 ? { kind: 'artboardTitle', id: 'ab' } : null,
   };
 }
 
@@ -60,7 +88,33 @@ describe('window.__bpTest', () => {
       { id: 'ab', text: 'Artboard', x: 75, baseline: 59, width: 44, box: { x: 73, y: 45, width: 48, height: 20 } },
     ]);
     expect(window.__bpTest?.hitTestOverlay(80, 50)).toBe('ab');
+    expect(window.__bpTest?.hitTestOverlay(10, 10)).toBe('handle:nw');
     expect(window.__bpTest?.hitTestOverlay(80, 70)).toBeNull();
+  });
+
+  it('reports and sets the selection overlay', () => {
+    const r = fakeRenderer();
+    attachTestHooks(r as unknown as Renderer);
+    window.__bpTest?.setOverlayState({ selection: ['r'], hoverId: null });
+    expect(r.setOverlayState).toHaveBeenCalledWith({ selection: ['r'], hoverId: null });
+    expect(window.__bpTest?.overlayHandles()).toEqual([
+      {
+        id: 'nw',
+        center: { x: 10, y: 10 },
+        rect: { x: 6, y: 6, width: 8, height: 8 },
+        hit: { x: 4, y: 4, width: 12, height: 12 },
+        cos: 1,
+        sin: 0,
+      },
+    ]);
+    expect(window.__bpTest?.overlaySelection()).toMatchObject({
+      ids: ['r'],
+      axisAligned: true,
+      locked: false,
+      outline: { x: 10.5, y: 10.5, width: 40, height: 30 },
+      items: 0,
+    });
+    expect(window.__bpTest?.overlayHover()).toBe('r');
   });
 
   it('rejects documents that fail validation', () => {

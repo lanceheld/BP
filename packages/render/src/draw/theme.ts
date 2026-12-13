@@ -1,6 +1,36 @@
 /** Canvas chrome colors. A dark theme swaps these tokens, not the draw code. */
 export const PASTEBOARD_COLOR = '#e5e5e5ff';
 
+// ---- Selection chrome (ADR 0008, UI/UX spec for #7 slice 3c). Values by observation, not measured: retune here. ----
+
+/** The selection accent: box, per-item outlines, handle stroke and the selected artboard title. */
+export const SELECTION_COLOR = '#1473e6ff';
+/** CSS px. The bounding box (single or union). */
+export const SELECTION_STROKE_WIDTH = 1;
+/** CSS px. The thin per-item outlines of a multi-selection. */
+export const SELECTION_ITEM_STROKE_WIDTH = 1;
+/** 0..1, multiplied into the per-item outline color. */
+export const SELECTION_ITEM_ALPHA = 1;
+/** CSS px. A box smaller than this on screen is drawn at this size, so a tiny selection never vanishes. */
+export const SELECTION_MIN_BOX = 1;
+/** CSS px. */
+export const HOVER_STROKE_WIDTH = 1;
+export const HOVER_COLOR = '#1473e6ff';
+/** CSS px, outer size including the stroke. */
+export const HANDLE_SIZE = 8;
+export const HANDLE_FILL = '#ffffffff';
+export const HANDLE_STROKE = '#1473e6ff';
+/** CSS px, inside the outer size. */
+export const HANDLE_STROKE_WIDTH = 1;
+/** CSS px square centered on the handle; not drawn. */
+export const HANDLE_HIT_SIZE = 12;
+/** CSS px the hit square reaches past the drawn handle on each side. */
+export const HANDLE_HIT_SLOP = (HANDLE_HIT_SIZE - HANDLE_SIZE) / 2;
+/** CSS px. An edge handle shows only when its edge is at least this long on screen. */
+export const HANDLE_MIN_BOX = 24;
+/** CSS px. When both sides are shorter than this, no handles are drawn or hit. */
+export const HANDLE_ALL_MIN_BOX = 16;
+
 // ---- Artboard titles (ADR 0007, UI/UX spec for #7 slice 3b) ----
 // No XD captures were available: every value below is matched by eye, not measured, and may be retuned after a
 // side-by-side check. Only these tokens change then, not the draw code.
@@ -15,8 +45,8 @@ export const ARTBOARD_TITLE_FONT_SIZE = 12;
 export const ARTBOARD_TITLE_COLOR = '#6e6e6eff';
 /** Hovered title. Matched by eye; drawn once the selection tool (#9) reports hover. */
 export const ARTBOARD_TITLE_COLOR_HOVER = '#2c2c2cff';
-/** Selected artboard's title. Matched by eye; becomes the selection accent token once #9 defines it. */
-export const ARTBOARD_TITLE_COLOR_SELECTED = '#1473e6ff';
+/** Selected artboard's title: the selection accent. */
+export const ARTBOARD_TITLE_COLOR_SELECTED = SELECTION_COLOR;
 /** CSS px from the artboard's left edge to the text's left edge (flush). Matched by eye. */
 export const ARTBOARD_TITLE_OFFSET_X = 0;
 /** CSS px from the artboard's top edge up to the title's alphabetic baseline. Matched by eye. */

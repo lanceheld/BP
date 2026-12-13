@@ -1,5 +1,5 @@
 import { deserialize } from '@bp/model';
-import type { Renderer, Viewport } from '@bp/render';
+import type { OverlayState, Renderer, Viewport } from '@bp/render';
 
 /** An artboard title as the last frame drew it, in CSS px. */
 export interface TestTitle {
@@ -12,6 +12,31 @@ export interface TestTitle {
   readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 }
 
+/** A selection handle as the last frame drew it, in CSS px. */
+export interface TestHandle {
+  readonly id: string;
+  readonly center: { readonly x: number; readonly y: number };
+  /** The drawn outer square, snapped to the device grid. */
+  readonly rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** The hit region (before any rotation about `center`). */
+  readonly hit: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** The handle's orientation: the box's top-edge direction. */
+  readonly cos: number;
+  readonly sin: number;
+}
+
+/** The selection chrome as the last frame drew it, in CSS px. */
+export interface TestSelection {
+  readonly ids: string[];
+  /** The unsnapped box corners: nw, ne, se, sw. */
+  readonly box: { readonly x: number; readonly y: number }[];
+  readonly axisAligned: boolean;
+  readonly locked: boolean;
+  /** The snapped stroke-center rect when axis-aligned. */
+  readonly outline: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  readonly items: number;
+}
+
 /** What Playwright can reach through `window.__bpTest`. Only built into the `e2e` mode, never into production. */
 export interface BpTestHooks {
   /** Loads canonical JSON through `deserialize` (validate and migrate) and shows its first page. */
@@ -21,8 +46,16 @@ export interface BpTestHooks {
   whenIdle(): Promise<void>;
   /** The artboard titles the last frame drew. */
   overlayTitles(): TestTitle[];
-  /** The artboard title at a CSS-px canvas point, or `null`. */
+  /** The overlay hit at a CSS-px canvas point: an artboard title's id, `handle:<id>` for a handle, or `null`. */
   hitTestOverlay(x: number, y: number): string | null;
+  /** Sets the selection and hover ids the overlay draws (the selection tool's job once #9 wires it). */
+  setOverlayState(state: OverlayState): void;
+  /** The selection handles the last frame drew, in hit-test order; empty when none. */
+  overlayHandles(): TestHandle[];
+  /** The selection box the last frame laid out, or `null`. */
+  overlaySelection(): TestSelection | null;
+  /** The hover outline's node id, or `null`. */
+  overlayHover(): string | null;
   /** `webgl`, `software`, or `''` while CanvasKit is still loading. */
   backendKind(): string;
   /** Why the software renderer is in use, or `''`. */
@@ -65,7 +98,7 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
     setViewport: (viewport) => require_().setViewport(viewport),
     whenIdle: () => fontSettled.then(() => require_().whenIdle()),
     overlayTitles: () =>
-      require_().overlayTitles.map(({ id, text, x, baseline, width, box }) => ({
+      require_().overlayLayout.titles.map(({ id, text, x, baseline, width, box }) => ({
         id,
         text,
         x,
@@ -73,7 +106,34 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
         width,
         box: { ...box },
       })),
-    hitTestOverlay: (x, y) => require_().hitTestOverlay({ x, y })?.id ?? null,
+    hitTestOverlay(x, y) {
+      const hit = require_().hitTestOverlay({ x, y });
+      return hit === null ? null : hit.kind === 'handle' ? `handle:${hit.handle}` : hit.id;
+    },
+    setOverlayState: (state) => require_().setOverlayState(state),
+    overlayHandles: () =>
+      (require_().overlayLayout.selection?.handles ?? []).map((h) => ({
+        id: h.id,
+        center: { ...h.center },
+        rect: { ...h.rect },
+        hit: { ...h.hit },
+        cos: h.cos,
+        sin: h.sin,
+      })),
+    overlaySelection() {
+      const sel = require_().overlayLayout.selection;
+      return sel === null
+        ? null
+        : {
+            ids: [...sel.ids],
+            box: sel.box.map((p) => ({ ...p })),
+            axisAligned: sel.axisAligned,
+            locked: sel.locked,
+            outline: sel.outline.rect === null ? null : { ...sel.outline.rect },
+            items: sel.items.length,
+          };
+    },
+    overlayHover: () => require_().overlayLayout.hover?.id ?? null,
     backendKind: () => current?.backendKind ?? '',
     backendNote: () => current?.backendNote ?? '',
     readPixel: (x, y) => require_().readPixel(x, y),

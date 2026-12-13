@@ -21,6 +21,8 @@ const noop: DrawBackend = {
   backdropBlur() {},
   drawShape() {},
   drawText() {},
+  drawOverlayRect() {},
+  drawOverlayPolygon() {},
 };
 
 function scene(artboards = 50, perBoard = 100) {

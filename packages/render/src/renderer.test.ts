@@ -213,20 +213,22 @@ describe('Renderer', () => {
       const { kit, renderer } = titled();
       await renderer.whenIdle();
       expect(renderer.hasChromeFont).toBe(false);
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBe(0);
 
       renderer.setChromeFont(loadNodeChromeFont());
       expect(renderer.hasChromeFont).toBe(true);
       await renderer.whenIdle();
-      expect(renderer.overlayTitles.map((t) => [t.id, t.text, t.x, t.baseline])).toEqual([['ab', 'Artboard', 10, 24]]);
+      expect(renderer.overlayLayout.titles.map((t) => [t.id, t.text, t.x, t.baseline])).toEqual([
+        ['ab', 'Artboard', 10, 24],
+      ]);
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBeGreaterThan(40);
       // Nothing is drawn below the baseline's descent: the artboard's own white starts at y = 30.
       expect(pixel(real, kit.surfaces.at(-1) as Surface, 60, 31)).toEqual([255, 255, 255]);
 
       renderer.setChromeFont(null);
       await renderer.whenIdle();
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBe(0);
     });
 
@@ -246,7 +248,7 @@ describe('Renderer', () => {
       await renderer.whenIdle();
       expect(warn).toHaveBeenCalledOnce();
       expect(renderer.hasChromeFont).toBe(false);
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
     });
 
     it('keeps the font through a context loss and frees it on dispose', async () => {
@@ -260,7 +262,7 @@ describe('Renderer', () => {
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBeGreaterThan(40);
       renderer.dispose();
       expect(renderer.hasChromeFont).toBe(false);
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
       renderer.setChromeFont(loadNodeChromeFont());
       expect(renderer.hasChromeFont).toBe(false);
     });
