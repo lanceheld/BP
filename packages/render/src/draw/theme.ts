@@ -59,6 +59,36 @@ export const SQUARE_GRID_DEFAULT_COLOR = '#00000014';
 /** Document units. */
 export const SQUARE_GRID_DEFAULT_SIZE = 8;
 
+// ---- Prototype wires (ADR 0010, UI/UX spec for #7 slice 3e). Values by observation, not measured: verify against XD and retune here. ----
+
+/** Wire curve, arrowhead and start dot fill: the selection accent. */
+export const WIRE_COLOR = '#1473e6ff';
+/** CSS px. A wire that is not selected (only seen in `'all'` mode). */
+export const WIRE_WIDTH = 2;
+/** CSS px. A wire whose source is selected (or inside a selected artboard). */
+export const WIRE_WIDTH_SELECTED = 3;
+/**
+ * 0..1, multiplied into the color of wires that are not selected. WCAG contrast of WIRE_COLOR at this alpha over the
+ * pasteboard (#e5e5e5): 3.19:1 at 0.9 (0.85 gives 2.99:1, 0.75 gives 2.60:1; full alpha is 3.61:1).
+ */
+export const WIRE_ALPHA_DIM = 0.9;
+/** CSS px, along the curve's end. The tip touches the destination's left edge. */
+export const WIRE_ARROW_SIZE = 8;
+/** CSS px, the arrowhead's base. */
+export const WIRE_ARROW_WIDTH = 8;
+/** CSS px. The dot on the source's right edge, drawn only on selected-style wires. */
+export const WIRE_START_DOT_RADIUS = 4;
+export const WIRE_START_FILL = WIRE_COLOR;
+export const WIRE_START_STROKE = '#ffffffff';
+/** CSS px. */
+export const WIRE_START_STROKE_WIDTH = 1;
+/** CSS px below the destination artboard's top edge where the arrow lands (clamped to half its height). Verify against XD. */
+export const WIRE_END_INSET = 40;
+/** CSS px. The curve's horizontal handle length is clamped to this range (a wider curve is a gentler S). Verify against XD. */
+export const WIRE_MIN_TANGENT = 40;
+export const WIRE_MAX_TANGENT = 200;
+// Reserved for the flow-start and home markers (ADR 0010 §6): FLOW_START_*, not defined yet.
+
 // ---- Artboard titles (ADR 0007, UI/UX spec for #7 slice 3b) ----
 // No XD captures were available: every value below is matched by eye, not measured, and may be retuned after a
 // side-by-side check. Only these tokens change then, not the draw code.

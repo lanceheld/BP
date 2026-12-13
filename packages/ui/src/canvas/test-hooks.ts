@@ -1,5 +1,5 @@
 import { deserialize } from '@bp/model';
-import type { OverlayState, Renderer, ViewOptions, Viewport } from '@bp/render';
+import type { OverlayState, Renderer, ViewOptions, Viewport, WireAction } from '@bp/render';
 
 /** An artboard title as the last frame drew it, in CSS px. */
 export interface TestTitle {
@@ -67,6 +67,19 @@ export interface TestGuide {
   readonly points: number[];
 }
 
+/** A prototype wire as the last frame drew it, in CSS px (ADR 0010). */
+export interface TestWire {
+  readonly source: string;
+  readonly destination: string;
+  readonly action: WireAction;
+  /** The unsnapped start on the source's right edge. */
+  readonly start: { readonly x: number; readonly y: number };
+  /** The arrow tip, on the destination's left edge. */
+  readonly end: { readonly x: number; readonly y: number };
+  /** Drawn in the selected style (thicker, with a start dot). */
+  readonly selected: boolean;
+}
+
 /** What Playwright can reach through `window.__bpTest`. Only built into the `e2e` mode, never into production. */
 export interface BpTestHooks {
   /** Loads canonical JSON through `deserialize` (validate and migrate) and shows its first page. */
@@ -92,6 +105,8 @@ export interface BpTestHooks {
   overlayGuides(): TestGuide[];
   /** The grids the last frame drew: layout grids, then square grids. */
   overlayGrids(): TestGrid[];
+  /** The prototype wires the last frame drew, in page order; empty unless `prototypeWires` is on. */
+  overlayWires(): TestWire[];
   /** `webgl`, `software`, or `''` while CanvasKit is still loading. */
   backendKind(): string;
   /** Why the software renderer is in use, or `''`. */
@@ -201,6 +216,15 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
           rects,
         };
       }),
+    overlayWires: () =>
+      require_().overlayLayout.wires.map((w) => ({
+        source: w.sourceId,
+        destination: w.destinationId,
+        action: w.action,
+        start: { ...w.start },
+        end: { ...w.end },
+        selected: w.selected,
+      })),
     backendKind: () => current?.backendKind ?? '',
     backendNote: () => current?.backendNote ?? '',
     readPixel: (x, y) => require_().readPixel(x, y),

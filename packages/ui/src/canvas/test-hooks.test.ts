@@ -36,6 +36,20 @@ function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas
         },
         { scope: 'rot', index: 1, orientation: 'horizontal', at: Number.NaN, rect: null, points: [1, 2, 3, 4] },
       ],
+      wires: [
+        {
+          sourceId: 'r',
+          destinationId: 'b',
+          interactionId: 'i1',
+          action: 'transition',
+          start: { x: 50, y: 25 },
+          end: { x: 200, y: 60 },
+          points: [50, 25, 200, 60],
+          arrow: [200, 60, 192, 56, 192, 64],
+          selected: true,
+          width: 3,
+        },
+      ],
       titles: [
         {
           id: 'ab',
@@ -171,6 +185,20 @@ describe('window.__bpTest', () => {
         points: [20.2, 0, 20.2, 40],
       },
       { scope: 'rot', index: 1, orientation: 'horizontal', at: null, rect: null, points: [1, 2, 3, 4] },
+    ]);
+  });
+
+  it('reports the prototype wires the last frame drew', () => {
+    attachTestHooks(fakeRenderer() as unknown as Renderer);
+    expect(window.__bpTest?.overlayWires()).toEqual([
+      {
+        source: 'r',
+        destination: 'b',
+        action: 'transition',
+        start: { x: 50, y: 25 },
+        end: { x: 200, y: 60 },
+        selected: true,
+      },
     ]);
   });
 

@@ -557,7 +557,7 @@ describe('drawOverlay: grids and guides', () => {
       pageId: PAGE,
       frame: frame(),
       font: null,
-      view: { showGuides: false, showLayoutGrids: false, showSquareGrids: false },
+      view: { ...DEFAULT_VIEW_OPTIONS, showGuides: false, showLayoutGrids: false, showSquareGrids: false },
     });
     expect(off.calls).toEqual([]);
     expect(layout.grids).toEqual([]);

@@ -43,6 +43,7 @@ export {
   Renderer,
   type DeviceSize,
   type OverlayState,
+  type PrototypeWires,
   type RendererOptions,
   type ViewOptions,
 } from './renderer';
@@ -97,7 +98,21 @@ export {
   SQUARE_GRID_HIDE_CELL,
   SQUARE_GRID_MIN_CELL,
   SQUARE_GRID_STROKE_WIDTH,
+  WIRE_ALPHA_DIM,
+  WIRE_ARROW_SIZE,
+  WIRE_ARROW_WIDTH,
+  WIRE_COLOR,
+  WIRE_END_INSET,
+  WIRE_MAX_TANGENT,
+  WIRE_MIN_TANGENT,
+  WIRE_START_DOT_RADIUS,
+  WIRE_START_FILL,
+  WIRE_START_STROKE,
+  WIRE_START_STROKE_WIDTH,
+  WIRE_WIDTH,
+  WIRE_WIDTH_SELECTED,
 } from './draw/theme';
+export { layoutWires, MAX_WIRES_PER_FRAME, wireCurve, type WireAction, type WireLayout } from './draw/wires';
 export {
   drawOverlay,
   hitTestOverlay,
