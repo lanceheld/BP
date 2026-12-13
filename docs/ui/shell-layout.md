@@ -17,7 +17,7 @@ Tokens live in `packages/ui/src/theme/tokens.css` (the table below mirrors it). 
 ```
 
 - App bar: 40px high, full width, top. Bottom 1px separator, drawn inside the 40px (inset shadow, not a border) so the content box is a full 40px.
-- Toolbar column: 48px wide, from below the app bar to the window bottom. Right 1px separator.
+- Toolbar column: 48px wide, from below the app bar to the window bottom. Right 1px separator, drawn as an inset shadow on the toolbar column wrapper.
 - Left panel: closed by default, so it takes 0px and the canvas starts at x=48. Open width: 240px default, min 200px, max 400px (section 11). When closed the element still exists in the DOM (`hidden` attribute and `display: none`) so the landmark test can find it. Left panel has a right 1px separator when open (inside its width, border-box).
 - Inspector: 240px wide, from below the app bar to the bottom. Left 1px separator.
 - Canvas area: the remaining space (1440 - 48 - 240 = 1152 wide, 900 - 40 = 860 high at default), background `--bp-color-pasteboard`. It hosts the existing canvas component and must not scroll the page.
@@ -70,11 +70,14 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
 | Zoom readout          | `<button aria-label="Zoom, 100%">` text `100%`                        | `zoom-readout`          |
 | Preview               | `<button aria-label="Preview">`                                       | `preview-button`        |
 | Mobile preview        | `<button aria-label="Preview on device">`                             | `mobile-preview-button` |
+| Toolbar column        | `<div>` wrapper (no role) around the tools and panel toggles          | `toolbar-column`        |
 | Toolbar               | `<div role="toolbar" aria-label="Tools" aria-orientation="vertical">` | `toolbar`               |
 | Left panel            | `<aside aria-label="Panels">` (landmark `complementary`)              | `left-panel`            |
 | Canvas area           | `<main aria-label="Canvas">`                                          | `canvas-area`           |
 | Inspector             | `<aside aria-label="Properties">` (landmark `complementary`)          | `inspector`             |
 | Inspector empty state | `<div>` inside inspector                                              | `inspector-empty`       |
+
+The left panel slice (10b) adds more test ids: `panel-toggles`, `panel-toggle-*`, `left-panel-header`, `left-panel-title`, `left-panel-body`, `left-panel-empty` and `left-panel-resizer`. Section 11 is their source.
 
 Notes: a `<nav>` with `role="toolbar"` overrides its role; use `<div role="toolbar">` instead to avoid the conflict (a toolbar is not a navigation landmark). The two `<aside>` elements each have a distinct label so they are distinguishable. There is exactly one `banner` and one `main`. Tabs have `aria-controls` omitted in 10a (no tab panels yet); add it when modes have panels. The hidden left panel is `hidden`, so it is excluded from the accessibility tree while closed, but the test id must still be present in the DOM (`toBeAttached`).
 
@@ -180,37 +183,37 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 
 ## 11. Left panel (slice 10b)
 
-Supersedes the 10a statements that the left panel is always hidden. Tokens added to `tokens.css`: `--bp-size-panel-toggle-hit: 40px`, `--bp-size-panel-toggle-visual: 32px`, `--bp-size-left-panel-header-height: 40px`, `--bp-size-left-panel-resizer-hit: 8px`, `--bp-size-left-panel-step: 8px`, `--bp-size-panel-toggle-indicator: 2px`. Existing: `--bp-size-left-panel-width/min/max`.
+Supersedes the 10a statements that the left panel is always hidden. Tokens added to `tokens.css`: `--bp-size-panel-toggle-hit: 40px`, `--bp-size-panel-toggle-visual: 32px`, `--bp-size-left-panel-header-height: 40px`, `--bp-size-left-panel-resizer-hit: 8px`, `--bp-size-left-panel-step: 8px`, `--bp-size-panel-toggle-indicator: 2px`. `--bp-size-left-panel-step` (8px, Shift = 32px) is mirrored by the `STEP` and `SHIFT_STEP` constants in `packages/ui/src/shell/leftPanelState.ts`, which do not read the token; change both together. Existing: `--bp-size-left-panel-width/min/max`.
 
 ### 11.1 Panel toggle buttons
 
-- Placement: the toolbar column wrapper (no role, 48px wide, full height) holds the existing `role="toolbar"` tools div (`toolbar` testid, grows, keeps 8px top padding) and, after it, a `<div role="group" aria-label="Panel toggles" data-testid="panel-toggles">` pinned to the bottom (`margin-top: auto`, padding-bottom 8px, gap 4px, centered). Toggles are not inside the tools toolbar, so arrow-key roving there is unaffected.
+- Placement: the toolbar column wrapper (no role, 48px wide, full height) has class `bp-toolbar-column` and `data-testid="toolbar-column"`. It holds the existing `role="toolbar"` tools div (`toolbar` testid, `height: 100%`, keeps 8px top padding) and a `<div role="group" aria-label="Panel toggles" data-testid="panel-toggles">`. The group is absolutely positioned at the bottom of the wrapper (`position: absolute; bottom: 0`, padding-bottom 8px, gap 4px, centered) and overlays the full-height tools toolbar. When real tools arrive (#15), the tool stack must not run under the bottom 136px. Toggles are not inside the tools toolbar, so arrow-key roving there is unaffected.
 - Order top to bottom: Assets, Layers, Plugins. Ids `assets`, `layers`, `plugins`.
 - Each button: 40x40 hit area, 32x32 visual (hit area is the button; the visual is a 32x32 box with `--bp-radius-md` centered inside it via padding), `type="button"`. Accessible names: `Assets`, `Layers`, `Plugins` (also `title` for the hover tooltip). `data-testid`: `panel-toggle-assets`, `panel-toggle-layers`, `panel-toggle-plugins`.
-- Semantics: toggle buttons with `aria-pressed="true|false"` and `aria-controls="left-panel"` (give the aside `id="left-panel"`). Not tabs: the panel can be fully closed (a tablist always has a selected tab), they live in a toolbar column not beside their panel,. Each button is its own tab stop (no roving).
+- Semantics: toggle buttons with `aria-pressed="true|false"` and `aria-controls="left-panel"` (give the aside `id="left-panel"`). Not tabs: the panel can be fully closed (a tablist always has a selected tab), they live in the toolbar column, not beside their panel. Each button is its own tab stop (no roving).
 - Temporary glyphs (icons are 10c): a single aria-hidden letter, `A`, `L`, `P`, 14px semibold, centered. 10c replaces the letter with an original SVG; the button, names and test ids do not change.
-- States (visual box): rest transparent, text `--bp-color-text-secondary`; hover background `--bp-color-chrome-hover`, text primary; pressed (`:active`) background `--bp-color-chrome-pressed`; active-open (`aria-pressed="true"`) background `--bp-color-chrome-raised`, text primary, plus a 2px `--bp-color-accent` indicator bar on the toolbar column's left edge, 32px tall, centered on the button (the same accent language as the active mode tab); focus-visible ring per section 6 with offset `-2px` (inside the 40px hit box so the column does not clip it). Active-open + hover keeps the raised fill. All text pairs pass AA (section 9).
+- States (visual box): rest transparent, text `--bp-color-text-secondary`; hover background `--bp-color-chrome-hover`, text primary; pressed (`:active`) background `--bp-color-chrome-pressed`; active-open (`aria-pressed="true"`) background `--bp-color-chrome-raised`, text primary, plus a 2px `--bp-color-accent` indicator bar (a `::before` on the button) on the button's left edge, 32px tall, centered on the button, so it sits 4px in from the toolbar column's edge (the same accent language as the active mode tab; Lance to check the bar position in the side-by-side); focus-visible ring per section 6 with offset `-2px` (inside the 40px hit box so the column does not clip it). Active-open + hover keeps the raised fill. All text pairs pass AA (section 9).
 
 ### 11.2 Behavior
 
 - State: `openPanel: 'assets' | 'layers' | 'plugins' | null` and `width` (px). Default `null` and 240.
 - Click a closed panel's button: open it (the previous one, if any, closes). Click the open panel's button: close (`null`). Only one panel is open at a time. Closing keeps `width`, and reopening restores it. All three panels share one width.
-- Shortcuts: XD documents Layers as Cmd/Ctrl+Y, Assets as Cmd/Ctrl+Shift+Y and Plugins as Cmd/Ctrl+Shift+P, from our reading of its public shortcut list; we are not certain, **Lance to verify (and Windows Ctrl+Y vs redo)**. Decision: shortcuts are deferred to the keymap work, not 10b. The state hook exposes `togglePanel(id)` so the keymap can call it. 10b buttons may show no shortcut in the tooltip.
-- Focus: opening or closing by button leaves focus on that button (no focus move into the panel). Switching panels keeps focus on the clicked button. Focus is never lost: the panel is not focus-trapped and closing it while focus is inside (only possible later via the shortcut) moves focus to that panel's toggle button.
+- Shortcuts: reference shortcuts (unverified): Layers Cmd/Ctrl+Y, Assets Cmd/Ctrl+Shift+Y, Plugins Cmd/Ctrl+Shift+P. **Lance to verify, including the Windows Ctrl+Y vs redo conflict.** Decision: shortcuts are deferred to the keymap work, not 10b. The state hook (`useLeftPanel` in `packages/ui/src/shell/useLeftPanel.ts`) exposes `togglePanel(id)` so the keymap can call it. 10b buttons may show no shortcut in the tooltip.
+- Focus: opening or closing by button leaves focus on that button (no focus move into the panel). Switching panels keeps focus on the clicked button. The panel is not focus-trapped. Not implemented in 10b: moving focus to the toggle when the panel closes while focus is inside it. It only matters once the shortcut exists and the panel has focusable content, so it is deferred to the keymap work (shortcut close). Until then, closing from the keyboard while the resizer has focus can drop focus to `body`; track this on the keymap issue.
 - Tab order: tools -> Assets -> Layers -> Plugins toggles -> (panel, when open: the resizer; panel content has no focusables in 10b) -> canvas area. The header title is not focusable.
 
 ### 11.3 Panel content (10b)
 
-- Open panel: `<aside id="left-panel" aria-label="Panels" keep the 10a label. When closed it is `hidden`.
+- Open panel: `<aside id="left-panel" aria-label="Panels">` (the 10a label is unchanged). When closed it is `hidden`.
 - Header (`data-testid="left-panel-header"`): 40px high, horizontal padding 12px, bottom 1px separator (inset), contains `<h2 data-testid="left-panel-title">` with the panel name (`Assets`, `Layers`, `Plugins`), panel-heading type (12/16, 600, 0.02em), `--bp-color-text-primary`, vertically centered, single line ellipsis.
 - Body (`data-testid="left-panel-body"`): fills the rest, `overflow: hidden` in 10b. Empty state `data-testid="left-panel-empty"`: padding-top 24px, centered, small type (12/16), `--bp-color-text-secondary`, text `<Title> will appear here.` (e.g. `Layers will appear here.`). No other content; real panels are later issues.
 - Panel box: `position: relative; width: var(--bp-left-panel-current)` (inline custom property set from state); `box-sizing: border-box`; right separator inside the width; `z-index: var(--bp-z-panel)` so the resizer hit area overlaps the canvas.
 
 ### 11.4 Resize and collapse
 
-- Splitter: `<div role="separator" aria-orientation="vertical" aria-label="Resize panel" aria-valuenow={width} aria-valuemin="200" aria-valuemax="400" tabIndex={0} data-testid="left-panel-resizer">` as the last child of the panel (so it renders only when open). Absolutely positioned on the right edge, full height, `--bp-size-left-panel-resizer-hit` (8px) wide, centered on the 1px separator (4px inside the panel, 4px over the canvas), transparent, `cursor: col-resize`, `touch-action: none`. Hover and dragging: a 2px accent line over the separator (`--bp-color-accent`); focus-visible: the same 2px line plus no outline needed (the line is the visible indicator, 4.2:1 on chrome). Pressed/dragging also sets `cursor: col-resize` and `user-select: none` on the document for the duration.
+- Splitter: `<div role="separator" aria-orientation="vertical" aria-label="Resize panel" aria-valuenow={width} aria-valuemin="200" aria-valuemax="400" tabIndex={0} data-testid="left-panel-resizer">` as the last child of the panel (so it renders only when open). Absolutely positioned on the right edge, full height, `--bp-size-left-panel-resizer-hit` (8px) wide, centered on the 1px separator (4px inside the panel, 4px over the canvas), transparent, `cursor: col-resize`, `touch-action: none`. Hover and dragging: a 2px accent line over the separator (`--bp-color-accent`); focus-visible: the same 2px line; no outline is drawn (the line is the visible indicator, 4.2:1 on chrome, which meets 3:1 for UI components). While dragging, the resizer has `data-dragging="true"` (which shows the line) and `cursor: col-resize` and `user-select: none` are set on `document.body`; all three are cleared when the drag ends or the component unmounts.
 - Pointer: `pointerdown` captures the pointer; width = `clientX - panelLeft` (panel left edge measured at drag start, 48 in practice), rounded to integer, clamped to 200-400, applied live. Dragging past the limits stays clamped; there is no snap-to-collapse (closing is only via the toggle button). `pointerup`/`pointercancel` ends the drag and persists once.
-- Keyboard (separator focused): Left/Right change width by 8px (Shift = 32px), Home = 200, End = 400, all clamped; `aria-valuenow` follows. Enter or double-click resets to 240.
+- Keyboard (separator focused): Left/Right change width by 8px (Shift = 32px), Home = 200, End = 400, all clamped; `aria-valuenow` follows. Enter resets to 240.
 - Double-click on the splitter: reset to 240 (the default).
 - Auto-collapse: none. The canvas shrinks to whatever remains; at the 960px minimum window with the maximum panel it is 960 - 48 - 400 - 240 = 272px wide (still usable). Below 960 the web build scrolls (section 4).
 - Grid: the second column stays `auto`; the open panel sets the width through its own inline width, the closed panel is `display: none` (0px). The canvas is `minmax(0, 1fr)`, so it shrinks.
@@ -222,7 +225,7 @@ Supersedes the 10a statements that the left panel is always hidden. Tokens added
 - Read once synchronously on first render (lazy state initializer, no flash of the default). Write on every committed change: toggle click, keyboard step, end of a drag (not on every pointermove).
 - Invalid input falls back per field: unparsable JSON, wrong `v`, or non-object returns defaults (`null`, 240); unknown `open` becomes `null`; non-finite or non-numeric `width` becomes 240; out-of-range `width` is clamped to 200-400 (and rounded). Never throws.
 - All `localStorage` access (get, set, and `window.localStorage` itself, which can throw under blocked storage) is in try/catch; on failure the UI works with in-memory state only.
-- Implement the parse/serialize/clamp and a `togglePanel` reducer as pure functions in a small module so they unit test without the DOM.
+- Implement the parse/serialize/clamp and a `togglePanel` reducer as pure functions in `packages/ui/src/shell/leftPanelState.ts` so they unit test without the DOM.
 
 ### 11.6 Layout expectations at 1440x900 (E2E)
 
@@ -236,7 +239,9 @@ The three toggle buttons are 40x40 each, 4px apart, horizontally centered in the
 
 ### 11.7 Tests
 
-E2E (`e2e/shell.spec.ts`), **Panel toggle and resize persist across reload**:
+Strings: the 10b UI strings (`Panels`, `Resize panel`, `Panel toggles`, the toggle names and the `<Title> will appear here.` message) are hard-coded English for now. They move to the string catalog when i18n (#54) lands; the empty-state message then needs a parameterized message instead of string concatenation.
+
+E2E (`e2e/left-panel.spec.ts`), **Panel toggle and resize persist across reload**:
 
 1. Fresh storage: `left-panel` attached and not visible, all three toggles `aria-pressed=false`, canvas 1152x860.
 2. Click `panel-toggle-layers`: `left-panel` visible, 240 wide, `left-panel-title` text `Layers`, toggle `aria-pressed=true`, canvas 912x860, focus remains on the toggle.
