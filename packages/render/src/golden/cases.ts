@@ -5,6 +5,7 @@ import {
   type BpDocument,
   type Effect,
   type Guide,
+  type Interaction,
   type LayoutGrid,
   type Paint,
   type SquareGrid,
@@ -973,6 +974,184 @@ const GRIDS: GoldenCase[] = [
   },
 ];
 
+// ---- Prototype wires (ADR 0010, UI/UX spec 3e): above the selection box, below the handles ----
+
+const WIRE_SIZE = { width: 200, height: 120, overlay: true } as const;
+
+type LinkType = 'transition' | 'autoAnimate' | 'overlay' | 'scrollTo';
+
+/** A tap interaction to `destinationId`. */
+function tapTo(id: string, destinationId: string, type: LinkType = 'transition'): Interaction {
+  const trigger = { type: 'tap' as const };
+  return type === 'scrollTo'
+    ? { id, trigger, action: { type, destinationId } }
+    : { id, trigger, action: { type, destinationId, animation: 'none', easing: 'linear', duration: 0 } };
+}
+
+/** Two titled artboards: `a` (8, 30) 64 x 64 and `b` (128, 40) 64 x 72, so a wire from `a` lands on `b`'s left edge. */
+function wireBoards(t: TestDoc, ax = 8, bx = 128): void {
+  titled(t, 'a', 'Home', ax, 30, 64, 64);
+  titled(t, 'b', 'Detail', bx, 40, 64, 72);
+}
+
+/** A yellow button 40 x 20 inside artboard `a`, linking to `b` unless told otherwise. */
+function linkButton(
+  t: TestDoc,
+  interactions: Interaction[] = [tapTo('i1', 'b')],
+  props: Record<string, unknown> = {},
+): void {
+  rect(t, 'btn', 8, 18, 40, 20, { fills: fills(YELLOW), interactions, ...props }, 'a');
+}
+
+const wiresSelected = { prototypeWires: 'selection' } as const;
+
+const WIRES: GoldenCase[] = [
+  {
+    name: 'wire-transition',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      wireBoards(t);
+      linkButton(t);
+    }),
+  },
+  {
+    name: 'wire-dpr2',
+    ...WIRE_SIZE,
+    dpr: 2,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      wireBoards(t);
+      linkButton(t);
+    }),
+  },
+  {
+    // The destination is to the left of the source: the curve loops out the right and in from the left.
+    name: 'wire-backward',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      titled(t, 'b', 'Detail', 28, 40, 64, 72);
+      titled(t, 'a', 'Home', 128, 30, 64, 64);
+      linkButton(t);
+    }),
+  },
+  {
+    name: 'wire-nested-source',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['g'] },
+    build: one((t) => {
+      wireBoards(t);
+      t.add('group', 'g', { transform: [1, 0, 0, 1, 4, 6] } as never, 'a');
+      rect(t, 'btn', 6, 14, 36, 18, { fills: fills(YELLOW), interactions: [tapTo('i1', 'b')] }, 'g');
+      rect(t, 'dot', 14, 36, 20, 10, { fills: fills(GREEN) }, 'g');
+    }),
+  },
+  {
+    // The wire starts at the right edge of the rotated button's screen bounds.
+    name: 'wire-rotated-source',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      wireBoards(t);
+      linkButton(t, [tapTo('i1', 'b')], { transform: rotated(8, 18, 40, 20, Math.PI / 6) });
+    }),
+  },
+  {
+    // Scroll-to lands on the target's left-edge midpoint.
+    name: 'wire-scrollto',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      wireBoards(t);
+      rect(t, 'target', 12, 36, 40, 16, { fills: fills(GREEN) }, 'b');
+      linkButton(t, [tapTo('i1', 'target', 'scrollTo')]);
+    }),
+  },
+  {
+    // The button links to the artboard it is on: the curve leaves right and comes back to the artboard's left edge.
+    name: 'wire-own-artboard',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      wireBoards(t, 40);
+      linkButton(t, [tapTo('i1', 'a')]);
+    }),
+  },
+  {
+    // Selecting a screen shows its links (a to b and c); the link from c to b isn't drawn.
+    name: 'wire-selection-artboard',
+    ...WIRE_SIZE,
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['a'] },
+    build: one((t) => {
+      wireBoards(t);
+      titled(t, 'c', 'Other', 70, 4, 40, 24);
+      linkButton(t, [tapTo('i1', 'b')]);
+      rect(t, 'btn2', 8, 44, 30, 12, { fills: fills(RED), interactions: [tapTo('i2', 'c')] }, 'a');
+      rect(t, 'fromC', 4, 4, 12, 8, { fills: fills(RED), interactions: [tapTo('i3', 'b')] }, 'c');
+    }),
+  },
+  {
+    // Every wire on the page, none selected: all in the dim style, no start dots.
+    name: 'wire-all',
+    ...WIRE_SIZE,
+    viewOptions: { prototypeWires: 'all' },
+    build: one((t) => {
+      wireBoards(t);
+      titled(t, 'c', 'Other', 70, 4, 40, 24);
+      linkButton(t, [tapTo('i1', 'b')]);
+      rect(t, 'btn2', 8, 44, 30, 12, { fills: fills(RED), interactions: [tapTo('i2', 'c')] }, 'a');
+      rect(t, 'fromC', 4, 4, 12, 8, { fills: fills(RED), interactions: [tapTo('i3', 'b')] }, 'c');
+    }),
+  },
+  {
+    // Z-order: the wire is above the title and the selection box, the handles above the wire; one selected, one dim.
+    name: 'wire-with-selection',
+    ...WIRE_SIZE,
+    viewOptions: { prototypeWires: 'all' },
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      wireBoards(t);
+      titled(t, 'c', 'Other', 70, 4, 40, 24);
+      linkButton(t, [tapTo('i1', 'b')]);
+      rect(t, 'btn2', 8, 44, 30, 12, { fills: fills(RED), interactions: [tapTo('i2', 'c')] }, 'a');
+    }),
+  },
+  {
+    // Zoom 0.5: the curve and arrow keep their size and width while the artboards shrink.
+    name: 'wire-zoom-out',
+    ...WIRE_SIZE,
+    viewport: { zoom: 0.5, panX: 20, panY: 10 },
+    viewOptions: wiresSelected,
+    overlayState: { selection: ['btn'] },
+    build: one((t) => {
+      titled(t, 'a', 'Home', 8, 60, 128, 128);
+      titled(t, 'b', 'Detail', 256, 80, 128, 144);
+      rect(t, 'btn', 16, 36, 80, 40, { fills: fills(YELLOW), interactions: [tapTo('i1', 'b')] }, 'a');
+    }),
+  },
+  {
+    // A missing, a hidden and a non-artboard destination draw nothing: the artboards only.
+    name: 'wire-broken',
+    ...WIRE_SIZE,
+    viewOptions: { prototypeWires: 'all' },
+    build: one((t) => {
+      wireBoards(t);
+      titled(t, 'hid', 'Hidden', 70, 4, 40, 24);
+      (t.doc.nodes.hid as { visible: boolean }).visible = false;
+      linkButton(t, [tapTo('i1', 'gone'), tapTo('i2', 'hid'), tapTo('i3', 'btn')]);
+    }),
+  },
+];
+
 export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...NODES,
   ...FILLS,
@@ -982,4 +1161,5 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   ...TITLES,
   ...SELECTION,
   ...GRIDS,
+  ...WIRES,
 ];

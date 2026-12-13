@@ -9,8 +9,9 @@ import { fill, makeDoc, PAGE, stroke } from '../test-helpers';
 import type { DrawBackend, FrameInfo } from './backend';
 import { drawScene } from './draw-scene';
 import { buildParentIndex } from '../geometry/bounds';
-import { DEFAULT_VIEW_OPTIONS } from './grids';
+import { DEFAULT_VIEW_OPTIONS, type PrototypeWires } from './grids';
 import { drawOverlay, layoutSelection, type OverlayFont } from './overlay';
+import { layoutWires } from './wires';
 
 const noop: DrawBackend = {
   save() {},
@@ -278,5 +279,70 @@ describe('grids and guides, no-op backend, warm caches', () => {
       }).run();
       console.log(`LOD, zoom ${frame.viewport.zoom}: mean ${result.latency.mean.toFixed(4)} ms (budget +0.5 ms)`);
     }
+  });
+});
+
+// ---- Prototype wires (ADR 0010 §8) ----
+
+/** The 5k-leaf scene where the first 10 leaves of every artboard (20 in the first) link to the next artboard: ~500 wires. */
+function wireScene() {
+  const doc = structuredClone(scene().doc);
+  for (let a = 0; a < 50; a += 1) {
+    const target = `ab${(a + 1) % 50}`;
+    for (let i = 0; i < (a === 0 ? 20 : 10); i += 1) {
+      Object.assign(doc.nodes[`ab${a}_${i}`] as object, {
+        interactions: [
+          {
+            id: `x${a}_${i}`,
+            trigger: { type: 'tap' },
+            action: { type: 'transition', destinationId: target, animation: 'none', easing: 'linear', duration: 0 },
+          },
+        ],
+      });
+    }
+  }
+  return doc;
+}
+
+describe('prototype wires, 5k leaves, about 500 interactions, no-op backend, warm caches', () => {
+  const doc = wireScene();
+  const font = fakeFont();
+  const frame = FRAMES['fit to screen'] as FrameInfo;
+  const parents = buildParentIndex(doc);
+  const cases: Record<string, { mode: PrototypeWires; selection: string[]; budget: string }> = {
+    "'off' (+0.01 ms)": { mode: 'off', selection: [], budget: '+0.01' },
+    "'selection', one selected node (+0.05 ms)": { mode: 'selection', selection: ['ab3_2'], budget: '+0.05' },
+    "'selection', an artboard with 20 linked nodes (+0.2 ms)": {
+      mode: 'selection',
+      selection: ['ab0'],
+      budget: '+0.2',
+    },
+    "'all' at fit-to-screen (+0.5 ms)": { mode: 'all', selection: [], budget: '+0.5' },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    test(name, async ({ bench }) => {
+      const base = { doc, pageId: PAGE, frame, font, parents, selection: c.selection };
+      const on = { ...base, view: { ...DEFAULT_VIEW_OPTIONS, prototypeWires: c.mode } };
+      drawOverlay(noop, on); // warm the caches
+      const without = await bench(`${name} (without)`, () => {
+        drawOverlay(noop, base);
+      }).run();
+      const result = await bench(name, () => {
+        drawOverlay(noop, on);
+      }).run();
+      console.log(
+        `wires ${name}: mean ${result.latency.mean.toFixed(4)} ms, without ${without.latency.mean.toFixed(4)} ms, ` +
+          `added ${(result.latency.mean - without.latency.mean).toFixed(4)} ms (budget ${c.budget} ms)`,
+      );
+    });
+  }
+
+  test('source list build on 5k nodes (1 ms)', async ({ bench }) => {
+    // A fresh document object each run misses the per-document cache; nothing selected, so only the build runs.
+    const result = await bench('build', () => {
+      layoutWires({ ...doc }, parents, PAGE, [], frame, 'selection');
+      layoutWires({ ...doc }, parents, PAGE, ['x'], frame, 'selection');
+    }).run();
+    console.log(`wire source list, 5k nodes: mean ${(result.latency.mean / 2).toFixed(4)} ms (budget 1 ms)`);
   });
 });

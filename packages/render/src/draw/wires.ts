@@ -135,38 +135,39 @@ function buildSources(doc: BpDocument, pageId: Id): readonly WireSource[] {
   }
   const out: WireSource[] = [];
   const seen = new Set<NodeId>();
-  // Depth first in document order: children are pushed in reverse so they pop in order.
-  const stack: { id: NodeId; rootId: NodeId; rootIsArtboard: boolean }[] = [];
-  for (let i = page.children.length - 1; i >= 0; i -= 1) {
-    const id = page.children[i] as NodeId;
-    stack.push({ id, rootId: id, rootIsArtboard: getNode(doc, id)?.type === 'artboard' });
-  }
-  while (stack.length > 0) {
-    const { id, rootId, rootIsArtboard } = stack.pop() as (typeof stack)[number];
-    const node = getNode(doc, id);
-    if (node === undefined || seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    const items: WireItem[] = [];
-    const dests = new Set<NodeId>();
-    for (const it of node.interactions ?? []) {
-      const { action } = it;
-      if (action.type === 'previous') {
+  for (const rootId of page.children) {
+    const rootIsArtboard = getNode(doc, rootId)?.type === 'artboard';
+    // Depth first in document order: children are pushed in reverse so they pop in order.
+    const stack: NodeId[] = [rootId];
+    while (stack.length > 0) {
+      const id = stack.pop() as NodeId;
+      const node = getNode(doc, id);
+      if (node === undefined || seen.has(id)) {
         continue;
       }
-      if (action.destinationId === id || dests.has(action.destinationId)) {
-        continue;
+      seen.add(id);
+      const interactions = node.interactions;
+      if (interactions !== undefined && interactions.length > 0) {
+        const items: WireItem[] = [];
+        for (const it of interactions) {
+          const { action } = it;
+          if (action.type === 'previous' || action.destinationId === id) {
+            continue;
+          }
+          const dest = action.destinationId;
+          if (items.some((x) => x.destinationId === dest)) {
+            continue;
+          }
+          items.push({ interactionId: it.id, action: action.type, destinationId: dest });
+        }
+        if (items.length > 0) {
+          out.push({ id, rootId, rootIsArtboard, items });
+        }
       }
-      dests.add(action.destinationId);
-      items.push({ interactionId: it.id, action: action.type, destinationId: action.destinationId });
-    }
-    if (items.length > 0) {
-      out.push({ id, rootId, rootIsArtboard, items });
-    }
-    if ('children' in node) {
-      for (let i = node.children.length - 1; i >= 0; i -= 1) {
-        stack.push({ id: node.children[i] as NodeId, rootId, rootIsArtboard });
+      if ('children' in node) {
+        for (let i = node.children.length - 1; i >= 0; i -= 1) {
+          stack.push(node.children[i] as NodeId);
+        }
       }
     }
   }
@@ -202,6 +203,8 @@ export function layoutWires(
   const pageRoots = (): ReadonlySet<NodeId> => (roots ??= pageRootSet(doc, pageId));
   const { dpr, cssWidth, cssHeight } = frame;
   const out: WireLayout[] = [];
+  // Destinations are shared by many wires: their boxes are resolved once per frame.
+  const targets = new Map<NodeId, { artboard: boolean; b: ReturnType<typeof ptsBounds> } | null>();
   for (const src of sources) {
     const selected = picked.has(src.id) || (src.rootIsArtboard && picked.has(src.rootId));
     if (mode === 'selection' && !selected) {
@@ -214,27 +217,27 @@ export function layoutWires(
     const fb = ptsBounds(from.pts);
     const start = { x: fb.x1, y: (fb.y0 + fb.y1) / 2 };
     for (const item of src.items) {
-      const to = memberOf(doc, parents, pageRoots, pageId, item.destinationId, view, measure);
+      let to = targets.get(item.destinationId);
+      if (to === undefined) {
+        const m = memberOf(doc, parents, pageRoots, pageId, item.destinationId, view, measure);
+        to = m === null ? null : { artboard: m.artboard, b: ptsBounds(m.pts) };
+        targets.set(item.destinationId, to);
+      }
       if (to === null || (item.action !== 'scrollTo' && !to.artboard)) {
         continue;
       }
-      const tb = ptsBounds(to.pts);
+      const tb = to.b;
       const landing =
         item.action === 'scrollTo' ? (tb.y0 + tb.y1) / 2 : tb.y0 + Math.min(WIRE_END_INSET, (tb.y1 - tb.y0) / 2);
       const tip = { x: roundTo(tb.x0, dpr), y: roundTo(landing, dpr) };
       const base = { x: tip.x - WIRE_ARROW_SIZE, y: tip.y };
       const curve = wireCurve(start, base);
       // The control points contain the curve; the arrow is within WIRE_ARROW_SIZE of the base.
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      for (const p of [...curve, tip]) {
-        x0 = Math.min(x0, p.x);
-        x1 = Math.max(x1, p.x);
-        y0 = Math.min(y0, p.y);
-        y1 = Math.max(y1, p.y);
-      }
+      const [, c1, c2] = curve;
+      const x0 = Math.min(start.x, c1.x, c2.x, tip.x);
+      const x1 = Math.max(start.x, c1.x, c2.x, tip.x);
+      const y0 = Math.min(start.y, c1.y, c2.y, tip.y);
+      const y1 = Math.max(start.y, c1.y, c2.y, tip.y);
       if (
         !Number.isFinite(x0 + x1 + y0 + y1) ||
         x1 + WIRE_ARROW_SIZE < 0 ||
