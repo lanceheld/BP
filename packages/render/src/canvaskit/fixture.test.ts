@@ -49,7 +49,7 @@ describe('e2e fixture render-basic.bp', () => {
       const pageId = result.doc.pages[0]?.id ?? '';
       drawScene(backend, result.doc, pageId, frame);
       // The title, as in the app (the samples are all below it).
-      const titles = drawOverlay(backend, { doc: result.doc, pageId, frame, font });
+      const { titles } = drawOverlay(backend, { doc: result.doc, pageId, frame, font });
       surface.flush();
       const info = {
         width: width * dpr,

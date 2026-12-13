@@ -213,20 +213,22 @@ describe('Renderer', () => {
       const { kit, renderer } = titled();
       await renderer.whenIdle();
       expect(renderer.hasChromeFont).toBe(false);
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBe(0);
 
       renderer.setChromeFont(loadNodeChromeFont());
       expect(renderer.hasChromeFont).toBe(true);
       await renderer.whenIdle();
-      expect(renderer.overlayTitles.map((t) => [t.id, t.text, t.x, t.baseline])).toEqual([['ab', 'Artboard', 10, 24]]);
+      expect(renderer.overlayLayout.titles.map((t) => [t.id, t.text, t.x, t.baseline])).toEqual([
+        ['ab', 'Artboard', 10, 24],
+      ]);
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBeGreaterThan(40);
       // Nothing is drawn below the baseline's descent: the artboard's own white starts at y = 30.
       expect(pixel(real, kit.surfaces.at(-1) as Surface, 60, 31)).toEqual([255, 255, 255]);
 
       renderer.setChromeFont(null);
       await renderer.whenIdle();
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBe(0);
     });
 
@@ -246,7 +248,7 @@ describe('Renderer', () => {
       await renderer.whenIdle();
       expect(warn).toHaveBeenCalledOnce();
       expect(renderer.hasChromeFont).toBe(false);
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
     });
 
     it('keeps the font through a context loss and frees it on dispose', async () => {
@@ -260,9 +262,96 @@ describe('Renderer', () => {
       expect(inkInStrip(kit.surfaces.at(-1) as Surface)).toBeGreaterThan(40);
       renderer.dispose();
       expect(renderer.hasChromeFont).toBe(false);
-      expect(renderer.overlayTitles).toEqual([]);
+      expect(renderer.overlayLayout.titles).toEqual([]);
       renderer.setChromeFont(loadNodeChromeFont());
       expect(renderer.hasChromeFont).toBe(false);
+    });
+  });
+
+  describe('selection overlay', () => {
+    function selecting() {
+      const kit = fakeKit(real, true);
+      const canvas = new FakeCanvas();
+      const renderer = Renderer.create(kit.ck, canvas as unknown as HTMLCanvasElement);
+      const doc = makeDoc();
+      doc.add('artboard', 'ab', { name: 'Artboard', width: 200, height: 160, transform: translateM(20, 40) });
+      doc.add(
+        'rectangle',
+        'r',
+        { width: 60, height: 40, fills: fill(), strokes: [], transform: translateM(10, 10) },
+        'ab',
+      );
+      renderer.resize(260, 220, 1);
+      renderer.setDocument(doc.doc, PAGE);
+      return { kit, renderer, doc };
+    }
+
+    it('draws nothing extra until a state is set, and equal states do not redraw', async () => {
+      const { kit, renderer } = selecting();
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.selection).toBeNull();
+      expect(renderer.hitTestOverlay({ x: 30, y: 50 })).toBeNull();
+      const flush = vi.spyOn(kit.surfaces.at(-1) as Surface, 'flush');
+      renderer.setOverlayState({ selection: [], hoverId: null });
+      await renderer.whenIdle();
+      expect(flush).not.toHaveBeenCalled();
+      renderer.setOverlayState({ selection: ['r'], hoverId: null });
+      await renderer.whenIdle();
+      const drawn = flush.mock.calls.length;
+      expect(drawn).toBeGreaterThan(0);
+      renderer.setOverlayState({ selection: ['r'], hoverId: null });
+      renderer.setOverlayState({ selection: ['r'], hoverId: null });
+      await renderer.whenIdle();
+      expect(flush).toHaveBeenCalledTimes(drawn);
+      renderer.setOverlayState({ selection: ['r'], hoverId: 'ab' });
+      await renderer.whenIdle();
+      expect(flush.mock.calls.length).toBeGreaterThan(drawn);
+    });
+
+    it('lays out the selection and hit tests handles before artboard titles', async () => {
+      const { kit, renderer } = selecting();
+      renderer.setChromeFont(loadNodeChromeFont());
+      renderer.setOverlayState({ selection: ['ab'], hoverId: null });
+      await renderer.whenIdle();
+      const layout = renderer.overlayLayout;
+      expect(layout.selection?.ids).toEqual(['ab']);
+      expect(layout.titles[0]?.state).toBe('selected');
+      // The artboard's nw handle is at (20, 40), under the title's hit region (down to y = 40).
+      expect(renderer.hitTestOverlay({ x: 21, y: 38 })).toEqual({ kind: 'handle', handle: 'nw' });
+      expect(renderer.hitTestOverlay({ x: 60, y: 30 })).toEqual({ kind: 'artboardTitle', id: 'ab' });
+      expect(renderer.hitTestOverlay({ x: 120, y: 120 })).toBeNull();
+      // The selection color is on the canvas: the artboard's top edge, outside its fill.
+      const px = pixel(real, kit.surfaces.at(-1) as Surface, 100, 39);
+      expect(px).toEqual([0x14, 0x73, 0xe6]);
+    });
+
+    it('survives stale ids, follows the document, and clears with an empty state', async () => {
+      const { renderer, doc } = selecting();
+      renderer.setOverlayState({ selection: ['gone', 'r'], hoverId: 'gone' });
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.selection?.ids).toEqual(['r']);
+      expect(renderer.overlayLayout.hover).toBeNull();
+      const moved = structuredClone(doc.doc);
+      (moved.nodes.r as { transform: number[] }).transform = [1, 0, 0, 1, 30, 10];
+      renderer.setDocument(moved, PAGE);
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.selection?.box[0]).toEqual({ x: 50, y: 50 });
+      (moved.nodes.r as { visible: boolean }).visible = false;
+      renderer.setDocument(structuredClone(moved), PAGE);
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.selection).toBeNull();
+      renderer.setOverlayState({ selection: [], hoverId: null });
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.selection).toBeNull();
+    });
+
+    it('lets the hovered node draw an outline and the hover title state', async () => {
+      const { renderer } = selecting();
+      renderer.setChromeFont(loadNodeChromeFont());
+      renderer.setOverlayState({ selection: [], hoverId: 'ab' });
+      await renderer.whenIdle();
+      expect(renderer.overlayLayout.hover?.id).toBe('ab');
+      expect(renderer.overlayLayout.titles[0]?.state).toBe('hover');
     });
   });
 });

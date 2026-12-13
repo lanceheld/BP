@@ -19,6 +19,8 @@ export interface GoldenCase {
   readonly height?: number;
   /** Draw the screen-space overlay (artboard titles, bundled font) too. Off by default, so older cases don't change. */
   readonly overlay?: boolean;
+  /** Selection and hover for the overlay (ADR 0008). Implies `overlay`. Default none, so older cases don't change. */
+  readonly overlayState?: { readonly selection: readonly string[]; readonly hoverId?: string | null };
   /** Device pixel ratio; the image is (width × dpr) x (height × dpr) pixels. Default 1. */
   readonly dpr?: number;
   /** Default: zoom 1, no pan. */
@@ -648,4 +650,141 @@ const TITLES: GoldenCase[] = [
   },
 ];
 
-export const GOLDEN_CASES: readonly GoldenCase[] = [...NODES, ...FILLS, ...STROKES, ...BLENDS, ...EFFECTS, ...TITLES];
+// ---- Selection chrome (ADR 0008, UI/UX spec 3c): boxes, handles and hover over the bundled font ----
+
+const CHROME_SIZE = { width: 160, height: 96, overlay: true } as const;
+
+/** A tinted rectangle on the pasteboard, so the chrome has a backdrop that isn't white. */
+function chromeRect(
+  t: TestDoc,
+  id: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  props: Record<string, unknown> = {},
+): void {
+  rect(t, id, x, y, w, h, { fills: fills(YELLOW), ...props });
+}
+
+const SELECTION: GoldenCase[] = [
+  {
+    name: 'sel-single',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 30, 20, 100, 56)),
+  },
+  {
+    name: 'sel-single-dpr2',
+    ...CHROME_SIZE,
+    dpr: 2,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 30, 20, 100, 56)),
+  },
+  {
+    name: 'sel-rotated-30',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 0, 0, 90, 44, { transform: rotated(35, 26, 90, 44, Math.PI / 6) })),
+  },
+  {
+    // A quarter turn takes the axis-aligned (snapped) path.
+    name: 'sel-rotated-90',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 0, 0, 90, 44, { transform: rotated(35, 26, 90, 44, Math.PI / 2) })),
+  },
+  {
+    name: 'sel-multi',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['a', 'b', 'c'] },
+    build: one((t) => {
+      chromeRect(t, 'a', 14, 18, 44, 36);
+      chromeRect(t, 'b', 70, 40, 40, 40, { fills: fills(GREEN) });
+      chromeRect(t, 'c', 0, 0, 30, 30, { fills: fills(RED), transform: rotated(112, 16, 30, 30, Math.PI / 5) });
+    }),
+  },
+  {
+    name: 'sel-group',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['g'] },
+    build: one((t) => {
+      t.add('group', 'g');
+      rect(t, 'a', 20, 20, 50, 30, { fills: fills(YELLOW) }, 'g');
+      rect(t, 'b', 60, 40, 70, 36, { fills: fills(GREEN) }, 'g');
+    }),
+  },
+  {
+    // The outline sits outside the fill, and the title turns blue.
+    name: 'sel-artboard',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['ab'] },
+    build: one((t) => titled(t, 'ab', 'Artboard 1', 20, 24, 120, 56)),
+  },
+  {
+    name: 'sel-locked',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 30, 20, 100, 56, { locked: true })),
+  },
+  {
+    // About 20 px wide: corners only.
+    name: 'sel-small-edge-hidden',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 70, 20, 20, 56)),
+  },
+  {
+    // About 10 px: the outline only.
+    name: 'sel-tiny-no-handles',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 70, 40, 10, 10)),
+  },
+  {
+    name: 'sel-offscreen-partial',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', -30, -20, 90, 60)),
+  },
+  {
+    name: 'hover-node',
+    ...CHROME_SIZE,
+    overlayState: { selection: [], hoverId: 'r' },
+    build: one((t) => chromeRect(t, 'r', 30, 20, 100, 56)),
+  },
+  {
+    name: 'hover-artboard-title',
+    ...CHROME_SIZE,
+    overlayState: { selection: [], hoverId: 'ab' },
+    build: one((t) => titled(t, 'ab', 'Artboard 1', 20, 24, 120, 56)),
+  },
+  {
+    // The selection wins: no hover outline on the selected node, the other one gets it.
+    name: 'hover-and-selected',
+    ...CHROME_SIZE,
+    overlayState: { selection: ['a'], hoverId: 'a' },
+    build: one((t) => {
+      chromeRect(t, 'a', 14, 20, 60, 56);
+      chromeRect(t, 'b', 90, 20, 56, 56, { fills: fills(GREEN) });
+    }),
+  },
+  {
+    // Zoom 0.25: the chrome stays 1 px and 8 px while the 400 x 224 node shrinks to 100 x 56.
+    name: 'sel-zoom-out',
+    ...CHROME_SIZE,
+    viewport: { zoom: 0.25, panX: 30, panY: 20 },
+    overlayState: { selection: ['r'] },
+    build: one((t) => chromeRect(t, 'r', 0, 0, 400, 224)),
+  },
+];
+
+export const GOLDEN_CASES: readonly GoldenCase[] = [
+  ...NODES,
+  ...FILLS,
+  ...STROKES,
+  ...BLENDS,
+  ...EFFECTS,
+  ...TITLES,
+  ...SELECTION,
+];

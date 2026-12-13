@@ -8,7 +8,8 @@ import { multiply, rotate, translate } from '../matrix';
 import { fill, makeDoc, PAGE, stroke } from '../test-helpers';
 import type { DrawBackend, FrameInfo } from './backend';
 import { drawScene } from './draw-scene';
-import { drawOverlay, type OverlayFont } from './overlay';
+import { buildParentIndex } from '../geometry/bounds';
+import { drawOverlay, layoutSelection, type OverlayFont } from './overlay';
 
 const noop: DrawBackend = {
   save() {},
@@ -21,6 +22,8 @@ const noop: DrawBackend = {
   backdropBlur() {},
   drawShape() {},
   drawText() {},
+  drawOverlayRect() {},
+  drawOverlayPolygon() {},
 };
 
 function scene(artboards = 50, perBoard = 100) {
@@ -125,4 +128,52 @@ describe('drawOverlay (artboard titles), fake font, no-op backend', () => {
       console.log(`${name}, zooming: mean ${result.latency.mean.toFixed(4)} ms`);
     });
   }
+});
+
+// ---- Selection overlay (ADR 0008 §6) ----
+
+describe('selection overlay, fake font, no-op backend', () => {
+  const t = scene();
+  const font = fakeFont();
+  const frame = FRAMES['fit to screen'] as FrameInfo;
+  const parents = buildParentIndex(t.doc);
+  const leaves = Object.keys(t.doc.nodes).filter((id) => !id.startsWith('ab') || id.includes('_'));
+  const cases: Record<string, { selection: string[]; hoverId: string | null; budget: string }> = {
+    'single selection and hover (+0.1 ms)': { selection: ['ab0_1'], hoverId: 'ab0_2', budget: '+0.1' },
+    'rotated single selection (+0.1 ms)': { selection: ['ab0_7'], hoverId: null, budget: '+0.1' },
+    '100 selected nodes (+0.3 ms)': { selection: leaves.slice(0, 100), hoverId: null, budget: '+0.3' },
+    'select all 5k leaves (+2 ms)': { selection: leaves, hoverId: null, budget: '+2' },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    test(name, async ({ bench }) => {
+      const base = { doc: t.doc, pageId: PAGE, frame, font, parents };
+      drawOverlay(noop, { ...base, selection: c.selection, hoverId: c.hoverId }); // warm the caches
+      const without = await bench(`${name} (without)`, () => {
+        drawOverlay(noop, base);
+      }).run();
+      const result = await bench(name, () => {
+        drawOverlay(noop, { ...base, selection: c.selection, hoverId: c.hoverId });
+      }).run();
+      console.log(
+        `${name}: mean ${result.latency.mean.toFixed(4)} ms, without ${without.latency.mean.toFixed(4)} ms, ` +
+          `added ${(result.latency.mean - without.latency.mean).toFixed(4)} ms (budget ${c.budget} ms)`,
+      );
+    });
+  }
+
+  test('layoutSelection of 100 nodes alone', async ({ bench }) => {
+    const ids = leaves.slice(0, 100);
+    layoutSelection(t.doc, parents, PAGE, ids, frame);
+    const result = await bench('layout 100', () => {
+      layoutSelection(t.doc, parents, PAGE, ids, frame);
+    }).run();
+    console.log(`layoutSelection, 100 nodes: mean ${result.latency.mean.toFixed(4)} ms`);
+  });
+
+  test('parent index rebuild on 5k nodes (1 ms)', async ({ bench }) => {
+    const result = await bench('parents', () => {
+      buildParentIndex(t.doc);
+    }).run();
+    console.log(`buildParentIndex, 5k nodes: mean ${result.latency.mean.toFixed(4)} ms (budget 1 ms)`);
+  });
 });

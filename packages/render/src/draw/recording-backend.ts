@@ -1,6 +1,6 @@
 import type { Matrix } from '@bp/model';
 import type { Rect } from '../matrix';
-import type { DrawBackend, LayerSpec, PaintSpec, RGBA, ShapeSpec, TextSpec } from './backend';
+import type { DrawBackend, LayerSpec, OverlayStroke, PaintSpec, RGBA, ShapeSpec, TextSpec } from './backend';
 
 /** One recorded call, as a plain object so tests can match it with `toEqual`/`toMatchObject`. */
 export type Call =
@@ -20,7 +20,20 @@ export type Call =
       readonly opacity: number;
     }
   | { readonly op: 'drawShape'; readonly shape: ShapeSpec; readonly paint: PaintSpec }
-  | ({ readonly op: 'drawText' } & TextSpec);
+  | ({ readonly op: 'drawText' } & TextSpec)
+  | {
+      readonly op: 'drawOverlayRect';
+      readonly r: Rect;
+      readonly fill: RGBA | null;
+      readonly stroke: OverlayStroke | null;
+    }
+  | {
+      readonly op: 'drawOverlayPolygon';
+      readonly points: number[];
+      readonly closed: boolean;
+      readonly fill: RGBA | null;
+      readonly stroke: OverlayStroke | null;
+    };
 
 /** A {@link DrawBackend} that only records what it is asked to draw. Used by tests, never shipped. */
 export class RecordingBackend implements DrawBackend {
@@ -55,6 +68,17 @@ export class RecordingBackend implements DrawBackend {
   }
   drawText(t: TextSpec): void {
     this.calls.push({ op: 'drawText', text: t.text, x: t.x, baseline: t.baseline, color: t.color });
+  }
+  drawOverlayRect(r: Rect, fill: RGBA | null, stroke: OverlayStroke | null): void {
+    this.calls.push({ op: 'drawOverlayRect', r, fill, stroke });
+  }
+  drawOverlayPolygon(
+    points: ArrayLike<number>,
+    closed: boolean,
+    fill: RGBA | null,
+    stroke: OverlayStroke | null,
+  ): void {
+    this.calls.push({ op: 'drawOverlayPolygon', points: Array.from(points), closed, fill, stroke });
   }
 
   /** Every `drawShape` call, in order. */

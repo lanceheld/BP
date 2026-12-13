@@ -58,8 +58,9 @@ export function renderCase(ck: CanvasKit, c: GoldenCase): Pixels {
   const height = Math.round(cssHeight * dpr);
   const surface = ck.MakeSurface(width, height) as Surface;
   const backend = new CanvasKitBackend(ck);
-  const font = c.overlay === true ? ChromeFont.fromData(ck, loadNodeChromeFont()) : null;
-  if (c.overlay === true && font === null) {
+  const withOverlay = c.overlay === true || c.overlayState !== undefined;
+  const font = withOverlay ? ChromeFont.fromData(ck, loadNodeChromeFont()) : null;
+  if (withOverlay && font === null) {
     throw new Error('the bundled chrome font does not parse');
   }
   try {
@@ -69,7 +70,14 @@ export function renderCase(ck: CanvasKit, c: GoldenCase): Pixels {
     const frame = { viewport: c.viewport ?? { zoom: 1, panX: 0, panY: 0 }, dpr, cssWidth, cssHeight };
     drawScene(backend, doc, PAGE, frame);
     if (font !== null) {
-      drawOverlay(backend, { doc, pageId: PAGE, frame, font });
+      drawOverlay(backend, {
+        doc,
+        pageId: PAGE,
+        frame,
+        font,
+        selection: c.overlayState?.selection,
+        hoverId: c.overlayState?.hoverId,
+      });
     }
     surface.flush();
     const data = surface.getCanvas().readPixels(0, 0, infoOf(ck, width, height)) as Uint8Array;

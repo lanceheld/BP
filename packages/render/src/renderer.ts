@@ -1,4 +1,4 @@
-import type { BpDocument, Id } from '@bp/model';
+import type { BpDocument, Id, NodeId } from '@bp/model';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { ChromeFont } from './canvaskit/chrome-font';
 import { CanvasKitBackend } from './canvaskit/ck-backend';
@@ -12,7 +12,8 @@ import {
   type SurfaceHandle,
 } from './canvaskit/surface';
 import { drawScene } from './draw/draw-scene';
-import { drawOverlay, hitTestOverlay, type ArtboardTitle, type OverlayHit } from './draw/overlay';
+import { buildParentIndex, type ParentIndex } from './geometry/bounds';
+import { drawOverlay, hitTestOverlay, type OverlayHit, type OverlayLayout } from './draw/overlay';
 import { FrameScheduler } from './scheduler';
 import { DEFAULT_VIEWPORT, type Point, type Viewport } from './viewport';
 
@@ -32,6 +33,17 @@ export interface DeviceSize {
   readonly height: number;
 }
 
+/** What the selection overlay shows (ADR 0008): plain ids, so `@bp/render` doesn't import `@bp/commands`. */
+export interface OverlayState {
+  /** `EditorState.selection.ids`, in selection order. */
+  readonly selection: readonly NodeId[];
+  /** The node under the pointer from the selection tool (#9), or `null`. */
+  readonly hoverId: NodeId | null;
+}
+
+const NO_OVERLAY: OverlayState = { selection: [], hoverId: null };
+const NO_LAYOUT: OverlayLayout = { titles: [], hover: null, selection: null };
+
 /** Owns the CanvasKit surface, the view state and the on-demand frame loop for one canvas element. */
 export class Renderer {
   readonly backendKind: BackendKind;
@@ -47,8 +59,11 @@ export class Renderer {
   private dpr = 1;
   private lost = false;
   private chromeFont: ChromeFont | null = null;
-  /** The titles the last frame drew, for overlay hit testing. */
-  private titles: readonly ArtboardTitle[] = [];
+  /** The overlay the last frame drew, for hit testing. */
+  private layout: OverlayLayout = NO_LAYOUT;
+  private overlay: OverlayState = NO_OVERLAY;
+  /** One parent index per document object, built only when something is selected or hovered. */
+  private parentsFor: { doc: BpDocument; index: ParentIndex } | null = null;
   /** A change (not our own settle frame) asked for the next frame. */
   private changed = false;
   private disposed = false;
@@ -109,6 +124,21 @@ export class Renderer {
     }
     this.doc = doc;
     this.pageId = pageId;
+    this.invalidate();
+  }
+
+  /**
+   * Sets the selection and hover ids to draw. Equal state (same ids in the same order, same hover) does nothing.
+   * The renderer doesn't prune: ids that are missing, hidden or off the page are skipped when drawing.
+   */
+  setOverlayState(state: OverlayState): void {
+    const cur = this.overlay;
+    const a = cur.selection;
+    const b = state.selection;
+    if (cur.hoverId === state.hoverId && a.length === b.length && a.every((id, i) => id === b[i])) {
+      return;
+    }
+    this.overlay = { selection: [...b], hoverId: state.hoverId };
     this.invalidate();
   }
 
@@ -176,15 +206,15 @@ export class Renderer {
 
   /**
    * What a point (CSS px on the canvas) hits in the screen-space overlay, against the last drawn frame. Callers test
-   * this before the document's `hitTest` (ADR 0004 §4). Only artboard titles for now; 3c adds handles.
+   * this before the document's `hitTest` (ADR 0004 §4). Selection handles come before artboard titles.
    */
   hitTestOverlay(point: Point): OverlayHit | null {
-    return hitTestOverlay(this.titles, point);
+    return hitTestOverlay(this.layout, point);
   }
 
-  /** The artboard titles the last frame drew, in CSS px (test hooks and diagnostics). */
-  get overlayTitles(): readonly ArtboardTitle[] {
-    return this.titles;
+  /** What the last frame drew in the overlay, in CSS px (test hooks and cursors). */
+  get overlayLayout(): OverlayLayout {
+    return this.layout;
   }
 
   /** Asks for a redraw on the next animation frame. Setters call it; nothing runs while idle. */
@@ -240,11 +270,23 @@ export class Renderer {
     this.backend.dispose();
     this.chromeFont?.dispose();
     this.chromeFont = null;
-    this.titles = [];
+    this.layout = NO_LAYOUT;
+    this.parentsFor = null;
     if (this.handle !== null) {
       disposeSurface(this.ck, this.handle, true);
       this.handle = null;
     }
+  }
+
+  private parents(): ParentIndex | undefined {
+    const { doc, overlay } = this;
+    if (doc === null || (overlay.selection.length === 0 && overlay.hoverId === null)) {
+      return undefined;
+    }
+    if (this.parentsFor?.doc !== doc) {
+      this.parentsFor = { doc, index: buildParentIndex(doc) };
+    }
+    return this.parentsFor.index;
   }
 
   private drawFrame(): void {
@@ -264,7 +306,15 @@ export class Renderer {
         cssHeight: this.css.height,
       };
       drawScene(this.backend, this.doc, this.pageId, frame);
-      this.titles = drawOverlay(this.backend, { doc: this.doc, pageId: this.pageId, frame, font: this.chromeFont });
+      this.layout = drawOverlay(this.backend, {
+        doc: this.doc,
+        pageId: this.pageId,
+        frame,
+        font: this.chromeFont,
+        selection: this.overlay.selection,
+        hoverId: this.overlay.hoverId,
+        parents: this.parents(),
+      });
       surface.flush();
       this.options.onFrame?.(this);
     } finally {
