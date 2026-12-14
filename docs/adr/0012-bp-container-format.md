@@ -75,15 +75,16 @@ What fflate gives us, from reading the 0.8.4 source:
 function writeBp(
   doc: BpDocument,
   resources: ReadonlyMap<ResourceId, Uint8Array>,
-  opts?: { generator?: string },
+  opts?: { generator?: string; limits?: Partial<BpLimits> }, // limits: tests only, as in readBp
 ): Promise<Uint8Array>;
 ```
 
 1. `json = serialize(doc)`, `docBytes = new TextEncoder().encode(json)`.
 2. For each resource in `doc.resources` (sorted by id): the bytes must be in `resources` (`missing_resource`); `mime` must be allowed for its `kind` (`unsupported_resource`, §6); `bytes.length === byteLength`, `sha256Hex(bytes) === id` and the magic bytes match `mime` (`resource_mismatch`). The writer applies the reader's per-kind and total limits (`too_large`), so **BP never writes a file it refuses to open.**
-3. Build the manifest (`document.sha256 = sha256Hex(docBytes)`), then `zipSync` with the order, compression and timestamps of §1.
+3. Build the manifest (`document.sha256 = sha256Hex(docBytes)`), check the entry limits of §5 step 4 (`too_large`), then `zipSync` with the order, compression and timestamps of §1.
+4. A deflated entry above `ratioFloorBytes` that compressed better than `maxRatio` (a very repetitive document or Lottie file) would be refused on read, so the writer zips again with that entry **stored**. This is still deterministic. Finally the file must fit `maxFileBytes` (`too_large`).
 
-The writer assumes `doc` is valid (the store keeps it valid after every command, ADR 0003 §6) and doesn't call `validateDocument`. It is async only because WebCrypto's `digest` is. Hashing on every save costs about 1 s per GB of resources; if the #55 save benchmark needs it, cache verified ids in a `WeakMap<Uint8Array, ResourceId>` (the bytes are immutable by contract).
+A `generator` over 200 characters is a caller bug and throws `RangeError`. The writer assumes `doc` is valid (the store keeps it valid after every command, ADR 0003 §6) and doesn't call `validateDocument`. It is async only because WebCrypto's `digest` is. Hashing on every save costs about 1 s per GB of resources; if the #55 save benchmark needs it, cache verified ids in a `WeakMap<Uint8Array, ResourceId>` (the bytes are immutable by contract).
 
 ### 5. Reader pipeline and limits
 
@@ -115,12 +116,12 @@ Tests pass small limits instead of building gigabyte buffers. The app always use
 
 1. `bytes.length > maxFileBytes` gives `too_large`. If the file doesn't start with the local-header signature `PK\x03\x04`, it's `not_a_bp_file`.
 2. **Pass 1** (`unzipSync` + `filter`): count entries (`> maxEntries` gives `too_large`) and record `{ name, compression, size, originalSize }` for each. Inflate only `manifest.json`: a second `manifest.json` gives `duplicate_entry`; `originalSize > maxManifestBytes` gives `too_large`. Any error thrown by fflate itself becomes `corrupt`.
-3. **Manifest:** if it's missing, it's `not_a_bp_file`. Decode with `new TextDecoder('utf-8', { fatal: true })` and `JSON.parse` (invalid gives `corrupt`). If `format !== 'bp'`, it's `not_a_bp_file`. If `formatVersion` or `schemaVersion` isn't an integer ≥ 1, it's `corrupt`. Then newer versions give `newer_version` (§2), and the strict schema gives `corrupt`.
+3. **Manifest:** if it's missing, it's `not_a_bp_file`. Decode with `new TextDecoder('utf-8', { fatal: true })` and `JSON.parse` (invalid gives `corrupt`; a `__proto__` key is invalid, as in `deserialize`). If `format !== 'bp'`, it's `not_a_bp_file`. If `formatVersion` or `schemaVersion` isn't an integer ≥ 1, it's `corrupt`. Then newer versions give `newer_version` (§2), and the strict schema gives `corrupt`.
 4. **Entry table**, using only the recorded headers:
    - Allowed names are exactly `manifest.json`, `document.json`, `resources/` (a directory entry with size 0, which other zip tools add; ignored), and `resources/` followed by 64 lowercase hex characters (`/^resources\/[0-9a-f]{64}$/`). Anything else gives `unexpected_entry`. This one allow-list also rejects path traversal (`../`, `resources/../x`), absolute names (`/x`, `C:\x`), backslashes, upper-case hex and nested paths. **Entries are only ever looked up by a validated id; no entry name is ever used as a path.**
    - A name that appears twice gives `duplicate_entry`. A `compression` other than 0 or 8 gives `unsupported_compression`. A stored entry with `size !== originalSize` gives `corrupt`.
    - Limits (`too_large`): `document.json ≤ maxDocumentBytes`; each resource `≤ max(maxResourceBytes)` (the per-kind check is in step 6); the sum of every `originalSize ≤ maxTotalBytes` (this also bounds "overlapping entry" zip bombs, whose entries share compressed data); for deflated entries with `originalSize > ratioFloorBytes`, `originalSize ≤ maxRatio × size`.
-5. **Pass 2:** inflate `document.json` only. Its length must equal `originalSize` and `manifest.document.byteLength`, and its SHA-256 must equal `manifest.document.sha256` (otherwise `corrupt`). Decode it (fatal UTF-8) and run `deserialize`. `versionTooNew` maps to `newer_version`; any other `LoadError` gives `invalid_document`, carrying that `LoadError`. The version found in the document (`migratedFrom ?? SCHEMA_VERSION`) must equal `manifest.schemaVersion` (otherwise `corrupt`). **All size checks happen before `JSON.parse` (#81).**
+5. **Pass 2:** a missing `document.json` is `corrupt`. Inflate `document.json` only. Its length must equal `originalSize` and `manifest.document.byteLength`, and its SHA-256 must equal `manifest.document.sha256` (otherwise `corrupt`). Decode it (fatal UTF-8) and run `deserialize`. `versionTooNew` maps to `newer_version`; any other `LoadError` gives `invalid_document`, carrying that `LoadError`. The version found in the document (`migratedFrom ?? SCHEMA_VERSION`) must equal `manifest.schemaVersion` (otherwise `corrupt`). **All size checks happen before `JSON.parse` (#81).**
 6. **Resources, before pass 3:** for each `Resource` in the document, the entry `resources/<id>` must exist (`missing_resource`), `mime` must be allowed for `kind` (`unsupported_resource`), `byteLength ≤ maxResourceBytes[kind]` (`too_large`), and the entry's `originalSize === byteLength` (`resource_mismatch`).
 7. **Pass 3:** inflate exactly the referenced resource entries. Entries with valid names that the document doesn't list are counted in the limits but never inflated or returned. Each resource is checked as in §6.
 
@@ -154,9 +155,9 @@ class BpFormatError extends Error {
   readonly name = 'BpFormatError';
   constructor(
     readonly code: BpFormatErrorCode,
-    message: string, // short, user-facing; no file contents
+    message: string = BP_ERROR_MESSAGES[code], // short, user-facing; no file contents
     readonly detail: {
-      entry?: string; // ≤ 64 chars + '…', control characters as \uXXXX (ADR 0002 "Bounded errors")
+      entry?: string; // ≤ 80 chars + '…' (longer than any valid name, 74), control characters as \uXXXX (ADR 0002 "Bounded errors")
       limit?: keyof BpLimits; actual?: number; max?: number;
       versionOf?: 'format' | 'schema'; found?: number; supported?: number;
       resourceId?: ResourceId;
@@ -179,6 +180,7 @@ packages/io/src/container/mime.ts       RESOURCE_MIME_TYPES, sniffMime, compress
 packages/io/src/container/hash.ts       sha256Hex
 packages/io/src/container/write.ts      writeBp
 packages/io/src/container/read.ts       readBp, ReadBpResult
+packages/io/src/container/entries.ts    shared header limits, fflate wrapper (errors → corrupt), deterministic zip, resource byte checks
 packages/io/src/testing/zip.ts          test-only helpers for hostile zips (not exported from index.ts)
 packages/io/src/index.ts                re-exports everything above except testing/
 ```
@@ -201,7 +203,7 @@ Helpers in `src/testing/zip.ts`: `fakeResourceBytes(mime, seed)` (valid magic pl
 
 - **Newer versions (#8):** manifest `schemaVersion: SCHEMA_VERSION + 1` with a `document.json` that isn't JSON gives `newer_version`/`versionOf: 'schema'` (so the document was never parsed). A document with a newer `schemaVersion` behind a current manifest gives `newer_version` via `deserialize`. `formatVersion: 2` with a different manifest shape and an unknown `parts/` entry gives `newer_version`/`versionOf: 'format'`.
 - **Not BP:** empty input, random bytes, a PNG, a zip without `manifest.json`, and `format: 'xd'` give `not_a_bp_file`.
-- **Corrupt:** truncated zip; manifest with an unknown key, invalid UTF-8 or non-integer `formatVersion`; `document.json` with a wrong `sha256` or `byteLength`; manifest and document `schemaVersion` disagree; a stored entry with `size ≠ originalSize`. A schema-invalid document gives `invalid_document` with `loadError.kind === 'schema'`.
+- **Corrupt:** truncated zip; manifest with an unknown key, invalid UTF-8 or non-integer `formatVersion`; `document.json` with a wrong `sha256` or `byteLength`; manifest and document `schemaVersion` disagree (while `SCHEMA_VERSION` is 1 no real document can disagree, so `read-migrated.test.ts` wraps `deserialize` with `vi.mock`); a stored entry with `size ≠ originalSize`. A schema-invalid document gives `invalid_document` with `loadError.kind === 'schema'`.
 - **Entry names:** `../evil`, `/abs`, `C:\x`, `a\b`, `resources/../manifest.json`, `resources/<upper-case hex>`, `resources/<hex>/x`, `resources/abc` and `notes.txt` give `unexpected_entry`. A second `manifest.json`, `document.json` or `resources/<id>` gives `duplicate_entry`. A `resources/` directory entry is accepted.
 - **Limits (#81), with small overrides:** file size, entry count, manifest, document, resource per kind, total, and ratio (2 MiB of zeros as a deflated entry) each give `too_large` with `detail.limit` set. An oversized `document.json` that isn't valid JSON gives `too_large`, not `corrupt`, proving the cap is applied before `JSON.parse`. A compression method of 14 gives `unsupported_compression`.
 - **Lying headers:** a central directory that claims a smaller `originalSize` than the real stream gives `resource_mismatch` (resource) or `corrupt` (`document.json`), and the returned resource is never longer than declared; a larger claim gives the same codes (length mismatch).
