@@ -62,6 +62,39 @@ body {
   z-index: var(--bp-z-app-bar);
 }
 
+.bp-app-bar-left {
+  display: flex;
+  align-items: stretch;
+  gap: var(--bp-space-3);
+  height: 100%;
+}
+
+.bp-app-menu-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--bp-size-app-bar-height);
+  height: var(--bp-size-app-bar-height);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--bp-color-text-secondary);
+  cursor: default;
+}
+
+.bp-app-menu-button:hover {
+  color: var(--bp-color-text-primary);
+  background: var(--bp-color-chrome-hover);
+}
+
+.bp-app-menu-button:focus-visible {
+  outline: var(--bp-focus-ring);
+  outline-offset: var(--bp-focus-ring-offset-inset);
+}
+
 .bp-mode-tabs {
   display: flex;
   height: 100%;

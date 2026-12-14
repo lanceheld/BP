@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { LeftPanel } from './LeftPanel';
 import { useLeftPanel } from './useLeftPanel';
 import { Icon, type IconId } from '../icons';
+import { currentOs } from './platform';
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from './leftPanelState';
 
 const MODES = [
@@ -27,6 +28,7 @@ const PANEL_ICONS: Record<PanelId, IconId> = {
 
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
 export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProps) {
+  const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
   const panel = useLeftPanel();
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -61,27 +63,43 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
   };
 
   return (
-    <div className="bp-workspace" data-testid="workspace">
+    <div className="bp-workspace" data-testid="workspace" data-os={os}>
       <header role="banner" className="bp-app-bar" data-testid="app-bar">
-        <div role="tablist" aria-label="Mode" className="bp-mode-tabs" data-testid="mode-tabs">
-          {MODES.map((m, i) => (
+        <div className="bp-app-bar-left">
+          {os !== 'mac' && (
             <button
-              key={m.id}
-              ref={(el) => {
-                tabRefs.current[m.id] = el;
-              }}
               type="button"
-              role="tab"
-              aria-selected={mode === m.id}
-              tabIndex={mode === m.id ? 0 : -1}
-              className="bp-mode-tab"
-              data-testid={`mode-tab-${m.id}`}
-              onClick={() => select(m.id, false)}
-              onKeyDown={(e) => onTabKeyDown(e, i)}
+              aria-label="Menu"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-disabled="true"
+              title="Menu"
+              className="bp-app-menu-button"
+              data-testid="app-menu-button"
             >
-              {m.label}
+              <Icon id="cmd-menu" />
             </button>
-          ))}
+          )}
+          <div role="tablist" aria-label="Mode" className="bp-mode-tabs" data-testid="mode-tabs">
+            {MODES.map((m, i) => (
+              <button
+                key={m.id}
+                ref={(el) => {
+                  tabRefs.current[m.id] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={mode === m.id}
+                tabIndex={mode === m.id ? 0 : -1}
+                className="bp-mode-tab"
+                data-testid={`mode-tab-${m.id}`}
+                onClick={() => select(m.id, false)}
+                onKeyDown={(e) => onTabKeyDown(e, i)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
         <span className="bp-doc-title" aria-label="Document name" data-testid="doc-title">
           {documentName}
