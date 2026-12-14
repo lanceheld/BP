@@ -13,9 +13,11 @@ export {
 } from './editor';
 export {
   coreCommands,
+  nodeDelete,
   nodeInsert,
   nodeMove,
   nodeRename,
+  type DeleteArgs,
   type InsertArgs,
   type MoveArgs,
   type RenameArgs,
