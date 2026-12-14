@@ -1,0 +1,66 @@
+{
+  "name": "bp",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  "features": {
+    // Lightweight desktop reachable in a browser at http://localhost:6080
+    // (password: vscode) so the Tauri window can be seen from the container.
+    "ghcr.io/devcontainers/features/desktop-lite:1": {},
+    // Claude Code CLI (installed with npm, which the Dockerfile provides).
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
+    // GitHub CLI. Its login is not shared with the host (on macOS the
+    // token lives in the Keychain): run `gh auth login` once inside the
+    // container; the volume below keeps it across rebuilds.
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "containerEnv": {
+    // Claude Code keeps its login, settings and history here; the volume
+    // below keeps them across container rebuilds. The host's login is not
+    // shared: run `claude` and log in once inside the container.
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    // Without this pnpm puts its store inside the repo, because the repo and
+    // the home directory are on different filesystems.
+    "npm_config_store_dir": "/home/vscode/.pnpm-store"
+  },
+  // rust-analyzer and cargo on the Tauri/webkit2gtk dependency graph need
+  // several GB. Raise Docker Desktop's memory limit if this warns.
+  "hostRequirements": { "memory": "12gb" },
+  "forwardPorts": [6080, 1420, 5173],
+  "portsAttributes": {
+    "6080": { "label": "Desktop (noVNC)" },
+    "1420": { "label": "Desktop app dev server", "onAutoForward": "silent" },
+    "5173": { "label": "Web build dev server", "onAutoForward": "silent" }
+  },
+  // The node_modules folders in apps/ and packages/ hold only relative links
+  // into the root one, so the root is the only one that needs a volume.
+  "mounts": [
+    "source=bp-claude-config,target=/home/vscode/.claude,type=volume",
+    "source=bp-gh-config,target=/home/vscode/.config/gh,type=volume",
+    "source=bp-node-modules,target=${containerWorkspaceFolder}/node_modules,type=volume",
+    "source=bp-pnpm-store,target=/home/vscode/.pnpm-store,type=volume",
+    "source=bp-cargo-registry,target=/usr/local/cargo/registry,type=volume",
+    "source=bp-target,target=${containerWorkspaceFolder}/apps/desktop/src-tauri/target,type=volume",
+    "source=bp-playwright,target=/home/vscode/.cache/ms-playwright,type=volume"
+  ],
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "rust-analyzer.linkedProjects": ["apps/desktop/src-tauri/Cargo.toml"],
+        // Cap parallel rustc jobs for rust-analyzer's cargo invocations so
+        // the background check doesn't spike memory on many-core hosts.
+        "rust-analyzer.cargo.extraEnv": { "CARGO_BUILD_JOBS": "4" }
+      },
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "tauri-apps.tauri-vscode",
+        "vadimcn.vscode-lldb",
+        "oxc.oxc-vscode",
+        "esbenp.prettier-vscode",
+        "ms-playwright.playwright",
+        "vitest.explorer",
+        "anthropic.claude-code"
+      ]
+    }
+  },
+  "remoteUser": "vscode"
+}
