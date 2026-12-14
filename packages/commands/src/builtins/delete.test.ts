@@ -9,7 +9,8 @@ import {
   type Node,
   type NodeOf,
 } from '@bp/model';
-import { sampleDocument } from '@bp/model/testing';
+import { arbDocument, sampleDocument } from '@bp/model/testing';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createEditor } from '../editor';
 import type { SelectionInput } from '../selection';
@@ -53,6 +54,25 @@ function rejected(doc: BpDocument, args: unknown): string | null {
   const result = editor.dispatchCommand({ type: 'node.delete', args });
   expect(editor.getState()).toBe(before);
   return result.ok ? null : result.error.code;
+}
+
+const transition = (destinationId: string, id: string) => ({
+  id,
+  trigger: { type: 'tap' as const },
+  action: {
+    type: 'transition' as const,
+    destinationId,
+    animation: 'none' as const,
+    easing: 'linear' as const,
+    duration: 0.2,
+  },
+});
+
+/** The document after deleting `ids` (the dispatch must succeed). */
+function deleted(doc: BpDocument, ids: string[]): BpDocument {
+  const editor = editorFor(doc);
+  expect(editor.dispatch('node.delete', { ids })).toEqual({ ok: true, recorded: true });
+  return editor.getState().document;
 }
 
 const node = <T extends Node['type']>(doc: BpDocument, id: string) => doc.nodes[id] as NodeOf<T>;
@@ -323,5 +343,133 @@ describe('node.delete', () => {
       n4: 'deleted', // maskId
       n8: 'deleted', // destinationId
     });
+  });
+
+  it('a node with id "doc" is not mistaken for the document (regression)', () => {
+    const doc = sampleDocument();
+    const ids = sequentialIds('m');
+    const [mask, other] = [createNode('rectangle', {}, ids), createNode('rectangle', {}, ids)];
+    const group = createNode('group', { children: [mask.id, other.id], maskId: mask.id }, () => 'doc');
+    Object.assign(doc.nodes, { [mask.id]: mask, [other.id]: other, doc: group });
+    node<'artboard'>(doc, 'n8').children.push('doc');
+    expect(validateDocument(doc).ok).toBe(true);
+    const after = expectDelete(doc, [mask.id]);
+    expect('maskId' in node<'group'>(after, 'doc')).toBe(false);
+    expect(after.homeArtboardId).toBe('n1');
+    expect('maskId' in after).toBe(false);
+  });
+
+  it('gives the same document whatever the order of the ids', () => {
+    const doc = sampleDocument();
+    const orders = [
+      [
+        ['n8', 'n2', 'n3'],
+        ['n3', 'n8', 'n2'],
+        ['n2', 'n3', 'n8'],
+      ],
+      [
+        ['n4', 'n3'],
+        ['n3', 'n4'],
+      ],
+      [
+        ['n16', 'n15'],
+        ['n15', 'n16'],
+      ],
+      [
+        ['n24', 'n25', 'n26', 'n27', 'n20'],
+        ['n20', 'n27', 'n26', 'n25', 'n24'],
+        ['n26', 'n20', 'n24', 'n27', 'n25'],
+      ],
+    ];
+    for (const [first, ...rest] of orders) {
+      const expected = deleted(doc, first as string[]);
+      for (const ids of rest) {
+        expect(deleted(doc, ids)).toStrictEqual(expected);
+      }
+    }
+  });
+
+  it('deletes nodes on different pages in one call', () => {
+    const editor = editorFor(sampleDocument(), { pageId: 'p1', ids: ['n2'] });
+    const before = editor.getState();
+    expect(editor.dispatch('node.delete', { ids: ['n1', 'n11'] })).toEqual({ ok: true, recorded: true });
+    const after = editor.getState();
+    expect(validateDocument(after.document).ok).toBe(true);
+    expect(after.document.pages.map((p) => p.children)).toEqual([['n7', 'n8'], []]);
+    expect('homeArtboardId' in after.document).toBe(false);
+    expect(after.document.flows).toEqual([]);
+    expect(after.document.assets?.components).toEqual([]);
+    expect(after.selection).toMatchObject({ pageId: 'p1', ids: [] });
+    editor.undo();
+    expect(editor.getState().document).toStrictEqual(sampleDocument());
+    expect(editor.getState().selection).toStrictEqual(before.selection);
+    editor.redo();
+    expect(editor.getState().document).toStrictEqual(after.document);
+  });
+
+  it('combined: an artboard that is home, flow start and wire target, deleted with a mask that has interactions', () => {
+    const doc = sampleDocument();
+    node<'ellipse'>(doc, 'n4').interactions = [transition('n1', 'i6')];
+    node<'line'>(doc, 'n7').interactions = [
+      { id: 'i4', trigger: { type: 'tap' }, action: { type: 'scrollTo', destinationId: 'n8' } },
+      transition('n1', 'i3'),
+    ];
+    doc.homeArtboardId = 'n8';
+    doc.flows?.push({ id: 'f3', name: 'Details', startArtboardId: 'n8' });
+    const after = expectDelete(doc, ['n8', 'n4']);
+    expect(gone(after, 'n4', 'n8', 'n9', 'n10')).toEqual([]);
+    expect('maskId' in node<'group'>(after, 'n3')).toBe(false);
+    expect(node<'rectangle'>(after, 'n2').interactions).toEqual([]);
+    expect(node<'line'>(after, 'n7').interactions?.map((i) => i.id)).toEqual(['i3']);
+    expect('homeArtboardId' in after).toBe(false);
+    expect(after.flows?.map((f) => f.id)).toEqual(['f1', 'f2']);
+  });
+
+  it('combined: a mask that owns a wire into the deleted set stays the mask and loses the wire', () => {
+    const doc = sampleDocument();
+    node<'ellipse'>(doc, 'n4').interactions = [transition('n8', 'i6'), transition('n1', 'i7')];
+    const after = expectDelete(doc, ['n8']);
+    expect(node<'group'>(after, 'n3').maskId).toBe('n4');
+    expect(node<'ellipse'>(after, 'n4').interactions?.map((i) => i.id)).toEqual(['i7']);
+  });
+
+  it('two deletes in one gesture are one undo step', () => {
+    const editor = editorFor(sampleDocument());
+    editor.beginGesture();
+    expect(editor.dispatch('node.delete', { ids: ['n2'] }).ok).toBe(true);
+    expect(editor.dispatch('node.delete', { ids: ['n8'] }).ok).toBe(true);
+    editor.endGesture();
+    const after = editor.getState().document;
+    expect(gone(after, 'n2', 'n8')).toEqual([]);
+    expect(editor.getState().undoLabel).toBe('Delete');
+    expect(editor.undo()).toBe(true);
+    expect(editor.getState().document).toStrictEqual(sampleDocument());
+    expect(editor.getState().canUndo).toBe(false);
+    expect(editor.redo()).toBe(true);
+    expect(editor.getState().document).toStrictEqual(after);
+  });
+
+  it('deleting each node of generated documents alone validates and undoes, or is refused for a known reason', () => {
+    const outcomes: Record<string, number> = {};
+    fc.assert(
+      fc.property(arbDocument({ maxNodes: 15 }), (doc) => {
+        for (const id of Object.keys(doc.nodes)) {
+          const editor = editorFor(doc);
+          const before = editor.getState();
+          const result = editor.dispatch('node.delete', { ids: [id] });
+          const outcome = result.ok ? 'deleted' : result.error.code;
+          outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+          expect(['deleted', 'master_in_use', 'inside_instance']).toContain(outcome);
+          expect(editor.getState().document === before.document).toBe(!result.ok); // refused: unchanged
+          expect(validateDocument(editor.getState().document).ok).toBe(true);
+          expect(editor.undo()).toBe(result.ok);
+          expect(editor.getState().document).toStrictEqual(clone(doc));
+        }
+      }),
+      { numRuns: 60, seed: 11 },
+    );
+    expect(outcomes.deleted).toBeGreaterThanOrEqual(200);
+    expect(outcomes.master_in_use).toBeGreaterThanOrEqual(1);
+    expect(outcomes.inside_instance).toBeGreaterThanOrEqual(1);
   });
 });

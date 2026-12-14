@@ -187,3 +187,31 @@ describe('undo/redo properties', () => {
     );
   });
 });
+
+describe('random sessions exercise node.delete', () => {
+  it('a fixed seed reaches successful deletes and both rejections', () => {
+    const outcomes: Record<string, number> = {};
+    fc.assert(
+      fc.property(doc(), arbSteps, (initial, steps) => {
+        const { editor, stepIds } = setup(initial);
+        for (const step of steps) {
+          const state = editor.getState();
+          const resolved = resolveStep(state.document, state.selection.pageId, step, stepIds);
+          if ('command' in resolved && resolved.command.type === 'node.delete') {
+            const result = editor.dispatchCommand(resolved.command);
+            const outcome = result.ok ? 'deleted' : result.error.code;
+            outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+          } else if ('command' in resolved) {
+            editor.dispatchCommand(resolved.command);
+          }
+        }
+      }),
+      { numRuns: 300, seed: 7 },
+    );
+    // Guards against resolveStep silently turning deletes into no-ops (QA, PR #137).
+    expect(outcomes.deleted).toBeGreaterThanOrEqual(200);
+    expect(outcomes.master_in_use).toBeGreaterThanOrEqual(1);
+    expect(outcomes.inside_instance).toBeGreaterThanOrEqual(1);
+    expect(Object.keys(outcomes).sort()).toEqual(['deleted', 'inside_instance', 'master_in_use']);
+  });
+});
