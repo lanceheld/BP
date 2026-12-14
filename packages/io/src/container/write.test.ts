@@ -208,6 +208,27 @@ describe('resource de-duplication (#8)', () => {
   });
 });
 
+describe('Lottie that looks like MP4 (System Architect review of #142)', () => {
+  it('writes and reads a Lottie resource whose bytes 4-7 are ftyp', async () => {
+    const { doc, resources } = await withRealResources(sampleDocument());
+    const lottie = Object.values(doc.resources).find((r) => r.kind === 'lottie') as Resource;
+    const bytes = new TextEncoder().encode('{"abftyp":1,"v":"5.7.0"}');
+    const id = await sha256Hex(bytes);
+    const json = serialize(doc)
+      .replaceAll(lottie.id, id)
+      .replace(`"byteLength":${lottie.byteLength},"id":"${id}"`, `"byteLength":${bytes.length},"id":"${id}"`);
+    const loaded = deserialize(json);
+    if (!loaded.ok) {
+      throw new Error(JSON.stringify(loaded.error));
+    }
+    resources.delete(lottie.id);
+    resources.set(id, bytes);
+    const result = await readBp(await writeBp(loaded.doc, resources));
+    expect(result.resources.get(id)).toEqual(bytes);
+    expect(result.document.resources[id]?.byteLength).toBe(bytes.length);
+  });
+});
+
 describe('writer errors', () => {
   async function sample() {
     const { doc, resources } = await withRealResources(sampleDocument());

@@ -298,3 +298,36 @@ export async function assembleBp(opts: AssembleOptions): Promise<Uint8Array> {
     ...(opts.extra ?? []),
   ]);
 }
+
+/**
+ * A deflate "CPU bomb" (ADR 0012 §3): one fixed-Huffman block holding the literal `a`, then `repeats` copies of
+ * (length 258, distance 1), 13 bits each, and no end-of-block code. `repeats × 258` bytes of output from about
+ * `repeats × 13 / 8` bytes of input; the stream never ends properly.
+ */
+export function deflateBomb(repeats: number): Uint8Array {
+  const out = new Uint8Array(Math.ceil((3 + 8 + repeats * 13) / 8) + 1);
+  let bit = 0;
+  const write = (value: number, count: number) => {
+    for (let i = 0; i < count; i += 1, bit += 1) {
+      if ((value >> i) & 1) {
+        out[bit >> 3] = (out[bit >> 3] as number) | (1 << (bit & 7));
+      }
+    }
+  };
+  /** Huffman codes go most significant bit first. */
+  const code = (value: number, count: number) => {
+    let reversed = 0;
+    for (let i = 0; i < count; i += 1) {
+      reversed |= ((value >> i) & 1) << (count - 1 - i);
+    }
+    write(reversed, count);
+  };
+  write(1, 1); // BFINAL
+  write(1, 2); // BTYPE = 01, fixed Huffman
+  code(0x30 + 0x61, 8); // literal 'a'
+  for (let i = 0; i < repeats; i += 1) {
+    code(0xc5, 8); // length symbol 285 = 258, no extra bits
+    code(0, 5); // distance symbol 0 = 1
+  }
+  return out;
+}

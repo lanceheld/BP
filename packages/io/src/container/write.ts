@@ -2,7 +2,7 @@ import { serialize, type BpDocument, type ResourceId } from '@bp/model';
 import {
   checkEntryLimits,
   exceedsRatio,
-  listEntries,
+  readCentralDirectory,
   resourcePath,
   verifyResourceBytes,
   zipDeterministic,
@@ -83,7 +83,7 @@ export async function writeBp(
   let zip = zipDeterministic(entries);
   // An entry that deflates better than `maxRatio` would be refused on read, so it is stored instead.
   const tooDense = new Set(
-    listEntries(zip)
+    readCentralDirectory(zip, Infinity)
       .filter((h) => exceedsRatio(h, limits))
       .map((h) => h.name),
   );

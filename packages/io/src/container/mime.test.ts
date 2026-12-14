@@ -1,7 +1,7 @@
 import { RESOURCE_KINDS } from '@bp/model';
 import { describe, expect, it } from 'vitest';
 import { fakeResourceBytes } from '../testing/zip';
-import { compressionFor, isAllowedMime, RESOURCE_MIME_TYPES, sniffMime } from './mime';
+import { compressionFor, isAllowedMime, matchesMime, RESOURCE_MIME_TYPES, sniffMime } from './mime';
 
 const bytes = (...values: (number | string)[]): Uint8Array =>
   new Uint8Array(values.flatMap((v) => (typeof v === 'string' ? Array.from(v, (c) => c.charCodeAt(0)) : [v])));
@@ -46,6 +46,33 @@ describe('sniffMime', () => {
     ['a JSON array', bytes('[1,2]')],
   ])('returns undefined for %s', (_, input) => {
     expect(sniffMime(input)).toBeUndefined();
+  });
+});
+
+describe('matchesMime (System Architect review of #142)', () => {
+  it('accepts JSON whose bytes 4-7 are ftyp as application/json, and sniffs it as JSON', () => {
+    const json = bytes('{"abftyp":1}');
+    expect(matchesMime(json, 'application/json')).toBe(true);
+    expect(sniffMime(json)).toBe('application/json');
+  });
+
+  it('checks only the signatures of the declared type', () => {
+    for (const kind of RESOURCE_KINDS) {
+      for (const mime of RESOURCE_MIME_TYPES[kind]) {
+        const own = fakeResourceBytes(mime, 2);
+        expect(matchesMime(own, mime)).toBe(true);
+        const others = Object.values(RESOURCE_MIME_TYPES)
+          .flat()
+          .filter((other) => other !== mime);
+        expect(others.filter((other) => matchesMime(own, other))).toEqual([]);
+      }
+    }
+  });
+
+  it('never matches an unknown or disallowed type', () => {
+    expect(matchesMime(bytes('<svg/>'), 'image/svg+xml')).toBe(false);
+    expect(matchesMime(bytes(0x89, 'PNG', 0x0d, 0x0a, 0x1a, 0x0a), 'image/apng')).toBe(false);
+    expect(matchesMime(bytes(), 'application/json')).toBe(false);
   });
 });
 

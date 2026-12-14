@@ -5,6 +5,7 @@ import { unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   assembleBp,
+  deflateBomb,
   fakeResourceBytes,
   parseZip,
   patchEntry,
@@ -181,7 +182,6 @@ describe('corrupt files', () => {
   it('rejects a truncated zip', async () => {
     const error = await expectRejection(readBp(valid.subarray(0, Math.floor(valid.length / 2))), 'corrupt');
     expect(error.message).toBe("This file is damaged and can't be opened.");
-    expect(error.cause).toBeInstanceOf(Error);
   });
 
   it.each([
@@ -425,9 +425,6 @@ describe('lying headers', () => {
     ['larger', 10],
   ])('rejects a resource whose declared size is %s than its stream', async (_, delta) => {
     const zip = await lyingLottie(lottie.byteLength + delta);
-    // fflate never returns more than the declared size (ADR 0012 §3); pinned here.
-    const inflated = unzipSync(zip)[`resources/${lottie.id}`] as Uint8Array;
-    expect(inflated.length).toBe(Math.min(lottie.byteLength, lottie.byteLength + delta));
     await expectRejection(readBp(zip), 'resource_mismatch', { resourceId: lottie.id });
   });
 
@@ -440,8 +437,162 @@ describe('lying headers', () => {
       manifest: (m) => ({ ...m, document: { ...(m.document as object), byteLength: length } }),
     });
     const patched = patchEntry(zip, 'document.json', { originalSize: length });
-    expect((unzipSync(patched)['document.json'] as Uint8Array).length).toBeLessThanOrEqual(length);
     await expectRejection(readBp(patched), 'corrupt', { entry: 'document.json' });
+  });
+});
+
+describe('inflate bombs (Security review of #142)', () => {
+  /** `entries` of `base`, with `name` replaced by raw deflate `data` declaring `originalSize`. */
+  function withRawEntry(base: Uint8Array, name: string, data: Uint8Array, originalSize: number): Uint8Array {
+    const entries = parseZip(base).entries.map((e) =>
+      e.name === name ? { ...e, compression: 8, data, size: data.length, originalSize } : e,
+    );
+    return writeRawZip(entries);
+  }
+
+  /** Rejects with `code`, well under a second (the unbounded inflate took seconds on these inputs). */
+  async function expectFastRejection(zip: Uint8Array, code: BpFormatErrorCode, detail: BpFormatErrorDetail) {
+    const start = performance.now();
+    await expectRejection(readBp(zip), code, detail);
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(500);
+    return elapsed;
+  }
+
+  it('rejects a bomb manifest.json whose compressed size is over the deflate bound for its declared size', async () => {
+    const bomb = deflateBomb(500_000); // ~0.8 MB in, ~129 MB virtual out
+    await expectFastRejection(withRawEntry(valid, 'manifest.json', bomb, 200), 'corrupt', { entry: 'manifest.json' });
+  });
+
+  it('stops inflating a bomb manifest.json as soon as it passes its declared size', async () => {
+    const bomb = deflateBomb(600_000); // ~0.98 MB in, ~155 MB virtual out, declared as its own size
+    expect(bomb.length).toBeLessThan(DEFAULT_LIMITS.maxManifestBytes);
+    await expectFastRejection(withRawEntry(valid, 'manifest.json', bomb, bomb.length), 'corrupt', {
+      entry: 'manifest.json',
+    });
+  });
+
+  it('stops inflating a bomb document.json as soon as it passes its declared size', async () => {
+    const bomb = deflateBomb(2_500_000); // ~4 MB in, ~645 MB virtual out
+    const declared = bomb.length;
+    const base = await build({
+      manifest: (m) => ({ ...m, document: { ...(m.document as object), byteLength: declared } }),
+    });
+    const elapsed = await expectFastRejection(withRawEntry(base, 'document.json', bomb, declared), 'corrupt', {
+      entry: 'document.json',
+    });
+    console.log(`document.json bomb (${(bomb.length / 1e6).toFixed(1)} MB) rejected in ${elapsed.toFixed(1)} ms`);
+  });
+
+  it('stops inflating a bomb resource as soon as it passes its declared size', async () => {
+    const bomb = deflateBomb(100_000);
+    const lie = edited((d) => ((d.resources[lottie.id] as Resource).byteLength = bomb.length));
+    const zip = withRawEntry(await build({ document: lie }), `resources/${lottie.id}`, bomb, bomb.length);
+    await expectFastRejection(zip, 'resource_mismatch', { resourceId: lottie.id });
+  });
+
+  it('rejects a deflate stream that ends without a final block', async () => {
+    const bomb = deflateBomb(10); // 2,581 bytes of output, but no end-of-block code
+    await expectFastRejection(withRawEntry(valid, 'manifest.json', bomb, 2581), 'corrupt', { entry: 'manifest.json' });
+  });
+
+  it('rejects any deflated entry larger than the deflate bound of its declared size', async () => {
+    const name = `resources/${lottie.id}`;
+    const entry = parseZip(valid).entries.find((e) => e.name === name) as { data: Uint8Array };
+    const padded = new Uint8Array(entry.data.length + 200);
+    padded.set(entry.data);
+    await expectRejection(readBp(withRawEntry(valid, name, padded, lottie.byteLength)), 'corrupt', { entry: name });
+  });
+});
+
+describe('central directory', () => {
+  const u32At = (zip: Uint8Array, at: number, value: number) => {
+    const copy = zip.slice();
+    new DataView(copy.buffer).setUint32(at, value, true);
+    return copy;
+  };
+  const eocdOf = (zip: Uint8Array) => zip.length - 22; // no zip comment
+  const cdStartOf = (zip: Uint8Array) => new DataView(zip.buffer, zip.byteOffset).getUint32(eocdOf(zip) + 16, true);
+
+  it('checks the declared entry count before reading any entry', async () => {
+    const copy = valid.slice();
+    new DataView(copy.buffer).setUint16(eocdOf(copy) + 10, 0xffff, true);
+    await expectRejection(readBp(copy), 'too_large', { limit: 'maxEntries', actual: 0xffff });
+  });
+
+  it.each([
+    ['a central directory past the end record', (z: Uint8Array) => u32At(z, eocdOf(z) + 16, eocdOf(z))],
+    ['a bad central header signature', (z: Uint8Array) => u32At(z, cdStartOf(z), 0)],
+    ['a zip64 size marker', (z: Uint8Array) => u32At(z, cdStartOf(z) + 20, 0xffffffff)],
+    ['a local header offset into the central directory', (z: Uint8Array) => u32At(z, cdStartOf(z) + 42, cdStartOf(z))],
+    ['a local header offset that is not a local header', (z: Uint8Array) => u32At(z, cdStartOf(z) + 42, 1)],
+    ['an entry whose data runs into the central directory', (z: Uint8Array) => u32At(z, cdStartOf(z) + 20, 1 << 30)],
+    [
+      'an encrypted entry',
+      (z: Uint8Array) => {
+        const copy = z.slice();
+        copy[cdStartOf(z) + 8] = (copy[cdStartOf(z) + 8] as number) | 1;
+        return copy;
+      },
+    ],
+    [
+      'a name that runs past the central directory',
+      (z: Uint8Array) => {
+        const copy = z.slice();
+        new DataView(copy.buffer).setUint16(cdStartOf(z) + 28, 0xffff, true);
+        return copy;
+      },
+    ],
+    [
+      'fewer central headers than declared',
+      (z: Uint8Array) => {
+        const copy = z.slice();
+        const view = new DataView(copy.buffer);
+        view.setUint16(eocdOf(z) + 10, view.getUint16(eocdOf(z) + 10, true) + 1, true);
+        return copy;
+      },
+    ],
+  ])('rejects %s as corrupt', async (_, corruptIt) => {
+    // A file whose first bytes still look like a zip, so the parser is what rejects it.
+    const zip = corruptIt(valid);
+    await expectRejection(readBp(zip), 'corrupt');
+  });
+
+  it('decodes names without the UTF-8 flag as Latin-1, so they never match an allowed name by accident', async () => {
+    const name = 'r' + String.fromCharCode(0xe9) + 'sources/x';
+    const entries = parseZip(await build({ extra: [{ name: 'placeholder', data: 'x' }] })).entries;
+    const zip = writeRawZip(entries.map((e) => (e.name === 'placeholder' ? { ...e, name } : e)));
+    // writeRawZip always sets the UTF-8 flag; clear it for the last central header.
+    const copy = zip.slice();
+    const view = new DataView(copy.buffer);
+    const cdStart = view.getUint32(copy.length - 22 + 16, true);
+    let o = cdStart;
+    for (let i = 0; i < entries.length - 1; i += 1) {
+      o += 46 + view.getUint16(o + 28, true) + view.getUint16(o + 30, true) + view.getUint16(o + 32, true);
+    }
+    view.setUint16(o + 8, 0, true);
+    const error = await expectRejection(readBp(copy), 'unexpected_entry');
+    expect(error.detail.entry).toBe('r' + String.fromCharCode(0xc3, 0xa9) + 'sources/x');
+  });
+});
+
+describe('error contract (System Architect review of #142)', () => {
+  it('rejects a deeply nested manifest as corrupt, not with a RangeError', async () => {
+    const depth = 200_000;
+    const manifest = '{"format":"bp","x":' + '['.repeat(depth) + ']'.repeat(depth) + '}';
+    expect(manifest.length).toBeLessThan(DEFAULT_LIMITS.maxManifestBytes);
+    const error = await expectRejection(readBp(await build({ manifest: () => manifest })), 'corrupt', {
+      entry: 'manifest.json',
+    });
+    expect(error.cause).toBeInstanceOf(Error);
+  });
+
+  it('rejects a deeply nested document.json with a BpFormatError', async () => {
+    const depth = 200_000;
+    const error: unknown = await readBp(await build({ document: '['.repeat(depth) + ']'.repeat(depth) })).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(BpFormatError);
   });
 });
 

@@ -59,15 +59,17 @@ interface BpManifest {
 | JSZip 3.x          | MIT or GPL-3.0 | 4 (pako, lie, …) | Async-only, heavier, dependencies we don't want                                                                  |
 | yauzl / yazl, pako | MIT            | —                | yauzl/yazl need Node; pako is only deflate, with no zip container                                                |
 
-Add to `packages/io/package.json` with an **exact** version: `"fflate": "0.8.4"` (and `"zod": "4.6.7"`). Only the synchronous `zipSync` and `unzipSync` are used. fflate's async API starts its own blob-URL workers, which the Tauri CSP may block; moving the whole load off the UI thread is #81's job, with our own worker.
+Add to `packages/io/package.json` with an **exact** version: `"fflate": "0.8.4"` (and `"zod": "4.6.7"`). Only the synchronous `zipSync` (writer) and the streaming `Inflate` class (reader) are used; the reader parses the zip directory itself (below). fflate's async API starts its own blob-URL workers, which the Tauri CSP may block; moving the whole load off the UI thread is #81's job, with our own worker.
 
-What fflate gives us, from reading the 0.8.4 source:
+What the reader does instead of `unzipSync`, and why (corrected after the Security review of PR #142):
 
-- `unzipSync(data, { filter })` walks the **central directory** and calls `filter({ name, compression, size, originalSize })` for every entry **before** inflating it. Only entries for which `filter` returns `true` are inflated. Throwing from `filter` aborts the read.
-- **Header sizes come from the attacker.** fflate inflates into `new Uint8Array(originalSize)` (the declared size), so the real output can't be larger than the declared size: extra output is cut off, and a short stream gives a shorter array. Therefore: (1) declared sizes are checked against the limits inside `filter`, before anything is inflated, which bounds memory; (2) every inflated entry's length must equal its declared `originalSize`; (3) the SHA-256 check (resources, `document.json`) catches a stream that was cut off. fflate already rejects a deflated entry with `originalSize > 1032 × size`.
-- fflate's result is a null-prototype object keyed by name, so a **duplicate name silently overwrites** the earlier entry. Duplicates are therefore detected in `filter` (a `Set` of names), never from the result.
-- fflate does not check CRC-32. Integrity comes from the SHA-256 checks instead (§2, §6).
-- Stored entries are sliced by the compressed `size`; the declared `originalSize` is ignored. The reader requires `size === originalSize` for stored entries.
+- **`unzipSync` bounds memory but not CPU.** With a caller-sized output buffer, fflate's `inflt` drops writes past the declared size but still decodes the whole current deflate block. One fixed-Huffman block with no end-of-block code (13 bits per 258 output bytes) declared as a 200-byte `manifest.json` blocked `readBp` for about 3 s per 6.5 MB, so a file at `maxFileBytes` could freeze the UI for minutes.
+- **The reader parses the central directory itself** (`readCentralDirectory` in `entries.ts`, about 60 lines). Every field is hostile: the end record must be found within the last 64 KiB + 22 bytes; its entry count is checked against `maxEntries` **before** any entry is read; the central directory, every central header, name and local header must lie inside the file, and every entry's data must end before the central directory. Zip64 markers and the encrypted flag give `corrupt` (no valid `.bp` needs zip64: every limit is under 4 GiB). Names are UTF-8 when flag bit 11 is set, Latin-1 otherwise.
+- **Header sizes come from the attacker.** Declared sizes are checked against the limits from the headers, before anything is read (this bounds memory). A deflated entry whose compressed `size` exceeds `originalSize + 5 × ceil(originalSize / 16383) + 64` (zlib's `deflateBound`, larger than any real deflate output) is `corrupt`.
+- **What bounds CPU:** deflated entries are inflated with fflate's streaming `Inflate`, fed `INFLATE_CHUNK` = 16 KiB of compressed input at a time. The `ondata` callback throws as soon as the output passes `originalSize`, so the work is at most the declared size plus one chunk's expansion (≤ 16 KiB × 1032 ≈ 17 MB), whatever the stream could expand to. The output must end at exactly `originalSize`, and a stream without a final block is `corrupt`. The bomb above, as a 4 MB `document.json`, is now rejected in about 35 ms.
+- **Duplicates** are detected from the parsed list, so nothing can silently overwrite an earlier entry.
+- CRC-32 is not checked. Integrity comes from the SHA-256 checks instead (§2, §6).
+- Stored entries are sliced by the compressed `size`. The reader requires `size === originalSize` for stored entries.
 
 ### 4. Writer
 
@@ -115,17 +117,17 @@ export const DEFAULT_LIMITS: Readonly<BpLimits>;
 Tests pass small limits instead of building gigabyte buffers. The app always uses `DEFAULT_LIMITS`. Steps, in order; nothing is inflated before the checks that bound it:
 
 1. `bytes.length > maxFileBytes` gives `too_large`. If the file doesn't start with the local-header signature `PK\x03\x04`, it's `not_a_bp_file`.
-2. **Pass 1** (`unzipSync` + `filter`): count entries (`> maxEntries` gives `too_large`) and record `{ name, compression, size, originalSize }` for each. Inflate only `manifest.json`: a second `manifest.json` gives `duplicate_entry`; `originalSize > maxManifestBytes` gives `too_large`. Any error thrown by fflate itself becomes `corrupt`.
-3. **Manifest:** if it's missing, it's `not_a_bp_file`. Decode with `new TextDecoder('utf-8', { fatal: true })` and `JSON.parse` (invalid gives `corrupt`; a `__proto__` key is invalid, as in `deserialize`). If `format !== 'bp'`, it's `not_a_bp_file`. If `formatVersion` or `schemaVersion` isn't an integer ≥ 1, it's `corrupt`. Then newer versions give `newer_version` (§2), and the strict schema gives `corrupt`.
+2. **Pass 1** (`readCentralDirectory`, §3): the declared entry count (`> maxEntries` gives `too_large`), then `{ name, compression, size, originalSize, dataStart }` for each entry. Read only `manifest.json`: a second `manifest.json` gives `duplicate_entry`; `originalSize > maxManifestBytes` gives `too_large`; then the per-entry header rules of step 4 and the bounded inflate of §3.
+3. **Manifest:** if it's missing, it's `not_a_bp_file`. Decode with `new TextDecoder('utf-8', { fatal: true })` and `JSON.parse`. **Any** exception there gives `corrupt` (a `SyntaxError`, a `__proto__` key as in `deserialize`, or a `RangeError` from a deeply nested manifest, since the reviver recurses). If `format !== 'bp'`, it's `not_a_bp_file`. If `formatVersion` or `schemaVersion` isn't an integer ≥ 1, it's `corrupt`. Then newer versions give `newer_version` (§2), and the strict schema gives `corrupt`.
 4. **Entry table**, using only the recorded headers:
    - Allowed names are exactly `manifest.json`, `document.json`, `resources/` (a directory entry with size 0, which other zip tools add; ignored), and `resources/` followed by 64 lowercase hex characters (`/^resources\/[0-9a-f]{64}$/`). Anything else gives `unexpected_entry`. This one allow-list also rejects path traversal (`../`, `resources/../x`), absolute names (`/x`, `C:\x`), backslashes, upper-case hex and nested paths. **Entries are only ever looked up by a validated id; no entry name is ever used as a path.**
-   - A name that appears twice gives `duplicate_entry`. A `compression` other than 0 or 8 gives `unsupported_compression`. A stored entry with `size !== originalSize` gives `corrupt`.
+   - A name that appears twice gives `duplicate_entry`. A `compression` other than 0 or 8 gives `unsupported_compression`. A stored entry with `size !== originalSize`, or a deflated one over the deflate bound (§3), gives `corrupt`.
    - Limits (`too_large`): `document.json ≤ maxDocumentBytes`; each resource `≤ max(maxResourceBytes)` (the per-kind check is in step 6); the sum of every `originalSize ≤ maxTotalBytes` (this also bounds "overlapping entry" zip bombs, whose entries share compressed data); for deflated entries with `originalSize > ratioFloorBytes`, `originalSize ≤ maxRatio × size`.
 5. **Pass 2:** a missing `document.json` is `corrupt`. Inflate `document.json` only. Its length must equal `originalSize` and `manifest.document.byteLength`, and its SHA-256 must equal `manifest.document.sha256` (otherwise `corrupt`). Decode it (fatal UTF-8) and run `deserialize`. `versionTooNew` maps to `newer_version`; any other `LoadError` gives `invalid_document`, carrying that `LoadError`. The version found in the document (`migratedFrom ?? SCHEMA_VERSION`) must equal `manifest.schemaVersion` (otherwise `corrupt`). **All size checks happen before `JSON.parse` (#81).**
 6. **Resources, before pass 3:** for each `Resource` in the document, the entry `resources/<id>` must exist (`missing_resource`), `mime` must be allowed for `kind` (`unsupported_resource`), `byteLength ≤ maxResourceBytes[kind]` (`too_large`), and the entry's `originalSize === byteLength` (`resource_mismatch`).
-7. **Pass 3:** inflate exactly the referenced resource entries. Entries with valid names that the document doesn't list are counted in the limits but never inflated or returned. Each resource is checked as in §6.
+7. **Pass 3:** inflate exactly the referenced resource entries (output past or short of the declared size gives `resource_mismatch`). Entries with valid names that the document doesn't list are counted in the limits but never inflated or returned. Each resource is checked as in §6.
 
-Three passes over the central directory read only headers, so the extra cost is O(entries) and small next to inflating. `readBp` is a pure function of its input: no DOM, no platform calls, and the input and output can be transferred to a worker. #81 can therefore run it in a Web Worker with a timeout without changing it.
+The central directory is parsed once, so the header work is O(entries) and small next to inflating. Anything other than a `BpFormatError` thrown inside `readBp` (a bug, or an engine limit) is wrapped as `corrupt` with the original as `cause`, so the §7 contract holds. `readBp` is a pure function of its input: no DOM, no platform calls, and the input and output can be transferred to a worker. #81 can therefore run it in a Web Worker with a timeout without changing it.
 
 ### 6. Resource checks (#84)
 
@@ -137,7 +139,8 @@ Three passes over the central directory read only headers, so the extra cost is 
 | `font`   | `font/ttf`, `font/otf`, `font/woff`, `font/woff2`    | `00 01 00 00` or `true`; `OTTO`; `wOFF`; `wOF2`                                     |
 
 - A MIME type that isn't in its kind's row (including `image/svg+xml`, which needs sanitizing that doesn't exist yet) gives `unsupported_resource`. Bytes whose magic doesn't match the declared `mime`, or whose length or SHA-256 doesn't match, give `resource_mismatch`.
-- `RESOURCE_MIME_TYPES`, `sniffMime(bytes): string | undefined` and `sha256Hex(bytes): Promise<string>` (`globalThis.crypto.subtle.digest('SHA-256', …)`, available in secure browser contexts, the Tauri webview and Node 22) are exported, so the future image-import command uses the same rules and produces ids the reader accepts.
+- Bytes are checked against the **declared** type with `matchesMime(bytes, mime): boolean`, which tests only that type's signatures, so a Lottie file whose bytes 4–7 happen to be `ftyp` is still accepted as JSON (System Architect review of PR #142). `sniffMime` (for import, where there is no declared type) gives a JSON object (`{` first) priority; no binary signature starts with `{`.
+- `RESOURCE_MIME_TYPES`, `matchesMime`, `sniffMime(bytes): string | undefined` and `sha256Hex(bytes): Promise<string>` (`globalThis.crypto.subtle.digest('SHA-256', …)`, available in secure browser contexts, the Tauri webview and Node 22) are exported, so the future image-import command uses the same rules and produces ids the reader accepts.
 - `width`/`height` in `Resource` are not checked against the image (that would need decoding). The renderer uses the decoded size.
 - The model schema keeps `mime: string`: the allow-list is a file-format rule, enforced on write and on read. This needs no schema change or migration.
 
@@ -176,11 +179,11 @@ class BpFormatError extends Error {
 packages/io/src/container/limits.ts     BpLimits, DEFAULT_LIMITS
 packages/io/src/container/errors.ts     BpFormatError, BpFormatErrorCode, bounded entry-name formatting
 packages/io/src/container/manifest.ts   FORMAT_VERSION, BpManifest, ManifestSchema, buildManifest(doc, docBytes, sha, generator)
-packages/io/src/container/mime.ts       RESOURCE_MIME_TYPES, sniffMime, compressionFor(kind)
+packages/io/src/container/mime.ts       RESOURCE_MIME_TYPES, matchesMime, sniffMime, compressionFor(kind)
 packages/io/src/container/hash.ts       sha256Hex
 packages/io/src/container/write.ts      writeBp
 packages/io/src/container/read.ts       readBp, ReadBpResult
-packages/io/src/container/entries.ts    shared header limits, fflate wrapper (errors → corrupt), deterministic zip, resource byte checks
+packages/io/src/container/entries.ts    central-directory parser, header rules and limits, bounded streaming inflate, deterministic zip, resource byte checks
 packages/io/src/testing/zip.ts          test-only helpers for hostile zips (not exported from index.ts)
 packages/io/src/index.ts                re-exports everything above except testing/
 ```
@@ -209,7 +212,9 @@ Helpers in `src/testing/zip.ts`: `fakeResourceBytes(mime, seed)` (valid magic pl
 - **Lying headers:** a central directory that claims a smaller `originalSize` than the real stream gives `resource_mismatch` (resource) or `corrupt` (`document.json`), and the returned resource is never longer than declared; a larger claim gives the same codes (length mismatch).
 - **Resources (#84):** missing entry (`missing_resource`); wrong length, wrong hash, PNG bytes declared `image/jpeg` (`resource_mismatch`); `image/svg+xml`, `text/html` and `video/mp4` on an `image` resource (`unsupported_resource`). An unreferenced valid entry is ignored and isn't in `resources`.
 
-**MIME (`mime.test.ts`):** `sniffMime` recognizes every allowed type and returns `undefined` for HTML, SVG, empty and 3-byte inputs.
+**MIME (`mime.test.ts`):** `sniffMime` recognizes every allowed type and returns `undefined` for HTML, SVG, empty and 3-byte inputs. `matchesMime` checks only the declared type's signatures; JSON with `ftyp` at bytes 4–7 is `application/json`.
+
+**Inflate bombs and directory parsing (`read.test.ts`):** a fixed-Huffman bomb (`deflateBomb` in `testing/zip.ts`) as `manifest.json` (declared small: over the deflate bound; declared at its own size: stopped by the streaming inflate), as `document.json` (4 MB) and as a resource each rejects in under 500 ms; a stream without a final block and a padded entry are `corrupt`. Malformed directories (offsets out of range, bad signatures, zip64 markers, encryption, too many declared entries) are rejected. A deeply nested manifest gives `corrupt`, and an unexpected exception inside `readBp` becomes `corrupt`.
 
 **Benchmark (`container.bench.ts`, not in CI, like ADR 0011):** write and read of a 20k-node generated document with 100 small images; target under 300 ms for the container overhead (inflate, hashing, checks, excluding `deserialize`) toward #55's 3 s open budget. Record measurements in the PR.
 
@@ -217,6 +222,6 @@ Helpers in `src/testing/zip.ts`: `fakeResourceBytes(mime, seed)` (valid magic pl
 
 - **Everything is in memory.** A file up to 1 GiB plus its inflated contents (up to 1 GiB) can be held at once; the limits make that the ceiling. Streaming reads (fflate's `Unzip` with per-chunk counting) would allow lazy resources later, behind a new `formatVersion` only if the layout changes.
 - **The reader is strict.** A `.bp` file that another zip tool has rewritten (extra entries such as `__MACOSX/`) won't open. That is on purpose; the only allowance is a `resources/` directory entry.
-- **fflate's cut-off behavior is load-bearing** (output limited to the declared size). The lying-header tests pin it, so a version bump that changes it fails CI. The version is pinned exactly; Renovate or manual updates must pass this suite.
+- **fflate's streaming `Inflate` is load-bearing** (the `ondata` callback is how the reader stops a bomb). The bomb and lying-header tests pin it, so a version bump that changes it fails CI. The version is pinned exactly; Renovate or manual updates must pass this suite and get a Security review.
 - **Pre-release:** `formatVersion` stays 1 for layout tweaks until the first public release (#60), the same rule as `SCHEMA_VERSION` (ADR 0002 §5). After that, every container change bumps it.
 - **Save hashes every resource** (§4). If the #55 save benchmark fails, add the `WeakMap` cache; the file format doesn't change.

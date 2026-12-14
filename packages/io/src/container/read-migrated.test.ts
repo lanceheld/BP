@@ -6,13 +6,16 @@ import { assembleBp, withRealResources } from '../testing/zip';
 import { BpFormatError } from './errors';
 import { readBp } from './read';
 
-const migratedFrom = vi.hoisted(() => ({ value: undefined as number | undefined }));
+const migratedFrom = vi.hoisted(() => ({ value: undefined as number | undefined, throws: false }));
 
 vi.mock('@bp/model', async (importOriginal) => {
   const original = await importOriginal<typeof import('@bp/model')>();
   return {
     ...original,
     deserialize: (json: string): DeserializeResult => {
+      if (migratedFrom.throws) {
+        throw new TypeError('a bug inside deserialize');
+      }
       const result = original.deserialize(json);
       return result.ok && migratedFrom.value !== undefined ? { ...result, migratedFrom: migratedFrom.value } : result;
     },
@@ -37,5 +40,16 @@ describe('manifest and document schemaVersion', () => {
     migratedFrom.value = 1;
     const result = await readBp(await file(1));
     expect(result.migratedFrom).toBe(1);
+  });
+
+  it('turns any unexpected exception into a corrupt BpFormatError', async () => {
+    migratedFrom.value = undefined;
+    const zip = await file(1);
+    migratedFrom.throws = true;
+    const error: unknown = await readBp(zip).catch((e: unknown) => e);
+    migratedFrom.throws = false;
+    expect(error).toBeInstanceOf(BpFormatError);
+    expect((error as BpFormatError).code).toBe('corrupt');
+    expect((error as BpFormatError).cause).toBeInstanceOf(TypeError);
   });
 });

@@ -39,21 +39,36 @@ const SIGNATURES: readonly { mime: string; pattern: readonly (number | undefined
 /** JSON whitespace: space, tab, LF, CR. */
 const isJsonSpace = (b: number): boolean => b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d;
 
-/**
- * The allowed MIME type that `bytes` look like, from their magic bytes, or `undefined`. Lottie (`application/json`)
- * only needs `{` as the first non-whitespace byte; the renderer does the full parse.
- */
-export function sniffMime(bytes: Uint8Array): string | undefined {
-  for (const { mime, pattern, offset } of SIGNATURES) {
-    if (matches(bytes, pattern, offset)) {
-      return mime;
-    }
-  }
+/** The first non-whitespace byte is `{`. No binary signature in the table starts with `{`. */
+function looksLikeJsonObject(bytes: Uint8Array): boolean {
   let i = 0;
   while (i < bytes.length && isJsonSpace(bytes[i] as number)) {
     i += 1;
   }
-  return bytes[i] === 0x7b ? 'application/json' : undefined;
+  return bytes[i] === 0x7b;
+}
+
+/**
+ * Whether `bytes` carry the magic bytes of the declared `mime` (ADR 0012 §6). Only that type's signatures are
+ * checked, so a Lottie file whose bytes 4–7 happen to be `ftyp` is still JSON. Lottie (`application/json`) only
+ * needs `{` as the first non-whitespace byte; the renderer does the full parse. Unknown types never match.
+ */
+export function matchesMime(bytes: Uint8Array, mime: string): boolean {
+  if (mime === 'application/json') {
+    return looksLikeJsonObject(bytes);
+  }
+  return SIGNATURES.some((s) => s.mime === mime && matches(bytes, s.pattern, s.offset));
+}
+
+/**
+ * The allowed MIME type that `bytes` look like, from their magic bytes, or `undefined` (for import, which has no
+ * declared type). A JSON object wins over the binary signatures, which never start with `{`.
+ */
+export function sniffMime(bytes: Uint8Array): string | undefined {
+  if (looksLikeJsonObject(bytes)) {
+    return 'application/json';
+  }
+  return SIGNATURES.find(({ pattern, offset }) => matches(bytes, pattern, offset))?.mime;
 }
 
 /** Deflate level for a resource kind (ADR 0012 §1): images and video are already compressed, so stored. */
