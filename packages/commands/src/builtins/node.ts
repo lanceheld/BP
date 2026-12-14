@@ -2,6 +2,7 @@ import { isContainer, type BpDocument, NodeSchema, type Node, type NodeId, type 
 import { original } from 'immer';
 import { CommandError } from '../command';
 import { defineCommand } from '../registry';
+import { nodeDelete } from './delete';
 import { findPageId, ownNode } from '../selection';
 
 export interface InsertArgs {
@@ -115,4 +116,4 @@ export const nodeRename = defineCommand<RenameArgs>({
   },
 });
 
-export const coreCommands = [nodeInsert, nodeMove, nodeRename] as const;
+export const coreCommands = [nodeInsert, nodeMove, nodeRename, nodeDelete] as const;

@@ -32,6 +32,12 @@ export type Step =
   | { kind: 'move'; picks: number[]; dx: number; dy: number }
   | { kind: 'rename'; pick: number; name: string }
   | { kind: 'select'; picks: number[] }
+  /**
+   * `node.delete` of 1–3 nodes from {@link editable} (`whole: false`), or (`whole: true`) from the
+   * strict parts of the page: masters, instances, grids, boolean groups and everything inside them,
+   * copies included (anywhere on the page when it has none).
+   */
+  | { kind: 'delete'; picks: number[]; whole: boolean }
   | { kind: 'noop' }
   | { kind: 'fail' };
 
@@ -64,6 +70,23 @@ export const arbStep = (): fc.Arbitrary<Step> =>
       arbitrary: fc.record({ kind: fc.constant('select' as const), picks: fc.array(fc.nat(), { maxLength: 4 }) }),
       weight: 2,
     },
+    {
+      arbitrary: fc.record({
+        kind: fc.constant('delete' as const),
+        picks: fc.array(fc.nat(), { minLength: 1, maxLength: 3 }),
+        whole: fc.constant(false),
+      }),
+      weight: 2,
+    },
+    {
+      // Masters, instances, copies, grids and booleans: exercises cascades and the rejections.
+      arbitrary: fc.record({
+        kind: fc.constant('delete' as const),
+        picks: fc.array(fc.nat(), { minLength: 1, maxLength: 3 }),
+        whole: fc.constant(true),
+      }),
+      weight: 3,
+    },
     { arbitrary: fc.constant({ kind: 'noop' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'fail' as const }), weight: 1 },
   );
@@ -89,6 +112,26 @@ function editable(doc: BpDocument, pageId: string): { containers: string[]; node
     }
   }
   return { containers, nodes };
+}
+
+const STRICT: ReadonlySet<string> = new Set(['symbolMaster', 'symbolInstance', 'repeatGrid', 'booleanGroup']);
+
+/** Masters, instances, grids and boolean groups on the page with their subtrees; every node if none. */
+function strictNodes(doc: BpDocument, pageId: string): NodeId[] {
+  const all = [...reachableOnPage(doc, pageId)];
+  const out = new Set<NodeId>();
+  const stack = all.filter((id) => STRICT.has(doc.nodes[id]?.type ?? ''));
+  while (stack.length > 0) {
+    const id = stack.pop() as NodeId;
+    const node = doc.nodes[id];
+    if (node && !out.has(id)) {
+      out.add(id);
+      if (isContainer(node)) {
+        stack.push(...node.children);
+      }
+    }
+  }
+  return out.size > 0 ? all.filter((id) => out.has(id)) : all;
 }
 
 const pick = <T>(items: readonly T[], n: number): T | undefined => (items.length ? items[n % items.length] : undefined);
@@ -126,6 +169,11 @@ export function resolveStep(
       return {
         selection: { ids: [...new Set(step.picks.map((n) => pick(onPage, n)).filter((id) => id !== undefined))] },
       };
+    }
+    case 'delete': {
+      const from = step.whole ? strictNodes(doc, pageId) : nodes;
+      const picked = [...new Set(step.picks.map((n) => pick(from, n)).filter((id) => id !== undefined))];
+      return picked.length ? { command: { type: 'node.delete', args: { ids: picked } } } : noop;
     }
     case 'noop':
       return noop;

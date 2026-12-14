@@ -106,10 +106,26 @@ export interface Ref {
   allowed?: readonly NodeType[];
 }
 
+/**
+ * What happens to a reference when its target node is deleted (ADR 0011 §2). `ref.path` (from
+ * `collect`) locates the reference; the `node.delete` command applies the policy.
+ *
+ * - `remove`: delete the key, or splice the array element, at `ref.path.slice(0, depth)`. With
+ *   `pruneEmpty`, the object holding that key is then deleted too if it is left empty.
+ * - `deleteOwner`: the node holding the reference is deleted as well (with its subtree).
+ * - `reject`: the delete fails with `CommandError(code)` and nothing changes.
+ */
+export type RefCleanup =
+  | { readonly kind: 'remove'; readonly depth: number; readonly pruneEmpty?: boolean }
+  | { readonly kind: 'deleteOwner' }
+  | { readonly kind: 'reject'; readonly code: string };
+
 /** One row of {@link REF_FIELDS}. */
 export interface RefField {
   field: string;
   collect(node: Node): Ref[];
+  /** Required, so a new reference kind can't be added without a delete policy. */
+  onDelete: RefCleanup;
 }
 
 const keyRefs = (record: Record<string, unknown>, path: PathSegment[]): Ref[] =>
@@ -125,6 +141,7 @@ export const REF_FIELDS: readonly RefField[] = [
     field: 'maskId',
     collect: (node) =>
       node.type === 'group' && node.maskId !== undefined ? [{ path: ['maskId'], id: node.maskId }] : [],
+    onDelete: { kind: 'remove', depth: 1 }, // the group stays, unmasked
   },
   {
     field: 'destinationId',
@@ -140,15 +157,18 @@ export const REF_FIELDS: readonly RefField[] = [
             ]
           : [],
       ),
+    onDelete: { kind: 'remove', depth: 2 }, // the whole interaction
   },
   {
     field: 'masterId',
     collect: (node) =>
       node.type === 'symbolInstance' ? [{ path: ['masterId'], id: node.masterId, allowed: ['symbolMaster'] }] : [],
+    onDelete: { kind: 'reject', code: 'master_in_use' },
   },
   {
     field: 'sourceId',
     collect: (node) => (node.sourceId !== undefined ? [{ path: ['sourceId'], id: node.sourceId }] : []),
+    onDelete: { kind: 'deleteOwner' }, // deleting a master's node deletes its copies in every instance
   },
   {
     field: 'states',
@@ -156,10 +176,12 @@ export const REF_FIELDS: readonly RefField[] = [
       node.type === 'symbolMaster'
         ? node.states.flatMap((state, i) => keyRefs(state.overrides, ['states', i, 'overrides']))
         : [],
+    onDelete: { kind: 'remove', depth: 4 },
   },
   {
     field: 'overridden',
     collect: (node) => (node.type === 'symbolInstance' ? keyRefs(node.overridden, ['overridden']) : []),
+    onDelete: { kind: 'remove', depth: 2 },
   },
   {
     field: 'overrides',
@@ -167,6 +189,7 @@ export const REF_FIELDS: readonly RefField[] = [
       node.type === 'repeatGrid'
         ? Object.entries(node.overrides).flatMap(([cell, targets]) => keyRefs(targets, ['overrides', cell]))
         : [],
+    onDelete: { kind: 'remove', depth: 3, pruneEmpty: true }, // an emptied cell is dropped
   },
 ];
 
@@ -174,6 +197,8 @@ export const REF_FIELDS: readonly RefField[] = [
 export interface DocRefField {
   field: string;
   collect(doc: BpDocument): Ref[];
+  /** Required; the document has no owner node, so `deleteOwner` is not allowed. */
+  onDelete: Exclude<RefCleanup, { kind: 'deleteOwner' }>;
 }
 
 /**
@@ -187,6 +212,7 @@ export const DOC_REF_FIELDS: readonly DocRefField[] = [
       doc.homeArtboardId === undefined
         ? []
         : [{ path: ['homeArtboardId'], id: doc.homeArtboardId, allowed: ['artboard'] }],
+    onDelete: { kind: 'remove', depth: 1 }, // Preview falls back to the first artboard
   },
   {
     field: 'flows',
@@ -196,6 +222,7 @@ export const DOC_REF_FIELDS: readonly DocRefField[] = [
         id: flow.startArtboardId,
         allowed: ['artboard'],
       })),
+    onDelete: { kind: 'remove', depth: 2 }, // the whole flow
   },
   {
     field: 'components',
@@ -205,6 +232,7 @@ export const DOC_REF_FIELDS: readonly DocRefField[] = [
         id,
         allowed: ['symbolMaster'],
       })),
+    onDelete: { kind: 'remove', depth: 3 },
   },
 ];
 
