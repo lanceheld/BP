@@ -918,10 +918,9 @@ export interface CheckInsertedHints {
 /**
  * The context-dependent rules for nodes just added to a document that was valid before (ADR 0011
  * §3 step 5): {@link PLACEMENT_CHECKS} and the per-node content rules (state ids, text runs,
- * gradient stops) on `nodeIds` (pass the
- * inserted nodes and their parent), then `symbol_cycle` and `instance_structure_mismatch` for the
- * masters and instances they can affect: inserted ones, the nearest master of each node and every
- * instance around it. A node in `nodeIds` that is not reachable from a page is reported as
+ * gradient stops) on `nodeIds` (pass the inserted nodes and their parent), then `symbol_cycle`
+ * and `instance_structure_mismatch` for the masters and instances they can affect: inserted ones,
+ * the nearest master of each node and every instance around it. A node in `nodeIds` that is not reachable from a page is reported as
  * `orphan`; unknown ids are skipped. Existence and type of references are not checked here (the
  * caller checks them first).
  *
