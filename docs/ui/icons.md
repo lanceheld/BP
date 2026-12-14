@@ -20,19 +20,21 @@ Original SVG icons for tools, panels, commands and common UI glyphs. Written in 
 
 Icons are drawn once at 24 and scaled by CSS; there are no separate hand-tuned small versions yet.
 
-| Size | Token to add (engineer)    | Use                                                          | Notes                                                                                                             |
-| ---- | -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| 20px | `--bp-size-icon` (20px)    | Tool buttons, panel toggles, app-bar buttons (default)       | Stroke renders at 1.25px, acceptable. Centered in the 32px visual box (tools, toggles) or 28px control (app bar). |
-| 16px | `--bp-size-icon-sm` (16px) | Inline glyphs: chevrons, close, add, more, lock, eye, search | Stroke renders at 1px. Glyphs in this group must stay simple (at most 3 strokes), tested at 16px before sign-off. |
-| 24px | `--bp-size-icon-lg` (24px) | Empty states and dialogs only                                | Native size, 1.5px stroke.                                                                                        |
+| Size | Token                      | Use                                                          | Notes                                                                                                                                              |
+| ---- | -------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 20px | `--bp-size-icon` (20px)    | Tool buttons, panel toggles, app-bar buttons (default)       | Stroke renders at 1.25px, acceptable. Centered in the 32px visual box (tools, toggles) or 28px control (app bar).                                  |
+| 16px | `--bp-size-icon-sm` (16px) | Inline glyphs: chevrons, close, add, more, lock, eye, search | Stroke renders at 1px. Glyphs in this group should stay simple (three strokes or fewer; `trash` is the exception), tested at 16px before sign-off. |
+| 24px | `--bp-size-icon-lg` (24px) | Empty states and dialogs only                                | Native size, 1.5px stroke.                                                                                                                         |
 
 Always render at a whole pixel size and place the icon at a whole pixel position (flex centering in an even-sized box) to avoid blurry strokes.
 
 ### 1.2 Element
 
-An `<Icon id>` React component renders the inline SVG with `aria-hidden="true"`, `focusable="false"`, `width`/`height` from the size token and `display: block`. No `fill`/`stroke` props: color is inherited.
+An `<Icon id>` React component renders the inline SVG with `aria-hidden="true"`, `focusable="false"`, a size class (`bp-icon-sm`, `bp-icon-md` or `bp-icon-lg`, which set width and height from the size tokens) and `display: block`. No `fill`/`stroke` props: color is inherited.
 
-### 1.3 States (implementation note: 10c reuses the existing button state styles from shell-layout; the full table below is the target and is completed with the tools slice #15) (colors come from existing tokens, set on the button, icon inherits via `currentColor`)
+### 1.3 States
+
+10c reuses the existing button state styles from shell-layout. The full table below is the target and is completed with the tools slice (#15). Colors come from existing tokens, set on the button; the icon inherits them via `currentColor`.
 
 | State                                            | Icon color                                                                                           | Button background                                                                       |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -63,14 +65,14 @@ Non-text contrast: icons that carry meaning need 3:1 against their background. `
 | `tool-text`      | Text             | Capital T: top bar and a stem with short serifs at the foot.                                                                                                                                            | no       |
 | `tool-artboard`  | Artboard         | Rounded rectangle with a short crop tick extending past two opposite corners (as built: top-left and bottom-right).                                                                                     | no       |
 | `tool-zoom`      | Zoom             | Magnifying glass: circle outline with a short handle to the bottom-right, a small plus inside.                                                                                                          | no       |
-| `tool-hand`      | Hand (pan)       | Open palm: four rounded fingers and a thumb as a single outline (as built: plus three short finger-gap strokes, so it exceeds the 3-stroke guideline reserved for 16px glyphs; it is a 20px tool icon). | no       |
+| `tool-hand`      | Hand             | Open palm: four rounded fingers and a thumb as a single outline (as built: plus three short finger-gap strokes, so it exceeds the 3-stroke guideline reserved for 16px glyphs; it is a 20px tool icon). | no       |
 
 ### 2.2 Panels (left toolbar toggles; 20px)
 
 | id              | Accessible label | Drawing                                                                                                  | In shell                                                                       |
 | --------------- | ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `panel-assets`  | Assets           | Two overlapping rounded squares (a small stack of tiles) with a small circle in the front one.           | yes: replaces the `A` glyph in `panel-toggle-assets` (`PANEL_GLYPHS.assets`)   |
-| `panel-layers`  | Layers           | Three stacked rhombus outlines, each offset 4px down (a stack of sheets).                                | yes: replaces the `L` glyph in `panel-toggle-layers` (`PANEL_GLYPHS.layers`)   |
+| `panel-layers`  | Layers           | A rhombus with two chevron lines stacked below it (a stack of sheets).                                   | yes: replaces the `L` glyph in `panel-toggle-layers` (`PANEL_GLYPHS.layers`)   |
 | `panel-plugins` | Plugins          | A rounded square with a small square tab protruding from the top and from the right (a connector block). | yes: replaces the `P` glyph in `panel-toggle-plugins` (`PANEL_GLYPHS.plugins`) |
 
 The panel buttons keep their names, `title` and test ids; only the aria-hidden glyph changes.
@@ -108,7 +110,7 @@ The panel buttons keep their names, `title` and test ids; only the aria-hidden g
 | `check`         | Selected                           | Short tick: down-right then up-right.                                            | no                                                                             |
 | `trash`         | Delete                             | Bin with a lid line and a small handle on top, two vertical lines in the body.   | no                                                                             |
 
-16px glyphs are the 24px drawings scaled in CSS; keep them within three strokes so they stay legible at 1px stroke weight.
+16px glyphs are the 24px drawings scaled in CSS; keep them to three strokes or fewer (except `trash`) so they stay legible at 1px stroke weight. `Show`/`Hide` and `Lock`/`Unlock` are standalone defaults; in context the owning button uses the action label (for example `Hide layer`, see section 3).
 
 ### 2.5 Summary of what the shell uses now
 
