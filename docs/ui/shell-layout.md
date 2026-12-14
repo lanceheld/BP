@@ -41,7 +41,7 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
    - Mobile preview button: 28x28, same treatment, a simple phone outline (the `cmd-preview-device` icon). `aria-label="Preview on device"`. Inert (`aria-disabled="true"`). Icon: `cmd-preview-device` ([icons.md](icons.md)).
    - Inert states: hover background `--bp-color-chrome-hover` only; no pressed state; no pointer cursor change from default.
 
-- Windows hamburger variant at top-left is deferred to 10d (#11).
+- Windows/Linux hamburger variant at top-left: specified in section 12 (10d).
 
 ## 3. Empty regions
 
@@ -163,7 +163,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 
 - 10b: left panel, specified in section 11.
 - 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes. Spec: [icons.md](icons.md).
-- 10d: Windows hamburger variant (#11), baseline screenshots at 1440x900.
+- 10d: Windows/Linux hamburger variant and baseline screenshots at 1440x900, specified in section 12.
 - 10e: side-by-side comparison and sign-off (#56).
 - Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, 100%` (and `100%`), `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`. Icon-button labels come from the tables in [icons.md](icons.md) section 2.
 - Later: zoom dropdown (#14), Preview behavior (#46), mode behaviors, document rename, inspector sections (#20), toolbar tools (#15), dark theme.
@@ -179,6 +179,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - Text sizes (14/12) and tab weight (600).
 - Zoom readout box width and caret style.
 - Minimum window size (960x600).
+- Hamburger (10d): size, position and spacing next to the tabs, and whether Linux shows it (section 12.6).
 - Left panel (10b): toggle order and position, the three shortcuts (section 11.2), active-open treatment, panel header height (40px), double-click reset to 240px, resizer behavior (no snap-to-collapse).
 
 ## 11. Left panel (slice 10b)
@@ -255,3 +256,66 @@ E2E (`e2e/left-panel.spec.ts`), **Panel toggle and resize persist across reload*
 10. Tab order: Tab from the last tool/preview area reaches Assets, Layers, Plugins toggles in order, then (panel open) the resizer, then canvas area.
 
 Unit (pure module): parse missing/garbage/wrong version/unknown open/NaN/string width/out-of-range (clamps 100 -> 200, 999 -> 400)/valid round-trip; serialize shape; `togglePanel` (closed to open, open to other, same to closed); `clampWidth` and `stepWidth` (8, shift 32, Home, End); a component test that storage throwing (`getItem`/`setItem` mocked to throw) still renders and toggles.
+
+## 12. Windows/Linux app bar and baseline screenshots (slice 10d)
+
+Adds the hamburger menu button for non-macOS platforms and the screenshot baselines that feed #56. The menu tree itself is #11 (blocked on the command system #6); in 10d the button is inert. Native window caption buttons (minimize, maximize, close) stay native window decorations on every platform: out of scope, the app bar draws nothing for them.
+
+### 12.1 Which platforms show it
+
+- Shown on Windows and Linux. Hidden on macOS, where the native menu bar (#11) takes its place. Unknown platforms (for example mobile browsers) get the Windows/Linux variant, because they have no native menu bar.
+- Detection (pure function `detectOs(nav): 'windows' | 'mac' | 'linux'` in `packages/ui/src/shell/platform.ts`, unit tested with fake navigators): lowercase `navigator.userAgentData?.platform` if present, else `navigator.platform`, else `navigator.userAgent`; contains `mac` or `iphone`/`ipad` gives `mac`; contains `win` gives `windows`; anything else gives `linux`. Evaluated once at first render (lazy initializer), no flash. Same code in the web build and the Tauri webview.
+- Test override: URL query `?os=windows|mac|linux`. It is honored only when `import.meta.env.DEV` is true or the build mode is `e2e` (`vite build --mode e2e`, which `playwright.config.ts` already uses); production builds ignore it, so end users cannot change the variant by URL. Invalid values are ignored (fall back to detection). The result is exposed as `data-os="windows|mac|linux"` on the `workspace` root so tests and screenshots can assert it. The override is read once; it does not persist (no storage).
+
+### 12.2 The button
+
+- Placement: first child of the left zone, before the mode tabs (outside the `role="tablist"`, so it is not a tab). The left zone is a flex row, `align-items: stretch`, gap `--bp-space-3` (8px) between the button and the tablist. Tabs therefore start at x = 8 + 40 + 8 = 56 on Windows/Linux (8 on macOS). The centered document name is unaffected (`1fr auto 1fr`).
+- Size: 40x40 (full bar height, square, `--bp-size-app-bar-height` both ways). The hover fill covers the whole 40x40 box with radius 0, as the tabs do. Icon `cmd-menu` at the 20px (`md`) size, centered (new use of an existing registry entry; no new drawing needed, the drawing rules of [icons.md](icons.md) section 1 apply: three equal horizontal lines, 1.5px stroke, round caps, `currentColor`). Update the `cmd-menu` row in icons.md section 2.3 and the summary table (section 2.5) to "yes: `app-menu-button`" when implemented.
+- Element: `<button type="button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-disabled="true" title="Menu" data-testid="app-menu-button">`. `aria-expanded` stays `"false"` in 10d; #11 flips it when the menu is open and drops `aria-disabled`.
+- Absent on macOS: not rendered at all (not hidden), so `app-menu-button` has count 0 there.
+- States: rest icon `--bp-color-text-secondary`; hover fill `--bp-color-chrome-hover`, icon `--bp-color-text-primary`; focus-visible ring per section 6 with offset `-2px`; pressed fill `--bp-color-chrome-pressed` is reserved for #11 (inert in 10d, like the other inert buttons: hover fill only, no pressed state, default cursor). When #11 opens the menu: fill `--bp-color-chrome-pressed` while `aria-expanded="true"`.
+- Inert behavior in 10d: click, Enter and Space do nothing (no handler, no navigation). Focusable and in the tab order.
+- Keyboard focus order (Windows/Linux): hamburger -> selected mode tab -> zoom readout -> preview -> mobile preview -> (unchanged from section 6). On macOS the first stop is the selected tab as before. Opening shortcut (Alt/F10 menu mnemonics) is #11/#12.
+- Contrast: text-secondary on chrome 6.3:1 and primary on hover about 11:1 (section 9); icon needs 3:1, passes.
+- Strings: `Menu` joins the i18n catalog list (section 10).
+
+### 12.3 E2E (extends `e2e/shell.spec.ts`)
+
+**App bar platform variant**: with `?os=windows` and `?os=linux`: `workspace` has `data-os` equal to the value; `app-menu-button` is visible, 40x40, its left edge at x=8, `aria-label` `Menu`, `aria-haspopup=menu`, `aria-expanded=false`, `aria-disabled=true`; it is outside `mode-tabs` (mode-tabs still has exactly three `role=tab`); `mode-tab-design` left edge at x=56; clicking the button changes nothing (`aria-expanded` still false, no `role=menu` in the page); Tab from the page start focuses `app-menu-button` first, the next Tab the selected tab. With `?os=mac`: `app-menu-button` has count 0 and `mode-tab-design` left edge at x=8. Without the param in the Playwright chromium project (Linux UA): `data-os` is `linux`. An invalid value (`?os=beos`) falls back to detection. Unit: `detectOs` table (Win32, MacIntel, Linux x86_64, `userAgentData.platform` `Windows`/`macOS`, empty, iPad) and override parsing.
+
+### 12.4 Baseline screenshots at 1440x900 (feeds #56)
+
+Purpose: a reviewable, repeatable image set of BP's shell that Lance lays next to his XD captures (which stay outside GitHub). Pixel-diff assertions against XD are #56's job, not 10d's. 10d only produces the BP side.
+
+- Location: `docs/ui/baselines/*.png`, committed. Produced on demand by a committed capture spec `e2e/baselines.spec.ts` that is skipped unless `BP_CAPTURE_BASELINES=1`, run with `BP_CAPTURE_BASELINES=1 pnpm exec playwright test e2e/baselines.spec.ts --project=chromium` (a `pnpm baselines` script wrapping it is welcome, engineer's call). Chromium only; viewport 1440x900, `deviceScaleFactor: 1`, `reducedMotion: 'reduce'`, locale `en-US`, fresh `localStorage` per shot, wait for `document.fonts.ready` before capturing, `page.screenshot({ path, animations: 'disabled', caret: 'hide' })` (full window, not an element). Move the pointer to (0,0) and blur the focus before each shot so no hover or focus ring shows, except the dedicated focus shot below.
+- The spec fails (not skips) if a capture is not 1440x900.
+- Files (all at `?os=<os>` as noted; open states set by clicking the real toggles, not by seeding storage):
+
+| File                           | State                                                           |
+| ------------------------------ | --------------------------------------------------------------- |
+| `shell-mac-default.png`        | `?os=mac`, Design tab, left panel closed, nothing selected      |
+| `shell-windows-default.png`    | `?os=windows`, same state, hamburger visible                    |
+| `shell-mac-assets.png`         | `?os=mac`, Assets panel open at 240                             |
+| `shell-mac-layers.png`         | `?os=mac`, Layers panel open at 240                             |
+| `shell-mac-plugins.png`        | `?os=mac`, Plugins panel open at 240                            |
+| `shell-mac-prototype.png`      | `?os=mac`, Prototype tab selected, panel closed                 |
+| `shell-windows-menu-focus.png` | `?os=windows`, keyboard focus on the hamburger (shows the ring) |
+
+Linux is not captured separately (identical to Windows apart from the OS decorations, which are not in the page).
+
+- Regeneration rule: any PR that intentionally changes shell visuals reruns the capture and commits the changed PNGs; the PR description notes which. Reviewers (UI/UX) check the diff by eye; Lance does the side-by-side.
+- CI: there are no pixel assertions on these files in CI. Golden assertions (`toHaveScreenshot`) are out of scope here, because baselines made off-CI would not match CI font and antialiasing rendering. If wanted later, #56 can add them with baselines generated in the CI image (a manual workflow that uploads the PNGs), as a separate decision.
+- The capture spec is excluded from the normal `pnpm e2e` run by the env skip, so it adds no CI time and no flakiness.
+
+### 12.5 Deferred
+
+Menu contents, opening, keyboard access and `aria-expanded` toggling (#11, #12); a user-visible setting to force the variant (not planned); dark theme captures; inspector-with-selection and canvas captures (after #20 and the artboard work).
+
+### 12.6 Lance to verify (against XD on Windows)
+
+- **Lance to verify:** hamburger button size (40x40 here), its left offset (8px) and the gap to the first tab (8px).
+- **Lance to verify:** whether the hamburger has a hover/pressed fill, and whether XD shows an expanded (pressed) state while the menu is open.
+- **Lance to verify:** icon weight and size (20px, 1.5px stroke) and its color at rest.
+- **Lance to verify:** whether Linux builds should show the same hamburger (assumed yes, as XD has no Linux build).
+- **Lance to verify:** whether the document name stays truly centered on Windows or shifts when the hamburger is present (assumed centered).
+- **Lance to verify:** which shell states he wants in the baseline set beyond the seven in 12.4 (for example the panel toggles hovered, the 400px max panel).
