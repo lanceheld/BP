@@ -1,6 +1,6 @@
 # ADR 0003: Command system, undo/redo and selection model
 
-- **Status:** Accepted
+- **Status:** Accepted; §2 amended by [ADR 0011](0011-node-delete-subtree-insert.md) (`node.delete`, subtree insert)
 - **Date:** 2026-12-12
 - **Issue:** #6 (slice 1)
 - **Deciders:** System Architect persona; final approval by Lance on merge
