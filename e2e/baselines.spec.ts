@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { WEB_PORT } from './ports';
 
 // Opt-in capture of BP shell baseline screenshots (issue #10, slice 10d; docs/ui/shell-layout.md section 12.4).
-// Run: BP_CAPTURE_BASELINES=1 pnpm baselines
+// Run: pnpm baselines
 test.skip(process.env.BP_CAPTURE_BASELINES !== '1', 'Set BP_CAPTURE_BASELINES=1 to capture baselines.');
 
 const BASE = `http://127.0.0.1:${WEB_PORT}/`;

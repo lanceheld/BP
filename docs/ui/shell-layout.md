@@ -58,24 +58,25 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
 
 ## 5. ARIA landmarks and test ids
 
-| Region                | Element and role                                                      | `data-testid`           |
-| --------------------- | --------------------------------------------------------------------- | ----------------------- |
-| Whole shell           | `<div>` root                                                          | `workspace`             |
-| App bar               | `<header role="banner">`                                              | `app-bar`               |
-| Mode tabs container   | `<div role="tablist" aria-label="Mode">`                              | `mode-tabs`             |
-| Design tab            | `<button role="tab" aria-selected>`                                   | `mode-tab-design`       |
-| Prototype tab         | `<button role="tab" aria-selected>`                                   | `mode-tab-prototype`    |
-| Share tab             | `<button role="tab" aria-selected>`                                   | `mode-tab-share`        |
-| Document name         | `<span aria-label="Document name">`                                   | `doc-title`             |
-| Zoom readout          | `<button aria-label="Zoom, 100%">` text `100%`                        | `zoom-readout`          |
-| Preview               | `<button aria-label="Preview">`                                       | `preview-button`        |
-| Mobile preview        | `<button aria-label="Preview on device">`                             | `mobile-preview-button` |
-| Toolbar column        | `<div>` wrapper (no role) around the tools and panel toggles          | `toolbar-column`        |
-| Toolbar               | `<div role="toolbar" aria-label="Tools" aria-orientation="vertical">` | `toolbar`               |
-| Left panel            | `<aside aria-label="Panels">` (landmark `complementary`)              | `left-panel`            |
-| Canvas area           | `<main aria-label="Canvas">`                                          | `canvas-area`           |
-| Inspector             | `<aside aria-label="Properties">` (landmark `complementary`)          | `inspector`             |
-| Inspector empty state | `<div>` inside inspector                                              | `inspector-empty`       |
+| Region                    | Element and role                                                      | `data-testid`           |
+| ------------------------- | --------------------------------------------------------------------- | ----------------------- |
+| Whole shell               | `<div>` root                                                          | `workspace`             |
+| App bar                   | `<header role="banner">`                                              | `app-bar`               |
+| Mode tabs container       | `<div role="tablist" aria-label="Mode">`                              | `mode-tabs`             |
+| Design tab                | `<button role="tab" aria-selected>`                                   | `mode-tab-design`       |
+| Prototype tab             | `<button role="tab" aria-selected>`                                   | `mode-tab-prototype`    |
+| Share tab                 | `<button role="tab" aria-selected>`                                   | `mode-tab-share`        |
+| Document name             | `<span aria-label="Document name">`                                   | `doc-title`             |
+| Zoom readout              | `<button aria-label="Zoom, 100%">` text `100%`                        | `zoom-readout`          |
+| Windows/Linux menu button | `<button aria-label="Menu" ...>` (not rendered on macOS)              | `app-menu-button`       |
+| Preview                   | `<button aria-label="Preview">`                                       | `preview-button`        |
+| Mobile preview            | `<button aria-label="Preview on device">`                             | `mobile-preview-button` |
+| Toolbar column            | `<div>` wrapper (no role) around the tools and panel toggles          | `toolbar-column`        |
+| Toolbar                   | `<div role="toolbar" aria-label="Tools" aria-orientation="vertical">` | `toolbar`               |
+| Left panel                | `<aside aria-label="Panels">` (landmark `complementary`)              | `left-panel`            |
+| Canvas area               | `<main aria-label="Canvas">`                                          | `canvas-area`           |
+| Inspector                 | `<aside aria-label="Properties">` (landmark `complementary`)          | `inspector`             |
+| Inspector empty state     | `<div>` inside inspector                                              | `inspector-empty`       |
 
 The left panel slice (10b) adds more test ids: `panel-toggles`, `panel-toggle-*`, `left-panel-header`, `left-panel-title`, `left-panel-body`, `left-panel-empty` and `left-panel-resizer`. Section 11 is their source.
 
@@ -165,7 +166,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes. Spec: [icons.md](icons.md).
 - 10d: Windows/Linux hamburger variant and baseline screenshots at 1440x900, specified in section 12.
 - 10e: side-by-side comparison and sign-off (#56).
-- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, 100%` (and `100%`), `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`. Icon-button labels come from the tables in [icons.md](icons.md) section 2.
+- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, 100%` (and `100%`), `Menu`, `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`. Icon-button labels come from the tables in [icons.md](icons.md) section 2.
 - Later: zoom dropdown (#14), Preview behavior (#46), mode behaviors, document rename, inspector sections (#20), toolbar tools (#15), dark theme.
 
 ## Needs Lance to check against XD
@@ -281,13 +282,13 @@ Adds the hamburger menu button for non-macOS platforms and the screenshot baseli
 
 ### 12.3 E2E (extends `e2e/shell.spec.ts`)
 
-**App bar platform variant**: with `?os=windows` and `?os=linux`: `workspace` has `data-os` equal to the value; `app-menu-button` is visible, 40x40, its left edge at x=8, `aria-label` `Menu`, `aria-haspopup=menu`, `aria-expanded=false`, `aria-disabled=true`; it is outside `mode-tabs` (mode-tabs still has exactly three `role=tab`); `mode-tab-design` left edge at x=56; clicking the button changes nothing (`aria-expanded` still false, no `role=menu` in the page); Tab from the page start focuses `app-menu-button` first, the next Tab the selected tab. With `?os=mac`: `app-menu-button` has count 0 and `mode-tab-design` left edge at x=8. Without the param in the Playwright chromium project (Linux UA): `data-os` is `linux`. An invalid value (`?os=beos`) falls back to detection. Unit: `detectOs` table (Win32, MacIntel, Linux x86_64, `userAgentData.platform` `Windows`/`macOS`, empty, iPad) and override parsing.
+**App bar platform variant**: with `?os=windows` and `?os=linux`: `workspace` has `data-os` equal to the value; `app-menu-button` is visible, 40x40, its left edge at x=8, `aria-label` `Menu`, `aria-haspopup=menu`, `aria-expanded=false`, `aria-disabled=true`; it is outside `mode-tabs` (mode-tabs still has exactly three `role=tab`); `mode-tab-design` left edge at x=56; clicking the button changes nothing (`aria-expanded` still false, no `role=menu` in the page); Tab from the page start focuses `app-menu-button` first, the next Tab the selected tab. With `?os=mac`: `app-menu-button` has count 0 and `mode-tab-design` left edge at x=8. Without the param (chromium project only): `data-os` matches the platform the browser itself reports. Playwright's Desktop Chrome profile reports Windows, so it gives `windows` there, not `linux`; the test reads `userAgentData.platform` / `navigator.platform` in the page and asserts against that. An invalid value (`?os=beos`) falls back to the same detected value. Unit: `detectOs` table (Win32, MacIntel, Linux x86_64, `userAgentData.platform` `Windows`/`macOS`, empty, iPad) and override parsing.
 
 ### 12.4 Baseline screenshots at 1440x900 (feeds #56)
 
 Purpose: a reviewable, repeatable image set of BP's shell that Lance lays next to his XD captures (which stay outside GitHub). Pixel-diff assertions against XD are #56's job, not 10d's. 10d only produces the BP side.
 
-- Location: `docs/ui/baselines/*.png`, committed. Produced on demand by a committed capture spec `e2e/baselines.spec.ts` that is skipped unless `BP_CAPTURE_BASELINES=1`, run with `BP_CAPTURE_BASELINES=1 pnpm exec playwright test e2e/baselines.spec.ts --project=chromium` (a `pnpm baselines` script wrapping it is welcome, engineer's call). Chromium only; viewport 1440x900, `deviceScaleFactor: 1`, `reducedMotion: 'reduce'`, locale `en-US`, fresh `localStorage` per shot, wait for `document.fonts.ready` before capturing, `page.screenshot({ path, animations: 'disabled', caret: 'hide' })` (full window, not an element). Move the pointer to (0,0) and blur the focus before each shot so no hover or focus ring shows, except the dedicated focus shot below.
+- Location: `docs/ui/baselines/*.png`, committed. Produced on demand by a committed capture spec `e2e/baselines.spec.ts` that is skipped unless `BP_CAPTURE_BASELINES=1`, run with `pnpm baselines` (which sets `BP_CAPTURE_BASELINES=1` and runs `e2e/baselines.spec.ts` on the chromium project). Chromium only; viewport 1440x900, `deviceScaleFactor: 1`, `reducedMotion: 'reduce'`, locale `en-US`, fresh `localStorage` per shot, wait for `document.fonts.ready` before capturing, `page.screenshot({ path, animations: 'disabled', caret: 'hide' })` (full window, not an element). Move the pointer to (0,0) and blur the focus before each shot so no hover or focus ring shows, except the dedicated focus shot below.
 - The spec fails (not skips) if a capture is not 1440x900.
 - Files (all at `?os=<os>` as noted; open states set by clicking the real toggles, not by seeding storage):
 
