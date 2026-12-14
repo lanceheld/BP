@@ -59,6 +59,14 @@ These rules come from issue #2. They decide where our knowledge of XD may come f
 
 Don't guess. Label the issue or PR `needs-human`, explain the question in a comment, and work on something else until Lance decides.
 
+## Dev container (optional)
+
+`.devcontainer/` sets up a Linux environment with Rust, the Tauri build dependencies, Node, pnpm, the Playwright browsers, the GitHub CLI and Claude Code. You need Docker with at least 12 GB of memory and VS Code's Dev Containers extension: open the repo and run **Dev Containers: Reopen in Container**. Dependencies and browsers install on their own the first time.
+
+- **Log in once.** The host's logins aren't shared. In the container's terminal, run `gh auth login`, then `claude` and log in. Both logins, along with Claude Code's settings and history, are kept in Docker volumes (`bp-gh-config` and `bp-claude-config`), so they survive restarts and rebuilds. To sign out, use `gh auth logout` and `claude auth logout`, or delete the volumes.
+- **See the desktop app.** Run `pnpm dev`, then open `http://localhost:6080` (password `vscode`). For the web build, run `pnpm dev:web`.
+- **Host and container don't share installs.** `node_modules`, the Cargo target and the browsers live in volumes too, so run `pnpm install` separately on the host if you work there as well. Creating the container leaves empty `node_modules` and `target` folders on the host; git ignores them.
+
 ## Workflow
 
 - **Read first:** `CLAUDE.md` (agent ground rules), `docs/process/AUTONOMOUS_RUN.md` (the autonomous run procedure), `docs/ARCHITECTURE.md` (package layout and data flow), `docs/ui/shell-layout.md` (if you touch the UI) and #62 (testing conventions). If these files aren't on `main` yet, they arrive with PRs #64 and #65.
