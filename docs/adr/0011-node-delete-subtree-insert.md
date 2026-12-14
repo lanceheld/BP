@@ -1,8 +1,8 @@
-# ADR 0011: `node.delete` and subtree insert (#6, slice 2a)
+# ADR 0011: `node.delete` and subtree insert (#6, slices 2a and 2b)
 
-- **Status:** Accepted for §1, §2 and the delete half of §4, implemented in #6 slice 2a (PR #137). §3 (subtree insert) is Proposed and not implemented yet (planned for slice 2b).
+- **Status:** Accepted. §1, §2 and the delete half of §4 are implemented in #6 slice 2a (PR #137); §3 (subtree insert) and the insert half of §4 are implemented in #6 slice 2b.
 - **Date:** 2026-12-14
-- **Issue:** #6 (slice 2a); amends [ADR 0003](0003-commands-undo-selection.md) §2
+- **Issue:** #6 (slices 2a and 2b); amends [ADR 0003](0003-commands-undo-selection.md) §2
 - **Deciders:** System Architect persona; final approval by Lance on merge
 
 ## Context
@@ -13,7 +13,7 @@ XD behavior (XD's published component behavior, behavior only, per #2; no text i
 
 ## Decision
 
-This slice implements only `node.delete` and the reference-policy tables (§1, §2, and §4 for delete). `node.insert` is unchanged until slice 2b (§3).
+Slice 2a implements `node.delete` and the reference-policy tables (§1, §2, and §4 for delete). Slice 2b extends `node.insert` to subtrees (§3, and §4 for insert).
 
 ### 1. `node.delete`
 
@@ -25,8 +25,8 @@ This slice implements only `node.delete` and the reference-policy tables (§1, �
    - **Master propagation (XD):** add every node whose `sourceId` is in `D`, with its subtree. This removes the copies in every instance, including copies inside nested instances.
    - **Cascade when empty:** add a `booleanGroup` (schema `min(1)`) or a `repeatGrid` (exactly one child; deleting its template deletes the grid) once all its children are in `D`, that is, when its last remaining child joins `D`. A container that was already empty is left alone. Plain `group` and `scrollGroup` cascade too, because XD doesn't keep empty groups (_unverified_). `artboard`, `symbolMaster` and `symbolInstance` stay when emptied.
 2. **Reject after the closure, before the draft is touched:**
-   - `inside_instance`: a requested id whose nearest `symbolInstance` ancestor is not in the final closure `D`. It needs `D`, so it is checked after step 1. If the nearest instance is in `D`, its whole subtree is too, so the result is the same as deleting the instance. XD allows deleting a copy (it affects one instance only), but ADR 0002 needs copies to mirror the master exactly (`instance_structure_mismatch`), so the model has no way to represent a removed copy yet. See "Needs Lance".
-   - `master_in_use` (the `reject` row of §2): a node outside `D` is a `symbolInstance` whose `masterId` is in `D`. XD would keep those instances (see "Needs Lance").
+   - `inside_instance`: a requested id whose nearest `symbolInstance` ancestor is not in the final closure `D`. It needs `D`, so it is checked after step 1. If the nearest instance is in `D`, its whole subtree is too, so the result is the same as deleting the instance. XD allows deleting a copy (it affects one instance only), but ADR 0002 needs copies to mirror the master exactly (`instance_structure_mismatch`), so the model has no way to represent a removed copy yet. See the "Divergence from XD (needs Lance)" bullet under Consequences and risks.
+   - `master_in_use` (the `reject` row of §2): a node outside `D` is a `symbolInstance` whose `masterId` is in `D`. XD would keep those instances (see the "Divergence from XD (needs Lance)" bullet under Consequences and risks).
 3. **Clean up references** on every node outside `D` and on the document, driven by the tables (§2).
 4. **Unlink:** for each surviving parent (page or container), remove the children that are in `D`. For each removed index `i`, from the highest down, when `layout.stack.gaps` exists and is non-empty, also remove `gaps[min(i, gaps.length - 1)]`. This mirrors insert, which splices at `at`, and keeps `gaps.length === children.length - 1`. The new `children` and `gaps` arrays are built in one pass from the original and assigned (one patch per array, no per-index splicing on the draft). Which neighbouring gap XD keeps is _unverified_.
 5. `delete draft.nodes[id]` for every id in `D`.
@@ -40,7 +40,7 @@ Every row of `REF_FIELDS` and `DOC_REF_FIELDS` gets a **required** `onDelete` fi
 ```ts
 /** What happens to a reference when its target node is deleted. `ref.path` (from `collect`) locates it. */
 type RefCleanup =
-  // Delete the key / splice the array element at ref.path.slice(0, depth). With pruneEmpty, then
+  // Delete the key / remove the array element at ref.path.slice(0, depth). With pruneEmpty, then
   // delete the object holding that key if it's left empty.
   | { readonly kind: 'remove'; readonly depth: number; readonly pruneEmpty?: boolean }
   | { readonly kind: 'deleteOwner' } // the owner node joins D (handled in the closure, §1 step 1)
@@ -64,9 +64,9 @@ type RefCleanup =
 
 Several removals can hit one array (two interactions on the same node, for example). They are applied grouped by array: each array is rebuilt once from the original without the removed indices and assigned. Keys are deleted from objects. Owners in `D` are skipped. Rows that run after reachability (`PLACEMENT_CHECKS`) need no policy: after cleanup, `mask_not_child`, `override_target_outside`, `source_*`, `gaps_length_mismatch` and `child_type_not_allowed` hold by construction. The property and unit tests (below) check that claim.
 
-### 3. Subtree insert (`node.insert`, extended): planned (slice 2b), not implemented
+### 3. Subtree insert (`node.insert`, extended): implemented (slice 2b)
 
-Everything in this section, including `insertSubtree`, `checkInserted`, the parent-context rules (`inside_instance` and `master_in_use` on insert) and the insert benchmark, is planned for slice 2b. Nothing here is implemented yet.
+Implemented in `packages/commands/src/builtins/insert.ts` (`insertSubtree`, `nodeInsert`) and `checkInserted` in `packages/model/src/validate.ts`. Implementation notes, where the text below leaves a choice, follow the steps.
 
 **Argument shape:** `{ parentId; index?; node: Node; descendants?: Node[] }`. `node` is the root and `descendants` holds every other node in the subtree, in any order. Slice 1 callers keep working unchanged. An **array** is used rather than a `Record<NodeId, Node>`, because a record would add key/id agreement checks and would carry `__proto__`-style keys from untrusted (plugin, clipboard) JSON. `isArgs` runs `NodeSchema.safeParse` on the root and on every descendant (O(subtree)). The label still comes from the root type. Paste and duplicate (later slices) will call the same exported helper `insertSubtree(draft, args, ctx)` under their own labels.
 
@@ -76,18 +76,28 @@ Checks, all O(subtree) plus ancestor walks, all **before** the draft is touched,
 2. **Tree shape:** walk `children` from the root with a visited set. A child id that isn't in the subtree gives `dangling_ref`, or `multiple_parents` if it is an existing document node, because the subtree can't adopt or share an existing node. An id listed twice, or a listing of the root, gives `multiple_parents` (this covers cycles). A descendant that isn't reached from the root gives `orphan`. An `artboard` anywhere but as a root inserted into a page gives `artboard_not_root`.
 3. **References:** for every inserted node and every `REF_FIELDS` row, the target must be in the subtree or be an own node of the document (`dangling_ref`), and its type must match `allowed` (`wrong_ref_type`). Override keys (`states`, `overridden`, `overrides`) must point inside the subtree. Their scope is checked in step 5. Every `RESOURCE_FIELDS` entry must exist with the right kind (`missing_resource`, `wrong_resource_kind`). New resources are added by a separate io/import command first; insert never creates resources.
 4. **Parent context** (this also applies to single-node insert; it tightens slice 1, which could already produce invalid documents here): parent inside an instance or the instance itself gives `inside_instance`. A parent that is a `symbolMaster` (or inside one) with at least one instance gives `master_in_use` until a master-edit command materializes the new copies (XD adds them to every instance). A `repeatGrid` parent gives `not_container` (it has exactly one child). An `artboard` root under a non-page parent gives `artboard_not_root`.
-5. **Rows that depend on context:** after splicing into the draft, run the `PLACEMENT_CHECKS` rows and the symbol checks (`symbol_cycle`, `instance_structure_mismatch`) **on the inserted nodes and the parent only**, with a `CheckContext` for the draft. Any problem throws `CommandError(issue.code, message)`. Immer discards the draft, so nothing changes. Add `checkInserted(doc, nodeIds): ValidationIssue[]` to `@bp/model` (it reuses `createCheckContext` and the existing rows; `checkSymbols` becomes callable for a subset of instances and masters) so the commands package doesn't re-implement rules. It's O(n) for the context DFS, which is acceptable for discrete actions. The #55 benchmark (planned): insert a 1k-node subtree into a 10k-node document in under 16 ms.
+5. **Rows that depend on context:** after splicing into the draft, run the `PLACEMENT_CHECKS` rows and the symbol checks (`symbol_cycle`, `instance_structure_mismatch`) **on the inserted nodes and the parent only**, with a `CheckContext` for the draft. Any problem throws `CommandError(issue.code, message)`. Immer discards the draft, so nothing changes. Add `checkInserted(doc, nodeIds): ValidationIssue[]` to `@bp/model` (it reuses `createCheckContext` and the existing rows; `checkSymbols` becomes callable for a subset of instances and masters) so the commands package doesn't re-implement rules. The #55 benchmark is `packages/commands/src/builtins/insert.bench.ts`: insert a 1k-node subtree into a 10k-node document in under 16 ms (run it like the delete benchmark).
 
 After the checks, each node is deep-cloned into `draft.nodes` (as today), the root is spliced into the parent with the same `gaps` handling, and the root is selected (`ids: [root.id]`).
 
+**Implementation notes (slice 2b).**
+
+- **Override keys outside the subtree** (step 3) give `override_target_outside`, the validator's code for the same rule, when the key names an existing node, and `dangling_ref` when it names nothing.
+- **Step 5 reads a view, not a copy.** `checkInserted` runs after splicing, on a read-only view of the draft (the document before, with the inserted clones and the parent as it is now on top) rather than on `current(draft)`, which copies every node. The result is the same.
+- **No full DFS.** `checkInserted(doc, nodeIds, parentOf?)` builds a lazy `CheckContext` (`createLazyCheckContext`, internal to `@bp/model`): one O(n) parent scan, or the caller's `parentOf`, then memoized walks up the ancestors. It gives the same answers as `createCheckContext` (a property test checks this). `checkSymbols` takes an optional scope: `symbol_cycle` is searched only from the affected masters (each master's subtree is walked once), and `instance_structure_mismatch` is checked for the inserted instances, the instances around an inserted node and every instance of an affected master. The full DFS context alone took about 10 ms on 10k nodes on the benchmark machine, over the budget.
+- **`checkInserted` also runs the per-node content checks** (`run_length_mismatch`, `stops_unsorted`), shared with `checkReferences` as `checkContent`. Without them, an inserted text node whose run lengths don't add up would break the "valid after every command" invariant (slice 1 had the same gap).
+- **Parent lookups are lazy in the command.** Page roots and the inserted subtree are known up front; the first 8 other lookups search the nodes for the listing container (stopping at the first match), and only then is every parent recorded in one O(n) scan. Inserting into a page or a page-level artboard needs no scan.
+- **Clones are frozen** before they are assigned to the draft, so Immer's finalize skips them. The caller's objects are never frozen. A `__proto__` key (in `pluginData`) stays an own key of the clone.
+- **Measured** (`insert.bench.ts`, a 2-vCPU Xeon dev container, means over three runs): 1k-node subtree into a page-level artboard of a 10k-node document about 8.5–10 ms; into a group inside the last artboard (the parent search reaches the end) about 12.8–14.6 ms; `isArgs` (schema parsing, which dispatch runs first) about 2 ms more.
+
 ### 4. Undo and selection
 
-Implemented for delete; the insert half is planned with §3. Both commands only mutate the draft, so undo applies the inverse patches: the nodes, interactions, flows, `homeArtboardId`, component order, `gaps` and cascaded containers all come back exactly. `selectionBefore` and `selectionAfter` come from the history entry. Undoing a delete re-selects what was selected before it (usually the deleted nodes). Redo leaves nothing selected.
+Implemented for both commands. Both commands only mutate the draft, so undo applies the inverse patches: the nodes, interactions, flows, `homeArtboardId`, component order, `gaps` and cascaded containers all come back exactly. `selectionBefore` and `selectionAfter` come from the history entry. Undoing a delete re-selects what was selected before it (usually the deleted nodes). Redo leaves nothing selected. An insert selects the root (on the parent's page); undoing it removes every inserted node and the `gaps` entry and restores the selection before it, and redo selects the root again.
 
 ### New `CommandError` codes
 
 - **Implemented (delete):** `not_found` (existing code), `inside_instance`, `master_in_use`.
-- **Planned (insert, §3):** `inside_instance` and `master_in_use` on insert, and the validator codes reused as is: `duplicate_id`, `dangling_ref`, `wrong_ref_type`, `multiple_parents`, `orphan`, `artboard_not_root`, `missing_resource`, `wrong_resource_kind`, plus any `PLACEMENT_CHECKS` code from §3 step 5.
+- **Implemented (insert, §3):** `inside_instance` and `master_in_use` on insert, `not_container` for a `repeatGrid` parent, and the validator codes reused as is: `duplicate_id`, `dangling_ref`, `wrong_ref_type`, `multiple_parents`, `orphan`, `artboard_not_root`, `missing_resource`, `wrong_resource_kind`, `override_target_outside` (§3 step 3), any `PLACEMENT_CHECKS` code, `symbol_cycle`, `instance_structure_mismatch`, `run_length_mismatch` and `stops_unsorted` (§3 step 5). Slice 1's `not_found`, `not_container`, `bad_index` and `invalid_args` are unchanged.
 
 ## Tests (#62, Vitest, `validate: 'every'`)
 
@@ -99,13 +109,15 @@ Implemented for delete; the insert half is planned with §3. Both commands only 
 - **More delete cases:** the same ids in different orders give the same document; ids on different pages in one call; an artboard that is home, flow start and wire target deleted together with a mask that has its own interactions; two deletes in one gesture are one undo step; a node with id `doc`; and deleting every node of generated documents alone either validates and undoes exactly or fails with `master_in_use` / `inside_instance`.
 - **Benchmark:** `packages/commands/src/builtins/delete.bench.ts` (delete 100 of 10k under 16 ms; delete all 10k).
 
-### Planned (subtree insert, slice 2b)
+### Implemented (subtree insert, slice 2b)
 
-- **Property:** an `insertSubtree` step that inserts a deep copy of a random `editable` subtree with fresh ids (via an id map, as `materializeInstance` does).
-- **Subtree insert:** success with a group, mask, stack `gaps`, and an instance materialized with `materializeInstance` (selection is the root, undo restores). One rejection per code: duplicate id inside the subtree and against the document, reserved id, duplicate interaction id, unknown child, existing node as a child, child listed twice, a cycle, an orphan descendant, a nested artboard, `maskId` outside the subtree, `masterId` to a non-master, override key outside the subtree, missing resource, parent inside an instance, master with instances, a `repeatGrid` parent, a wrong operand under a `booleanGroup`, a master inside a repeat grid (`master_nested`), and an instance that doesn't mirror its master. Each one leaves the state unchanged.
+- **Property:** an `insertSubtree` step (weight 3) in `arbStep`/`resolveStep` that inserts a deep copy (`copySubtree` in `@bp/commands/testing`) of a random `editable` subtree with fresh ids (via an id map, as `materializeInstance` does) into an editable container, or the page for an artboard. A fixed-seed check asserts that every such insert succeeds and that copies of artboards, groups, masters, instances, grids and boolean groups are reached.
+- **Subtree insert:** success with a group, mask, stack `gaps`, and an instance materialized with `materializeInstance` (selection is the root, undo restores). One rejection per code: duplicate id inside the subtree and against the document, reserved id, duplicate interaction id, unknown child, existing node as a child, child listed twice, a cycle, an orphan descendant, a nested artboard, `maskId` outside the subtree, `masterId` to a non-master, override key outside the subtree, missing resource, parent inside an instance, master with instances, a `repeatGrid` parent, a wrong operand under a `booleanGroup`, a master inside a repeat grid (`master_nested`), and an instance that doesn't mirror its master. Each one leaves the state unchanged. Also: a copy of every container in `sampleDocument`, inserts into a master without instances and into a grid's template cell, deep ancestor chains, an instance with more copies than the targeted parent lookups, `symbol_cycle`, `source_outside_instance`, `source_not_in_master`, `gaps_length_mismatch`, `run_length_mismatch`, and a `__proto__` key in `pluginData`.
+- **Model:** `checkInserted` runs the rows on the given nodes only and scopes the symbol checks; `createLazyCheckContext` gives the same answers as `createCheckContext` on generated documents and on documents with orphans, cycles and two parents.
+- **Benchmark:** `packages/commands/src/builtins/insert.bench.ts` (1k-node subtree into 10k nodes under 16 ms, into a page-level artboard and into a nested group; `isArgs` without a budget).
 
 ## Consequences and risks
 
 - **Divergence from XD (needs Lance):** BP rejects deleting a copy inside an instance and deleting a master that has instances. XD allows both. Matching XD needs a schema change: removed-copy records on instances, and a master that can live off-canvas or be regenerated. That's an ADR 0002 amendment with a migration, so it's deferred.
-- Delete and insert scan the whole document (O(n)). If #55 benchmarks fail, keep a parent index in the editor, derived from patches.
+- Delete scans the whole document (O(n)); insert scans it when the parent is below a page-level node or a master is involved. If #55 benchmarks fail, keep a parent index in the editor, derived from patches.
 - `RefField` gains a required field, a source-compatible change only for code that builds rows; the file format is unaffected.
