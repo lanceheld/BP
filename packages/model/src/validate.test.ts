@@ -1203,3 +1203,28 @@ describe('createLazyCheckContext', () => {
     expect(lazy.nearest('n17', 'symbolInstance')).toBe('n15');
   });
 });
+
+describe('RESOURCE_FIELDS rows', () => {
+  it('only use hasNode and nodeAt (node.insert runs them before the subtree is placed)', () => {
+    const doc: Raw = sampleDocument();
+    node(doc, 'n12').states[1].overrides.n13.resourceId = 'a'.repeat(64);
+    node(doc, 'n12').states[1].overrides.n14 = {
+      fills: [{ type: 'image', visible: true, resourceId: 'a'.repeat(64), scaleMode: 'cover' }],
+    };
+    const full = createCheckContext(doc);
+    const noTree = () => {
+      throw new Error('tree query');
+    };
+    const lookupOnly = {
+      hasNode: full.hasNode,
+      nodeAt: full.nodeAt,
+      reached: noTree,
+      isDescendant: noTree,
+      nearest: noTree,
+    };
+    const refs = Object.values(doc.nodes as Record<string, Node>).flatMap((n) =>
+      RESOURCE_FIELDS.flatMap((row) => row.collect(n, lookupOnly)),
+    );
+    expect(refs.length).toBeGreaterThan(5);
+  });
+});

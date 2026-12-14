@@ -180,25 +180,33 @@ function checkRefs(doc: BpDocument, subtree: ReadonlyMap<NodeId, Node>): void {
 const TARGETED_LOOKUPS = 8;
 
 /**
- * Each listed node's parent (page roots: `null`), filled lazily. Page roots and the inserted
- * subtree are known up front. The first {@link TARGETED_LOOKUPS} other lookups search the
- * nodes for the container that lists the id (native `includes`, stopping at the first match, no
- * map building); after that, one scan records every parent (O(n)). The ancestors of a parent need a few lookups; a subtree with copies of a
- * master (`source_not_in_master` looks up each source) needs the scan. The document is valid, so
- * every node has one parent and this is the map {@link checkInserted} would build.
+ * Each listed node's parent (page roots: `null`), filled lazily. Page roots, the inserted subtree
+ * and the subtrees of masters the subtree instantiates ({@link seedSubtree}) are known up front.
+ * Other lookups search the containers top-down, one depth level at a time (native `includes`),
+ * so a node near the page roots, like most parents and masters, is found after reading only the
+ * levels above it; levels are kept for later lookups. After {@link TARGETED_LOOKUPS} searches,
+ * every level is read once and every parent recorded (O(n)). The document was valid before the
+ * insert, so every node has one parent and this is the map {@link checkInserted} would build.
  */
 class Parents implements ParentLookup {
   private readonly known = new Map<NodeId, NodeId | null>();
-  private all: Node[] | undefined;
+  /** Containers by depth: page roots first. Grown on demand; empty last level = done. */
+  private readonly levels: Container[][] = [];
   private lookups = 0;
   private scanned = false;
 
   constructor(private readonly doc: BpDocument) {
+    const roots: Container[] = [];
     for (const page of doc.pages) {
       for (const id of page.children) {
         this.known.set(id, null);
+        const node = ownNode(doc.nodes, id);
+        if (node !== undefined && isContainer(node)) {
+          roots.push(node);
+        }
       }
     }
+    this.levels.push(roots);
   }
 
   get(id: NodeId): NodeId | null | undefined {
@@ -206,32 +214,73 @@ class Parents implements ParentLookup {
     if (parent !== undefined || this.scanned) {
       return parent;
     }
-    const { nodes } = this.doc;
     if (++this.lookups > TARGETED_LOOKUPS) {
       this.scanned = true;
-      for (const key of Object.keys(nodes)) {
-        const node = nodes[key] as Node;
-        if (isContainer(node)) {
-          for (const child of node.children) {
+      for (let depth = 0; this.level(depth) !== undefined; depth++) {
+        for (const container of this.level(depth) as Container[]) {
+          for (const child of container.children) {
             if (!this.known.has(child)) {
-              this.known.set(child, key);
+              this.known.set(child, container.id);
             }
           }
         }
       }
       return this.known.get(id);
     }
-    this.all ??= Object.values(nodes); // a valid document: each node's id is its key
-    const found = this.all.find((node) => isContainer(node) && node.children.includes(id))?.id;
-    if (found !== undefined) {
-      this.known.set(id, found);
+    for (let depth = 0; this.level(depth) !== undefined; depth++) {
+      const found = (this.level(depth) as Container[]).find((container) => container.children.includes(id));
+      if (found !== undefined) {
+        this.known.set(id, found.id);
+        return found.id;
+      }
     }
-    return found;
+    return undefined;
+  }
+
+  /** The containers at `depth` (computed from the level above), or undefined below the deepest. */
+  private level(depth: number): Container[] | undefined {
+    while (this.levels.length <= depth) {
+      const above = this.levels[this.levels.length - 1] as Container[];
+      if (above.length === 0) {
+        return undefined;
+      }
+      const next: Container[] = [];
+      for (const container of above) {
+        for (const child of container.children) {
+          const node = ownNode(this.doc.nodes, child);
+          if (node !== undefined && isContainer(node)) {
+            next.push(node);
+          }
+        }
+      }
+      this.levels.push(next);
+    }
+    const level = this.levels[depth] as Container[];
+    return level.length > 0 ? level : undefined;
   }
 
   /** Records a parent the document doesn't have yet (the inserted nodes). */
   set(id: NodeId, parent: NodeId | null): void {
     this.known.set(id, parent);
+  }
+
+  /**
+   * Records the parents inside the document node `rootId`, walking down (O(its size)). Used for
+   * the masters of inserted instances, whose nodes `source_not_in_master` looks up.
+   */
+  seedSubtree(rootId: NodeId): void {
+    const stack = [rootId];
+    while (stack.length > 0) {
+      const node = ownNode(this.doc.nodes, stack.pop() as NodeId);
+      if (node !== undefined && isContainer(node)) {
+        for (const child of node.children) {
+          if (!this.known.has(child)) {
+            this.known.set(child, node.id);
+            stack.push(child);
+          }
+        }
+      }
+    }
   }
 }
 
@@ -273,10 +322,7 @@ function checkParent(
         );
       }
       if (ancestor.type === 'symbolMaster') {
-        const used = Object.keys(doc.nodes).find((key) => {
-          const n = doc.nodes[key] as Node;
-          return n.type === 'symbolInstance' && n.masterId === id;
-        });
+        const used = Object.values(doc.nodes).find((n) => n.type === 'symbolInstance' && n.masterId === id)?.id;
         if (used !== undefined) {
           fail('master_in_use', `main component "${id}" has instances (such as "${used}"); they would no longer match`);
         }
@@ -296,6 +342,10 @@ function checkParent(
  * check runs before the draft is touched (ids, tree shape, references, parent), except the
  * context-dependent rows ({@link checkInserted}), which run on the placed subtree and throw, so the
  * producer discards the draft. Shared by `node.insert` and, later, paste and duplicate.
+ *
+ * Reads the document with `current(draft)`, which is O(1) only while the draft is unmodified
+ * (Immer returns the base). Called after other mutations in the same producer, or several times
+ * in one, each call copies the document: batch into one subtree, or insert first.
  */
 export function insertSubtree(draft: Draft<BpDocument>, args: InsertArgs, ctx: CommandContext): void {
   const { parentId, index, node: root, descendants = [] } = args;
@@ -344,7 +394,24 @@ export function insertSubtree(draft: Draft<BpDocument>, args: InsertArgs, ctx: C
     nodes: overlay(doc.nodes, changed),
     pages: page ? doc.pages.map((p) => (p.id === parentId ? now : p)) : doc.pages,
   };
-  const issue = checkInserted(view, placed, parentOf)[0];
+  // Step 4 rejected any master ancestor with instances, and inserted masters are new, so the only
+  // instances of an affected master are inserted ones. This avoids an O(n) scan of the view.
+  const instancesOf = new Map<NodeId, NodeId[]>();
+  for (const clone of clones.values()) {
+    if (clone.type === 'symbolInstance') {
+      const list = instancesOf.get(clone.masterId);
+      if (list === undefined) {
+        instancesOf.set(clone.masterId, [clone.id]);
+        parentOf.seedSubtree(clone.masterId); // its copies' sources are looked up
+      } else {
+        list.push(clone.id);
+      }
+    }
+  }
+  const issue = checkInserted(view, placed, {
+    parentOf,
+    instancesOf: (masterId) => instancesOf.get(masterId) ?? [],
+  })[0];
   if (issue !== undefined) {
     fail(issue.code, `${issue.message} (at ${issue.path})`);
   }

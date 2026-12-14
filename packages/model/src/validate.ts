@@ -272,6 +272,10 @@ export interface ResourceRef {
 /** One row of {@link RESOURCE_FIELDS}. */
 export interface ResourceField {
   field: string;
+  /**
+   * May only call `ctx.hasNode` and `ctx.nodeAt`: `node.insert` runs these rows before the
+   * subtree is placed, with a context that has no tree queries (a test pins this).
+   */
   collect(node: Node, ctx: CheckContext): ResourceRef[];
 }
 
@@ -708,19 +712,6 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
       }
       interactionIds.add(it.id);
     });
-    if (node.type === 'symbolMaster') {
-      const stateIds = new Set<string>();
-      node.states.forEach((state, i) => {
-        if (stateIds.has(state.id)) {
-          issues.add(
-            ['nodes', key, 'states', i, 'id'],
-            'duplicate_id',
-            `state id "${state.id}" is used more than once in this master`,
-          );
-        }
-        stateIds.add(state.id);
-      });
-    }
   }
 
   const assetIds = new Set<string>();
@@ -855,8 +846,25 @@ export function checkReferences(doc: BpDocument): ValidationIssue[] {
   return issues.list;
 }
 
-/** Text run lengths and gradient stop order: rules about one node's own values. */
+/**
+ * Rules about one node's own values, shared by {@link checkReferences} and {@link checkInserted}:
+ * unique state ids within a master, text run lengths and gradient stop order. A new per-node rule
+ * goes here so inserts check it too.
+ */
 function checkContent(key: string, node: Node, issues: Issues): void {
+  if (node.type === 'symbolMaster') {
+    const stateIds = new Set<string>();
+    node.states.forEach((state, i) => {
+      if (stateIds.has(state.id)) {
+        issues.add(
+          ['nodes', key, 'states', i, 'id'],
+          'duplicate_id',
+          `state id "${state.id}" is used more than once in this master`,
+        );
+      }
+      stateIds.add(state.id);
+    });
+  }
   if (node.type === 'text') {
     const sum = node.runs.reduce((acc, run) => acc + run.length, 0);
     if (sum !== node.text.length) {
@@ -895,9 +903,22 @@ function checkContent(key: string, node: Node, issues: Issues): void {
   }
 }
 
+/** Answers the caller of {@link checkInserted} already has, so it can skip O(n) scans. */
+export interface CheckInsertedHints {
+  /** Each node's parent in `doc`; built in one O(n) scan if omitted. */
+  parentOf?: ParentLookup;
+  /**
+   * Every instance in `doc` of a master that is an inserted node or the nearest master of one
+   * (for an insert: the inserted instances of it, since a master with other instances can't take
+   * an insert). Found with one O(n) scan of `doc.nodes` if omitted.
+   */
+  instancesOf?: (masterId: string) => Iterable<string>;
+}
+
 /**
  * The context-dependent rules for nodes just added to a document that was valid before (ADR 0011
- * §3 step 5): {@link PLACEMENT_CHECKS}, text runs and gradient stops on `nodeIds` (pass the
+ * §3 step 5): {@link PLACEMENT_CHECKS} and the per-node content rules (state ids, text runs,
+ * gradient stops) on `nodeIds` (pass the
  * inserted nodes and their parent), then `symbol_cycle` and `instance_structure_mismatch` for the
  * masters and instances they can affect: inserted ones, the nearest master of each node and every
  * instance around it. A node in `nodeIds` that is not reachable from a page is reported as
@@ -906,12 +927,17 @@ function checkContent(key: string, node: Node, issues: Issues): void {
  *
  * Same answers as {@link createCheckContext}, but the context is lazy
  * ({@link createLazyCheckContext}): one O(n) scan for each node's first-listed parent (skipped
- * when the caller passes `parentOf` for `doc`), then memoized walks up the ancestors.
- * The symbol checks walk only the affected masters, plus one O(n) scan for their instances when
- * a master is affected. No full DFS.
+ * with `hints.parentOf`), then memoized walks up the ancestors. The symbol checks walk only the
+ * affected masters, plus one O(n) scan for their instances when a master is affected (skipped
+ * with `hints.instancesOf`). No full DFS.
  */
-export function checkInserted(doc: BpDocument, nodeIds: Iterable<string>, parentOf?: ParentLookup): ValidationIssue[] {
+export function checkInserted(
+  doc: BpDocument,
+  nodeIds: Iterable<string>,
+  hints: CheckInsertedHints = {},
+): ValidationIssue[] {
   const issues = new Issues();
+  const parentOf = hints.parentOf ?? firstParents(doc);
   const ctx = createLazyCheckContext(doc, parentOf);
   const masters = new Set<string>();
   const instances = new Set<string>();
@@ -948,7 +974,7 @@ export function checkInserted(doc: BpDocument, nodeIds: Iterable<string>, parent
       instances.add(i);
     }
   }
-  checkSymbols(doc.nodes, ctx, issues, { masters, instances });
+  checkSymbols(doc.nodes, ctx, issues, { masters, instances, parentOf, instancesOf: hints.instancesOf });
   return issues.list;
 }
 
@@ -1120,6 +1146,8 @@ function buildContext(
 /**
  * Each listed node's first parent (pages first, then containers in key order); `null` for a page
  * root, undefined for a node no page or container lists. A `Map` works; callers may fill it lazily.
+ * A lookup that returns any listing parent (not necessarily the first) is only equivalent when
+ * every node has one parent, that is, for a document that was valid before the change.
  */
 export interface ParentLookup {
   get(id: string): string | null | undefined;
@@ -1131,6 +1159,10 @@ interface SymbolScope {
   masters: ReadonlySet<string>;
   /** Instances compared with their masters (besides the instances of {@link masters}). */
   instances: ReadonlySet<string>;
+  /** Each node's first parent, the map the context was built from. */
+  parentOf: ParentLookup;
+  /** The instances of a master in {@link masters}; a scan of every node if omitted. */
+  instancesOf?: (masterId: string) => Iterable<string>;
 }
 
 /**
@@ -1147,7 +1179,9 @@ function checkSymbols(nodes: BpDocument['nodes'], ctx: CheckContext, issues: Iss
       : undefined;
 
   const edges =
-    scope === undefined ? allSymbolEdges(nodes, ctx, masterIdOf) : symbolEdgesFrom(scope.masters, ctx, masterIdOf);
+    scope === undefined
+      ? allSymbolEdges(nodes, ctx, masterIdOf)
+      : symbolEdgesFrom(scope.masters, ctx, scope.parentOf, masterIdOf);
   const onCycle = nodesOnCycles(edges);
   for (const key of scope === undefined ? Object.keys(nodes) : scope.masters) {
     if (onCycle.has(key)) {
@@ -1202,6 +1236,7 @@ function allSymbolEdges(
 function symbolEdgesFrom(
   masters: Iterable<string>,
   ctx: CheckContext,
+  parentOf: ParentLookup,
   masterIdOf: (node: Node) => string | undefined,
 ): Map<string, string[]> {
   const edges = new Map<string, string[]>();
@@ -1216,12 +1251,14 @@ function symbolEdgesFrom(
     const seen = new Set<string>([master]);
     const stack = [master];
     while (stack.length > 0) {
-      const node = ctx.nodeAt(stack.pop() as string);
+      const at = stack.pop() as string;
+      const node = ctx.nodeAt(at);
       if (!isContainer(node)) {
         continue;
       }
       for (const id of node.children) {
-        if (seen.has(id) || !ctx.hasNode(id) || !ctx.isDescendant(id, master)) {
+        // Walking down from a reached master: a child is in its subtree when this is its first parent.
+        if (seen.has(id) || !ctx.hasNode(id) || parentOf.get(id) !== at) {
           continue;
         }
         seen.add(id);
@@ -1237,10 +1274,19 @@ function symbolEdgesFrom(
   return edges;
 }
 
-/** `scope.instances` plus every instance of `scope.masters` (one O(n) scan, only if there are masters). */
+/**
+ * `scope.instances` plus every instance of `scope.masters`: from `scope.instancesOf`, or one O(n)
+ * scan (only if there are masters).
+ */
 function scopedInstances(nodes: BpDocument['nodes'], scope: SymbolScope): string[] {
   const out = new Set(scope.instances);
-  if (scope.masters.size > 0) {
+  if (scope.instancesOf !== undefined) {
+    for (const master of scope.masters) {
+      for (const id of scope.instancesOf(master)) {
+        out.add(id);
+      }
+    }
+  } else if (scope.masters.size > 0) {
     for (const key of Object.keys(nodes)) {
       const node = nodes[key] as Node;
       if (node.type === 'symbolInstance' && scope.masters.has(node.masterId)) {

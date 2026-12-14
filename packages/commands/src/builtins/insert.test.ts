@@ -2,6 +2,7 @@ import {
   createNode,
   DEFAULT_CHARACTER_STYLE,
   materializeInstance,
+  PLACEMENT_CHECKS,
   sequentialIds,
   validateDocument,
   type BpDocument,
@@ -371,6 +372,238 @@ describe('node.insert with a subtree: one rejection per code, state unchanged', 
       { parentId: 'n1', node: g(['a']), descendants: [rect('a'), null] },
     ]) {
       expect(rejected(doc, args)).toBe('invalid_args');
+    }
+  });
+});
+
+describe('node.insert: reserved ids, existing targets and empty stacks (review round 1)', () => {
+  it('rejects "__proto__" as the root, a descendant or a listed child (invalid_args), state unchanged', () => {
+    const doc = sampleDocument();
+    const proto = rect('__proto__');
+    expect(Object.hasOwn(proto, 'id') && proto.id).toBe('__proto__');
+    expect(rejected(doc, { parentId: 'n1', node: proto })).toBe('invalid_args');
+    expect(rejected(doc, { parentId: 'n1', node: group('g', ['__proto__']), descendants: [proto] })).toBe(
+      'invalid_args',
+    );
+    // A listed child that no given node has is not in the subtree at all (§3 step 2).
+    expect(rejected(doc, { parentId: 'n1', node: group('g', ['__proto__']) })).toBe('dangling_ref');
+    // The same through untrusted JSON, where "__proto__" is an own key of the parsed object.
+    const parsed = JSON.parse(JSON.stringify({ parentId: 'n1', node: proto })) as unknown;
+    expect(rejected(doc, parsed)).toBe('invalid_args');
+    expect(({} as { id?: string }).id).toBeUndefined();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+
+  it('descendants may wire to existing nodes (destinationId to an artboard, scrollTo any node)', () => {
+    const scroll = {
+      id: 'x2',
+      trigger: { type: 'tap' as const },
+      action: { type: 'scrollTo' as const, destinationId: 'n2' },
+    };
+    const args = {
+      parentId: 'n8',
+      node: group('g', ['a', 'b'], { maskId: 'a' }),
+      descendants: [rect('a', { interactions: [tap('x1', 'n1')] }), rect('b', { interactions: [scroll] })],
+    };
+    const after = expectInsert(sampleDocument(), args);
+    expect(node<'rectangle'>(after, 'a').interactions?.[0]?.action).toMatchObject({ destinationId: 'n1' });
+    expect(node<'rectangle'>(after, 'b').interactions?.[0]?.action).toMatchObject({ destinationId: 'n2' });
+    expect(node<'group'>(after, 'g').maskId).toBe('a');
+  });
+
+  it('stack gaps: a parent with gaps: [] and no children, then one child (index 0 and end)', () => {
+    const doc = sampleDocument();
+    const stack = { stack: { axis: 'vertical' as const, spacing: 6, gaps: [] } };
+    doc.nodes.s = group('s', [], { layout: stack });
+    node<'artboard'>(doc, 'n8').children.push('s');
+    expect(validateDocument(doc).ok).toBe(true);
+    const gaps = (after: BpDocument) => node<'group'>(after, 's').layout?.stack?.gaps;
+    expect(gaps(expectInsert(doc, { parentId: 's', index: 0, node: rect('a') }))).toEqual([]);
+    const one = expectInsert(doc, { parentId: 's', node: rect('a') });
+    expect(gaps(one)).toEqual([]);
+    expect(gaps(expectInsert(one, { parentId: 's', index: 0, node: rect('b') }))).toEqual([6]);
+    expect(gaps(expectInsert(one, { parentId: 's', node: rect('b') }))).toEqual([6]);
+  });
+
+  it('rejects a master whose states repeat an id (duplicate_id)', () => {
+    const master = createNode('symbolMaster', { id: 'mm', children: ['a'] }, () => 'mm');
+    master.states.push({ id: master.defaultStateId, name: 'Again', overrides: {} });
+    expect(rejected(sampleDocument(), { parentId: 'p1', node: master, descendants: [rect('a')] })).toBe('duplicate_id');
+  });
+});
+
+describe('node.insert reaches every per-node rule the validator runs', () => {
+  const stops = [
+    { offset: 1, color: '#000000ff' },
+    { offset: 0, color: '#ffffffff' },
+  ];
+  const linear = {
+    type: 'linear' as const,
+    visible: true,
+    start: [0, 0] as [number, number],
+    end: [1, 1] as [number, number],
+    stops,
+  };
+  const grid = (props: object) =>
+    createNode('repeatGrid', { id: 'rg', children: ['cell'], columns: 2, rows: 1, ...props }, () => 'rg');
+  const masterWith = (props: object) => createNode('symbolMaster', { id: 'mm', children: ['a'], ...props }, () => 'mm');
+  /** Each fixture: the code, then insert args whose subtree breaks only that rule. */
+  const fixtures: [string, () => InsertArgs][] = [
+    [
+      'viewport_height_out_of_range',
+      () => ({
+        parentId: 'p1',
+        node: createNode('artboard', { id: 'ab', height: 100, viewportHeight: 200 }, () => 'ab'),
+      }),
+    ],
+    ['mask_not_child', () => ({ parentId: 'n1', node: group('g', ['a'], { maskId: 'n2' }), descendants: [rect('a')] })],
+    [
+      'gaps_length_mismatch',
+      () => ({
+        parentId: 'n1',
+        node: group('g', ['a', 'b'], { layout: { stack: { axis: 'vertical', spacing: 4, gaps: [] } } }),
+        descendants: [rect('a'), rect('b')],
+      }),
+    ],
+    ['child_type_not_allowed', () => ({ parentId: 'n23', node: text('t') })],
+    [
+      'grid_too_large',
+      () => ({ parentId: 'n1', node: grid({ columns: 200, rows: 100 }), descendants: [group('cell', [])] }),
+    ],
+    [
+      'cell_out_of_range',
+      () => ({
+        parentId: 'n1',
+        node: grid({ overrides: { '5,0': { cell: { text: 'x' } } } }),
+        descendants: [group('cell', [])],
+      }),
+    ],
+    [
+      'override_target_outside',
+      () => {
+        const m = masterWith({});
+        m.states.push({ id: 'h', name: 'Hover', overrides: { n2: { opacity: 0.5 } } });
+        return { parentId: 'n1', node: m, descendants: [rect('a')] };
+      },
+    ],
+    [
+      'override_not_applicable',
+      () => ({
+        parentId: 'n1',
+        node: grid({ overrides: { '1,0': { a: { text: 'x' } } } }),
+        descendants: [group('cell', ['a']), rect('a')],
+      }),
+    ],
+    ['unknown_state', () => ({ parentId: 'n1', ...instanceOf(sampleDocument(), 'n12', 'u', 'nope') })],
+    [
+      'default_state_overridden',
+      () => {
+        const m = masterWith({});
+        m.states[0]!.overrides = { a: { opacity: 0.5 } };
+        return { parentId: 'n1', node: m, descendants: [rect('a')] };
+      },
+    ],
+    ['master_nested', () => ({ parentId: 'n19', node: createNode('symbolMaster', { id: 'mm' }, () => 'mm') })],
+    ['source_outside_instance', () => ({ parentId: 'n1', node: rect('r', { sourceId: 'n13' }) })],
+    [
+      'source_not_in_master',
+      () => {
+        const u = instanceOf(sampleDocument(), 'n12', 'u');
+        u.descendants[0]!.sourceId = 'n2';
+        return { parentId: 'n1', ...u };
+      },
+    ],
+    [
+      'duplicate_id',
+      () => {
+        const m = masterWith({});
+        m.states.push({ id: m.defaultStateId, name: 'Again', overrides: {} });
+        return { parentId: 'n1', node: m, descendants: [rect('a')] };
+      },
+    ],
+    [
+      'run_length_mismatch',
+      () => ({
+        parentId: 'n1',
+        node: createNode(
+          'text',
+          { id: 't', text: 'Hello', runs: [{ length: 2, style: DEFAULT_CHARACTER_STYLE }] },
+          () => 't',
+        ),
+      }),
+    ],
+    ['stops_unsorted', () => ({ parentId: 'n1', node: rect('r', { fills: [linear] }) })],
+    [
+      'stops_unsorted',
+      () => ({
+        parentId: 'n1',
+        node: rect('r', {
+          strokes: [
+            {
+              visible: true,
+              paint: linear,
+              width: 1,
+              align: 'center',
+              cap: 'butt',
+              join: 'miter',
+              miterLimit: 4,
+              dash: [],
+              dashOffset: 0,
+            },
+          ],
+        }),
+      }),
+    ],
+    [
+      'stops_unsorted',
+      () => {
+        const m = masterWith({});
+        m.states.push({ id: 'h', name: 'Hover', overrides: { a: { fills: [linear] } } });
+        return { parentId: 'n1', node: m, descendants: [rect('a')] };
+      },
+    ],
+    [
+      'missing_resource',
+      () => ({ parentId: 'n1', node: createNode('image', { id: 'im', resourceId: 'f'.repeat(64) }, () => 'im') }),
+    ],
+    [
+      'wrong_resource_kind',
+      () => ({
+        parentId: 'n1',
+        node: createNode('image', { id: 'im', resourceId: SAMPLE_VIDEO_RESOURCE_ID }, () => 'im'),
+      }),
+    ],
+  ];
+
+  /** `doc` with the subtree placed by hand, as if the insert had no checks. */
+  function placed(args: InsertArgs): BpDocument {
+    const doc = sampleDocument();
+    for (const n of [args.node, ...(args.descendants ?? [])]) {
+      doc.nodes[n.id] = clone(n);
+    }
+    const parent =
+      doc.pages.find((p) => p.id === args.parentId) ?? (doc.nodes[args.parentId] as unknown as { children: string[] });
+    parent.children.push(args.node.id);
+    return doc;
+  }
+
+  it.each(fixtures)('%s: the validator flags it and the insert is refused with the same code', (code, make) => {
+    const result = validateDocument(placed(make()));
+    expect(result.ok ? [] : result.issues.map((i) => i.code)).toContain(code);
+    expect(rejected(sampleDocument(), make())).toBe(code);
+  });
+
+  it('the fixtures cover every placement row and every per-node content and resource code', () => {
+    const covered = new Set(fixtures.map(([code]) => code));
+    const perNode = [
+      'duplicate_id',
+      'run_length_mismatch',
+      'stops_unsorted',
+      'missing_resource',
+      'wrong_resource_kind',
+    ];
+    for (const code of [...PLACEMENT_CHECKS.map((row) => row.code), ...perNode]) {
+      expect(covered).toContain(code);
     }
   });
 });

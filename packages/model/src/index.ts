@@ -13,6 +13,7 @@ export {
   toPointer,
   validateDocument,
   type CheckContext,
+  type CheckInsertedHints,
   type DocCheck,
   type DocRefField,
   type ParentLookup,

@@ -3,7 +3,7 @@
 // command and patch generation (what dispatch does with `validate: 'off'`), on a frozen document as the editor keeps
 // it. `isArgs` (schema parsing of every node, which dispatch runs first) is measured separately, without a budget.
 // Inserting into a page-level artboard needs no parent scan; inserting deeper scans every container once (O(n)).
-import { createDocument, createNode, sequentialIds, type BpDocument, type Node } from '@bp/model';
+import { createDocument, createNode, materializeInstance, sequentialIds, type BpDocument, type Node } from '@bp/model';
 import { enablePatches, freeze, produceWithPatches } from 'immer';
 import { describe, expect, test, type TestContext } from 'vitest';
 import { emptySelection } from '../selection';
@@ -31,11 +31,21 @@ function scene(artboards: number, perBoard: number): BpDocument {
       artboard.children.push(rect.id);
     }
   }
-  // A group at the end of the last artboard (the last container a parent search reaches), to insert below a
-  // non-root parent.
+  // At the end of the last artboard (the last container a parent search reaches), to insert below a non-root
+  // parent: a group `deep`, a master `dm` without instances, and a master `bm` with 100 rectangles to instantiate.
+  const last = doc.nodes[page.children[page.children.length - 1] as string] as { children: string[] };
   const group = createNode('group', {}, () => 'deep');
-  doc.nodes[group.id] = group;
-  (doc.nodes[page.children[page.children.length - 1] as string] as { children: string[] }).children.push(group.id);
+  const empty = createNode('symbolMaster', {}, () => 'dm');
+  const big = createNode('symbolMaster', {}, () => 'bm');
+  for (let i = 0; i < 100; i += 1) {
+    const rect = createNode('rectangle', { width: 10, height: 10 }, () => `bm${i}`);
+    doc.nodes[rect.id] = rect;
+    big.children.push(rect.id);
+  }
+  for (const node of [group, empty, big]) {
+    doc.nodes[node.id] = node;
+    last.children.push(node.id);
+  }
   return freeze(doc, true);
 }
 
@@ -57,6 +67,22 @@ function subtree(groups: number, perGroup: number): InsertArgs {
   return { parentId: 'n1', node: root, descendants };
 }
 
+/**
+ * 1,000 nodes: a group holding an instance of `bm` (1 + 100 copies) and 8 groups of 111 rectangles, plus 2
+ * rectangles. Its copies make `source_not_in_master` look up every source, which forces the full parent scan.
+ */
+function subtreeWithInstance(doc: BpDocument): InsertArgs {
+  const args = subtree(8, 111);
+  const master = doc.nodes.bm as Extract<Node, { type: 'symbolMaster' }>;
+  const instance = createNode('symbolInstance', { masterId: 'bm', stateId: master.defaultStateId }, () => 'inst');
+  const { children, nodes } = materializeInstance(doc, 'bm', 'inst', (id) => `inst_${id}`);
+  instance.children = children;
+  const extra = [0, 1].map((i) => createNode('rectangle', { width: 10, height: 10 }, () => `extra${i}`));
+  (args.node as { children: string[] }).children.push('inst', ...extra.map((n) => n.id));
+  args.descendants = [...(args.descendants ?? []), instance, ...Object.values(nodes), ...extra];
+  return args;
+}
+
 /** Runs the command; returns the number of patches (a sanity check that something was inserted). */
 function insert(doc: BpDocument, args: InsertArgs): number {
   const selection = emptySelection(doc);
@@ -72,11 +98,11 @@ async function measure(name: string, fn: () => unknown, bench: BenchFn): Promise
 }
 
 describe('node.insert, 10k nodes', () => {
-  const doc = scene(100, 99); // 100 artboards + 9,900 rectangles + 1 group
+  const doc = scene(100, 99); // 100 artboards + 9,900 rectangles, plus deep, dm, bm and bm's 100 rectangles
   const args = subtree(9, 110); // 1 + 9 × 111 = 1,000 nodes
 
   test('1k-node subtree into an artboard of a 10k-node document (budget 16 ms)', async ({ bench }) => {
-    expect(Object.keys(doc.nodes)).toHaveLength(10_001);
+    expect(Object.keys(doc.nodes)).toHaveLength(10_103);
     expect(1 + (args.descendants?.length ?? 0)).toBe(1_000);
     expect(insert(doc, args)).toBe(1_001); // 1,000 node adds + the parent's children
     await measure('1k-node subtree into a 10k-node document', () => insert(doc, args), bench);
@@ -86,6 +112,21 @@ describe('node.insert, 10k nodes', () => {
     const deep = { ...args, parentId: 'deep' };
     expect(insert(doc, deep)).toBe(1_001);
     await measure('1k-node subtree into a nested group', () => insert(doc, deep), bench);
+  });
+
+  test('1k-node subtree into a master without instances, inside the last artboard (budget 16 ms)', async ({
+    bench,
+  }) => {
+    const intoMaster = { ...args, parentId: 'dm' };
+    expect(insert(doc, intoMaster)).toBe(1_001);
+    await measure('1k-node subtree into a master without instances', () => insert(doc, intoMaster), bench);
+  });
+
+  test('1k-node subtree containing an instance with 100 copies (budget 16 ms)', async ({ bench }) => {
+    const withInstance = subtreeWithInstance(doc);
+    expect(1 + (withInstance.descendants?.length ?? 0)).toBe(1_000);
+    expect(insert(doc, withInstance)).toBe(1_001);
+    await measure('1k-node subtree containing an instance', () => insert(doc, withInstance), bench);
   });
 
   test('isArgs for the 1k-node subtree (no budget)', async ({ bench }) => {
