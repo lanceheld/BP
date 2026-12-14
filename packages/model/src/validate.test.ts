@@ -1019,6 +1019,33 @@ describe('table-driven reference checks', () => {
     expect(DOC_CHECKS.map((c) => c.code)).toEqual(['duplicate_flow_start']);
   });
 
+  it('gives every node and document reference row a delete policy (ADR 0011 §2)', () => {
+    expect(Object.fromEntries([...REF_FIELDS, ...DOC_REF_FIELDS].map((r) => [r.field, r.onDelete]))).toEqual({
+      maskId: { kind: 'remove', depth: 1 },
+      destinationId: { kind: 'remove', depth: 2 },
+      masterId: { kind: 'reject', code: 'master_in_use' },
+      sourceId: { kind: 'deleteOwner' },
+      states: { kind: 'remove', depth: 4 },
+      overridden: { kind: 'remove', depth: 2 },
+      overrides: { kind: 'remove', depth: 3, pruneEmpty: true },
+      homeArtboardId: { kind: 'remove', depth: 1 },
+      flows: { kind: 'remove', depth: 2 },
+      components: { kind: 'remove', depth: 3 },
+    });
+    // A `remove` depth must fit inside every path the row collects (sampleDocument has each kind).
+    const doc = sampleDocument();
+    const paths = [
+      ...REF_FIELDS.flatMap((r) => Object.values(doc.nodes).flatMap((n) => r.collect(n).map((ref) => [r, ref.path]))),
+      ...DOC_REF_FIELDS.flatMap((r) => r.collect(doc).map((ref) => [r, ref.path])),
+    ] as [{ field: string; onDelete: { kind: string; depth?: number } }, unknown[]][];
+    expect(new Set(paths.map(([r]) => r.field)).size).toBe(REF_FIELDS.length + DOC_REF_FIELDS.length);
+    const misfits = paths.filter(
+      ([row, path]) =>
+        row.onDelete.kind === 'remove' && !((row.onDelete.depth ?? 0) > 0 && (row.onDelete.depth ?? 0) <= path.length),
+    );
+    expect(misfits).toEqual([]);
+  });
+
   it('RESOURCE_FIELDS gives a state resourceId override the kind of its target', () => {
     const doc = sampleDocument();
     const master = doc.nodes['n12'] as Extract<Node, { type: 'symbolMaster' }>;

@@ -18,6 +18,7 @@ export {
   type PlacementCheck,
   type PlacementProblem,
   type Ref,
+  type RefCleanup,
   type RefField,
   type ResourceField,
   type ResourceRef,
