@@ -36,9 +36,9 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
    - Design is selected on load. In 10a, clicking a tab, or pressing Left/Right/Home/End on one, selects it (automatic activation, see section 6) and only changes which tab has `aria-selected="true"`. This is UI-only state (React state, not in the document model, not persisted). No mode behavior yet: Prototype and Share change nothing else on screen. Real behavior is later work.
 2. Center: document name, a `<span aria-label="Document name">` with default text `Untitled`, 14px regular `--bp-color-text-primary`, centered, single line, ellipsis when truncated, max width 40% of the window (`--bp-size-doc-title-max-width`). Static text in 10a (renaming comes with documents work).
 3. Right zone, right-aligned, gap 8px:
-   - Zoom readout: text `100%` (accessible name `Zoom, 100%` so the value is announced), 14px, in a 56px-wide button-like box (28px high, radius `--bp-radius-md`, right-aligned text with a small down-caret drawn in CSS or the text character; real dropdown is #14). Inert in 10a: `aria-disabled="true"`, not focusable-with-action. It stays in the tab order (focusable) so keyboard users can find it, but does nothing on activation.
-   - Preview button: 28x28, radius 4px, shows a play triangle drawn with a CSS border-triangle or inline SVG (a plain triangle is a generic shape, not a copied asset). `aria-label="Preview"`. Inert (`aria-disabled="true"`), real behavior in #46.
-   - Mobile preview button: 28x28, same treatment, a simple phone outline (CSS rounded rectangle). `aria-label="Preview on device"`. Inert (`aria-disabled="true"`).
+   - Zoom readout: text `100%` (accessible name `Zoom, 100%` so the value is announced), 14px, in a 72px-wide button-like box (`--bp-size-zoom-readout-width`, widened from 56px in 10c to fit the 16px caret icon; 28px high, radius `--bp-radius-md`, right-aligned text with a small down-caret, the `chevron-down` icon; real dropdown is #14). Inert in 10a: `aria-disabled="true"`, not focusable-with-action. It stays in the tab order (focusable) so keyboard users can find it, but does nothing on activation.
+   - Preview button: 28x28, radius 4px, shows a play triangle (the `cmd-preview` icon; a plain triangle is a generic shape, not a copied asset). `aria-label="Preview"`. Inert (`aria-disabled="true"`), real behavior in #46. Icon: `cmd-preview` ([icons.md](icons.md)).
+   - Mobile preview button: 28x28, same treatment, a simple phone outline (the `cmd-preview-device` icon). `aria-label="Preview on device"`. Inert (`aria-disabled="true"`). Icon: `cmd-preview-device` ([icons.md](icons.md)).
    - Inert states: hover background `--bp-color-chrome-hover` only; no pressed state; no pointer cursor change from default.
 
 - Windows hamburger variant at top-left is deferred to 10d (#11).
@@ -162,10 +162,10 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 ## 10. Deferred
 
 - 10b: left panel, specified in section 11.
-- 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes.
+- 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes. Spec: [icons.md](icons.md).
 - 10d: Windows hamburger variant (#11), baseline screenshots at 1440x900.
 - 10e: side-by-side comparison and sign-off (#56).
-- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, 100%` (and `100%`), `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`.
+- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, 100%` (and `100%`), `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`. Icon-button labels come from the tables in [icons.md](icons.md) section 2.
 - Later: zoom dropdown (#14), Preview behavior (#46), mode behaviors, document rename, inspector sections (#20), toolbar tools (#15), dark theme.
 
 ## Needs Lance to check against XD
@@ -191,7 +191,7 @@ Supersedes the 10a statements that the left panel is always hidden. Tokens added
 - Order top to bottom: Assets, Layers, Plugins. Ids `assets`, `layers`, `plugins`.
 - Each button: 40x40 hit area, 32x32 visual (hit area is the button; the visual is a 32x32 box with `--bp-radius-md` centered inside it via padding), `type="button"`. Accessible names: `Assets`, `Layers`, `Plugins` (also `title` for the hover tooltip). `data-testid`: `panel-toggle-assets`, `panel-toggle-layers`, `panel-toggle-plugins`.
 - Semantics: toggle buttons with `aria-pressed="true|false"` and `aria-controls="left-panel"` (give the aside `id="left-panel"`). Not tabs: the panel can be fully closed (a tablist always has a selected tab), they live in the toolbar column, not beside their panel. Each button is its own tab stop (no roving).
-- Temporary glyphs (icons are 10c): a single aria-hidden letter, `A`, `L`, `P`, 14px semibold, centered. 10c replaces the letter with an original SVG; the button, names and test ids do not change.
+- Temporary glyphs (icons are 10c): a single aria-hidden letter, `A`, `L`, `P`, 14px semibold, centered. 10c replaces the letter with an original SVG (`panel-assets`, `panel-layers`, `panel-plugins`, see [icons.md](icons.md)); the button, names and test ids do not change.
 - States (visual box): rest transparent, text `--bp-color-text-secondary`; hover background `--bp-color-chrome-hover`, text primary; pressed (`:active`) background `--bp-color-chrome-pressed`; active-open (`aria-pressed="true"`) background `--bp-color-chrome-raised`, text primary, plus a 2px `--bp-color-accent` indicator bar (a `::before` on the button) on the button's left edge, 32px tall, centered on the button, so it sits 4px in from the toolbar column's edge (the same accent language as the active mode tab; Lance to check the bar position in the side-by-side); focus-visible ring per section 6 with offset `-2px` (inside the 40px hit box so the column does not clip it). Active-open + hover keeps the raised fill. All text pairs pass AA (section 9).
 
 ### 11.2 Behavior

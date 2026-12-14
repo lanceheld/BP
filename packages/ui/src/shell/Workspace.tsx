@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { LeftPanel } from './LeftPanel';
 import { useLeftPanel } from './useLeftPanel';
+import { Icon, type IconId } from '../icons';
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from './leftPanelState';
 
 const MODES = [
@@ -18,7 +19,11 @@ export interface WorkspaceProps {
   documentName?: string;
 }
 
-const PANEL_GLYPHS: Record<PanelId, string> = { assets: 'A', layers: 'L', plugins: 'P' };
+const PANEL_ICONS: Record<PanelId, IconId> = {
+  assets: 'panel-assets',
+  layers: 'panel-layers',
+  plugins: 'panel-plugins',
+};
 
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
 export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProps) {
@@ -90,7 +95,7 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
             data-testid="zoom-readout"
           >
             <span>100%</span>
-            <span className="bp-zoom-caret" aria-hidden="true" />
+            <Icon id="chevron-down" size="sm" />
           </button>
           <button
             type="button"
@@ -99,7 +104,7 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
             className="bp-app-bar-button bp-icon-button"
             data-testid="preview-button"
           >
-            <span className="bp-shape-play" aria-hidden="true" />
+            <Icon id="cmd-preview" />
           </button>
           <button
             type="button"
@@ -108,7 +113,7 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
             className="bp-app-bar-button bp-icon-button"
             data-testid="mobile-preview-button"
           >
-            <span className="bp-shape-phone" aria-hidden="true" />
+            <Icon id="cmd-preview-device" />
           </button>
         </div>
       </header>
@@ -133,8 +138,8 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
               data-testid={`panel-toggle-${id}`}
               onClick={() => panel.togglePanel(id)}
             >
-              <span className="bp-panel-toggle-visual" aria-hidden="true">
-                {PANEL_GLYPHS[id]}
+              <span className="bp-panel-toggle-visual">
+                <Icon id={PANEL_ICONS[id]} />
               </span>
             </button>
           ))}

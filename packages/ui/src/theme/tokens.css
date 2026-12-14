@@ -87,9 +87,12 @@
   --bp-size-panel-toggle-hit: 40px;
   --bp-size-panel-toggle-visual: 32px;
   --bp-size-panel-toggle-indicator: 2px; /* active-open bar on the column edge */
+  --bp-size-icon-sm: 16px; /* inline glyphs */
+  --bp-size-icon: 20px; /* tools, toggles, app bar */
+  --bp-size-icon-lg: 24px; /* empty states, dialogs */
   --bp-size-inspector-width: 240px;
   --bp-size-control-height: 28px; /* app-bar buttons, tabs hit target height */
-  --bp-size-zoom-readout-width: 56px;
+  --bp-size-zoom-readout-width: 72px; /* fits `100%` plus the 16px caret icon */
   --bp-size-doc-title-max-width: 40vw;
   --bp-size-tab-underline: 2px;
   --bp-size-inspector-empty-width: 200px;

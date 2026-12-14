@@ -100,6 +100,32 @@ describe('Workspace', () => {
     expect(selected()).toEqual(['Design']);
   });
 
+  it('renders an aria-hidden svg icon in each wired button and keeps the names', () => {
+    render(<Workspace />);
+    const wired: [string, string, string][] = [
+      ['zoom-readout', 'chevron-down', 'Zoom, 100%'],
+      ['preview-button', 'cmd-preview', 'Preview'],
+      ['mobile-preview-button', 'cmd-preview-device', 'Preview on device'],
+      ['panel-toggle-assets', 'panel-assets', 'Assets'],
+      ['panel-toggle-layers', 'panel-layers', 'Layers'],
+      ['panel-toggle-plugins', 'panel-plugins', 'Plugins'],
+    ];
+    for (const [testId, icon, name] of wired) {
+      const button = screen.getByTestId(testId);
+      const svg = button.querySelector('svg');
+      expect(svg?.getAttribute('data-icon')).toBe(icon);
+      expect(svg?.getAttribute('aria-hidden')).toBe('true');
+      expect(svg?.getAttribute('focusable')).toBe('false');
+      expect(button.querySelectorAll('svg')).toHaveLength(1);
+      expect(button.getAttribute('aria-label')).toBe(name);
+      expect(screen.getByRole('button', { name })).toBe(button);
+    }
+    for (const id of ['assets', 'layers', 'plugins']) {
+      expect(screen.getByTestId(`panel-toggle-${id}`).getAttribute('title')).toBeTruthy();
+      expect(screen.getByTestId(`panel-toggle-${id}`).textContent).toBe('');
+    }
+  });
+
   it('keeps the zoom, preview and device preview buttons inert', () => {
     render(<Workspace />);
     const buttons: [string, string][] = [
