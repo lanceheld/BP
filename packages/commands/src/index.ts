@@ -13,6 +13,7 @@ export {
 } from './editor';
 export {
   coreCommands,
+  insertSubtree,
   nodeDelete,
   nodeInsert,
   nodeMove,

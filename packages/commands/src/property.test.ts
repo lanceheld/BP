@@ -215,3 +215,40 @@ describe('random sessions exercise node.delete', () => {
     expect(Object.keys(outcomes).sort()).toEqual(['deleted', 'inside_instance', 'master_in_use']);
   });
 });
+
+describe('random sessions exercise subtree node.insert', () => {
+  it('a fixed seed reaches copies of every editable kind, and they all succeed', () => {
+    const outcomes: Record<string, number> = {};
+    const types = new Set<string>();
+    fc.assert(
+      fc.property(doc(), arbSteps, (initial, steps) => {
+        const { editor, stepIds } = setup(initial);
+        for (const step of steps) {
+          const state = editor.getState();
+          const resolved = resolveStep(state.document, state.selection.pageId, step, stepIds);
+          if ('command' in resolved && step.kind === 'insertSubtree' && resolved.command.type === 'node.insert') {
+            const args = resolved.command.args as { node: { type: string }; descendants: unknown[] };
+            const result = editor.dispatchCommand(resolved.command);
+            const outcome = result.ok ? (args.descendants.length > 0 ? 'subtree' : 'single') : result.error.code;
+            outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+            if (result.ok) {
+              types.add(args.node.type);
+            }
+          } else if ('command' in resolved) {
+            editor.dispatchCommand(resolved.command);
+          } else {
+            editor.setSelection(resolved.selection);
+          }
+        }
+      }),
+      { numRuns: 300, seed: 7 },
+    );
+    // A copy of a valid subtree into an editable container is always accepted.
+    expect(Object.keys(outcomes).sort()).toEqual(['single', 'subtree']);
+    expect(outcomes.subtree).toBeGreaterThanOrEqual(25);
+    expect(outcomes.single).toBeGreaterThanOrEqual(100);
+    for (const type of ['artboard', 'group', 'symbolMaster', 'symbolInstance', 'repeatGrid', 'booleanGroup']) {
+      expect(types).toContain(type);
+    }
+  });
+});

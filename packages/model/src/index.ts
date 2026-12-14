@@ -1,6 +1,7 @@
 export * from './schema';
 export { randomIds, sequentialIds, type IdGenerator } from './ids';
 export {
+  checkInserted,
   checkReferences,
   createCheckContext,
   DOC_CHECKS,
@@ -12,8 +13,10 @@ export {
   toPointer,
   validateDocument,
   type CheckContext,
+  type CheckInsertedHints,
   type DocCheck,
   type DocRefField,
+  type ParentLookup,
   type PathSegment,
   type PlacementCheck,
   type PlacementProblem,

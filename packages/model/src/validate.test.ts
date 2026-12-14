@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import { createNode, solidPaint } from './factories';
 import { sequentialIds } from './ids';
 import { materializeInstance } from './symbols';
 import type { BpDocument, Node } from './schema';
 import type { LoadError } from './errors';
 import { deserialize } from './serialize';
-import { sampleDocument } from './testing';
+import { arbDocument, sampleDocument } from './testing';
 import {
+  checkInserted,
   checkReferences,
   createCheckContext,
+  createLazyCheckContext,
   DOC_CHECKS,
   DOC_REF_FIELDS,
   MAX_ISSUES,
@@ -1112,5 +1115,116 @@ describe('check context', () => {
     expect(ctx.reached('lost')).toBe(false);
     expect(ctx.isDescendant('lost', 'n11')).toBe(false);
     expect(ctx.nearest('lost', 'symbolInstance')).toBeUndefined();
+  });
+});
+
+describe('checkInserted (ADR 0011 §3 step 5)', () => {
+  const codes = (doc: BpDocument, ids: string[]) => checkInserted(doc, ids).map((i) => `${i.code} ${i.path}`);
+
+  it('finds nothing in a valid document, whatever the ids (unknown and prototype keys are skipped)', () => {
+    const doc = sampleDocument();
+    expect(codes(doc, [...Object.keys(doc.nodes), 'ghost', '__proto__', 'constructor'])).toEqual([]);
+  });
+
+  it('runs the placement rows and content checks on the given nodes only', () => {
+    const doc: Raw = sampleDocument();
+    node(doc, 'n3').maskId = 'n2';
+    node(doc, 'n5').runs[0].length = 1;
+    expect(codes(doc, ['n2', 'n4'])).toEqual([]);
+    expect(codes(doc, ['n3', 'n5'])).toEqual(['mask_not_child /nodes/n3/maskId', 'run_length_mismatch /nodes/n5/runs']);
+  });
+
+  it('reports a given node that is not reached from a page as orphan', () => {
+    const doc: Raw = sampleDocument();
+    addNode(
+      doc,
+      createNode('rectangle', { id: 'loose' }, () => 'loose'),
+    );
+    expect(codes(doc, ['loose'])).toEqual(['orphan /nodes/loose']);
+  });
+
+  it('checks the instances a change can affect: given, around a given node, or of an affected master', () => {
+    const doc: Raw = sampleDocument();
+    node(doc, 'n15').children = ['n16']; // n17 dropped from the instance
+    node(doc, 'n15').overridden = {};
+    node(doc, 'n8').children.push('n17');
+    delete node(doc, 'n17').sourceId;
+    const mismatch = 'instance_structure_mismatch /nodes/n15/children';
+    expect(codes(doc, ['n2', 'n17'])).toEqual([]);
+    expect(codes(doc, ['n15'])).toEqual([mismatch]);
+    expect(codes(doc, ['n16'])).toEqual([mismatch]); // its nearest instance
+    expect(codes(doc, ['n13'])).toEqual([mismatch]); // inside its master
+    expect(codes(doc, ['n12'])).toEqual([mismatch]); // the master
+  });
+
+  it('reports symbol_cycle for an affected master only', () => {
+    const doc: Raw = sampleDocument();
+    const inner = addInstance(doc, 'loop', 'n12');
+    node(doc, 'n12').children.push(inner.id);
+    expect(codes(doc, ['n2'])).toEqual([]);
+    expect(codes(doc, [inner.id])).toContain('symbol_cycle /nodes/n12');
+  });
+});
+
+describe('createLazyCheckContext', () => {
+  const TRACKED = ['symbolInstance', 'symbolMaster', 'repeatGrid'] as const;
+
+  /** Every query of the lazy context matches the DFS context, for every node and pair of nodes. */
+  function expectSameAnswers(doc: BpDocument): void {
+    const dfs = createCheckContext(doc);
+    const lazy = createLazyCheckContext(doc);
+    const ids = [...Object.keys(doc.nodes), 'ghost'];
+    for (const id of ids) {
+      expect(lazy.reached(id)).toBe(dfs.reached(id));
+      for (const type of TRACKED) {
+        expect(lazy.nearest(id, type)).toBe(dfs.nearest(id, type));
+      }
+      for (const other of ids) {
+        expect(lazy.isDescendant(id, other)).toBe(dfs.isDescendant(id, other));
+      }
+    }
+  }
+
+  it('answers like createCheckContext on generated documents', () => {
+    fc.assert(fc.property(arbDocument({ maxNodes: 15 }), expectSameAnswers), { numRuns: 50 });
+  });
+
+  it('answers like createCheckContext with orphans, cycles, dangling children and two parents', () => {
+    const doc: Raw = sampleDocument();
+    addNode(doc, createNode('group', { id: 'o1', children: ['o2'] }));
+    addNode(doc, createNode('rectangle', { id: 'o2' }));
+    addNode(doc, createNode('group', { id: 'c1', children: ['c2'] }));
+    addNode(doc, createNode('group', { id: 'c2', children: ['c1', 'ghost'] }));
+    node(doc, 'n8').children.push('n5'); // listed by n3 too: the first listing wins
+    expectSameAnswers(doc);
+    const lazy = createLazyCheckContext(doc);
+    expect(['o1', 'o2', 'c1', 'c2'].map(lazy.reached)).toEqual([false, false, false, false]);
+    expect(lazy.isDescendant('n5', 'n3')).toBe(true);
+    expect(lazy.nearest('n17', 'symbolInstance')).toBe('n15');
+  });
+});
+
+describe('RESOURCE_FIELDS rows', () => {
+  it('only use hasNode and nodeAt (node.insert runs them before the subtree is placed)', () => {
+    const doc: Raw = sampleDocument();
+    node(doc, 'n12').states[1].overrides.n13.resourceId = 'a'.repeat(64);
+    node(doc, 'n12').states[1].overrides.n14 = {
+      fills: [{ type: 'image', visible: true, resourceId: 'a'.repeat(64), scaleMode: 'cover' }],
+    };
+    const full = createCheckContext(doc);
+    const noTree = () => {
+      throw new Error('tree query');
+    };
+    const lookupOnly = {
+      hasNode: full.hasNode,
+      nodeAt: full.nodeAt,
+      reached: noTree,
+      isDescendant: noTree,
+      nearest: noTree,
+    };
+    const refs = Object.values(doc.nodes as Record<string, Node>).flatMap((n) =>
+      RESOURCE_FIELDS.flatMap((row) => row.collect(n, lookupOnly)),
+    );
+    expect(refs.length).toBeGreaterThan(5);
   });
 });

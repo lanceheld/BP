@@ -608,12 +608,18 @@ describe('dirty tracking after eviction', () => {
 });
 
 describe('node.insert containers and selection input', () => {
-  it('rejects an inserted container that already has children', () => {
+  it('rejects an inserted container whose children are not in the subtree (ADR 0011 §3 step 2)', () => {
     const editor = make();
     const before = editor.getState();
-    const group = createNode('group', { id: 'gX', children: ['n2', 'ghost'] }, sequentialIds('g'));
-    const result = editor.dispatchCommand({ type: 'node.insert', args: { parentId: 'p1', node: group } });
-    expect(result).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
+    const codes = [
+      ['n2', 'ghost'],
+      ['ghost', 'n2'],
+    ].map((children) => {
+      const group = createNode('group', { id: 'gX', children }, sequentialIds('g'));
+      const result = editor.dispatchCommand({ type: 'node.insert', args: { parentId: 'p1', node: group } });
+      return result.ok ? 'ok' : result.error.code;
+    });
+    expect(codes).toEqual(['multiple_parents', 'dangling_ref']);
     expect(editor.getState()).toBe(before);
   });
 
