@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
+    "baselines": "BP_CAPTURE_BASELINES=1 playwright test e2e/baselines.spec.ts --project=chromium",
     "goldens:update": "vitest run --project @bp/render --mode update-goldens src/golden",
     "schema:generate": "vitest run --project @bp/model --update src/json-schema.test.ts"
   },
