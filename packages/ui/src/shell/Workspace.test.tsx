@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { Workspace } from './Workspace';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
+
+const withOs = (os: string) => window.history.replaceState(null, '', `/?os=${os}`);
 
 const TEST_IDS = [
   'workspace',
@@ -156,5 +161,48 @@ describe('Workspace', () => {
     const canvas = within(screen.getByTestId('canvas-area')).getByTestId('canvas');
     expect(canvas.tagName).toBe('CANVAS');
     expect(canvas.getAttribute('aria-label')).toBe('Design canvas');
+  });
+
+  describe('app bar platform variant', () => {
+    it.each(['windows', 'linux'])('shows the inert menu button on %s', (os) => {
+      withOs(os);
+      render(<Workspace />);
+      expect(screen.getByTestId('workspace').getAttribute('data-os')).toBe(os);
+      const button = screen.getByTestId('app-menu-button');
+      expect(button.tagName).toBe('BUTTON');
+      expect(button.getAttribute('type')).toBe('button');
+      expect(button.getAttribute('aria-label')).toBe('Menu');
+      expect(button.getAttribute('title')).toBe('Menu');
+      expect(button.getAttribute('aria-haspopup')).toBe('menu');
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      // Outside the tablist, and the first focusable element in the bar.
+      expect(screen.getByTestId('mode-tabs').contains(button)).toBe(false);
+      expect(screen.getAllByRole('tab')).toHaveLength(3);
+      expect(button.nextElementSibling).toBe(screen.getByTestId('mode-tabs'));
+    });
+
+    it('does nothing when clicked', () => {
+      withOs('windows');
+      render(<Workspace />);
+      fireEvent.click(screen.getByTestId('app-menu-button'));
+      expect(screen.getByTestId('app-menu-button').getAttribute('aria-expanded')).toBe('false');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('is not rendered on mac', () => {
+      withOs('mac');
+      render(<Workspace />);
+      expect(screen.getByTestId('workspace').getAttribute('data-os')).toBe('mac');
+      expect(screen.queryByTestId('app-menu-button')).toBeNull();
+      expect(screen.getAllByRole('tab')).toHaveLength(3);
+    });
+
+    it('ignores an invalid override and falls back to detection', () => {
+      withOs('beos');
+      render(<Workspace />);
+      expect(['windows', 'mac', 'linux']).toContain(screen.getByTestId('workspace').getAttribute('data-os'));
+    });
   });
 });

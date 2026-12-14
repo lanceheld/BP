@@ -83,7 +83,7 @@ The panel buttons keep their names, `title` and test ids; only the aria-hidden g
 | -------------------- | ----------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `cmd-preview`        | Preview           | Right-pointing triangle with rounded corners, filled.                         | yes: replaces `<span class="bp-shape-play">` in `preview-button` (Workspace.tsx)         |
 | `cmd-preview-device` | Preview on device | Tall rounded rectangle (phone) with a short line near the bottom edge.        | yes: replaces `<span class="bp-shape-phone">` in `mobile-preview-button` (Workspace.tsx) |
-| `cmd-menu`           | Menu              | Three equal horizontal lines (hamburger) for the Windows top-left menu (#11). | no                                                                                       |
+| `cmd-menu`           | Menu              | Three equal horizontal lines (hamburger) for the Windows top-left menu (#11). | yes: `app-menu-button` (Workspace.tsx)                                                   |
 | `cmd-share`          | Share             | Three small circles joined by two lines in a triangle (node graph).           | no                                                                                       |
 | `cmd-export`         | Export            | Open-top tray (U shape) with an arrow rising out of it.                       | no                                                                                       |
 | `cmd-undo`           | Undo              | Curved arrow turning back to the left.                                        | no                                                                                       |
@@ -118,6 +118,7 @@ The panel buttons keep their names, `title` and test ids; only the aria-hidden g
 | -------------------- | ----------------------------------- | -------------------------------------- |
 | `cmd-preview`        | `.bp-shape-play` span               | `preview-button`, Workspace.tsx        |
 | `cmd-preview-device` | `.bp-shape-phone` span              | `mobile-preview-button`, Workspace.tsx |
+| `cmd-menu`           | (new, Windows/Linux only)           | `app-menu-button`, Workspace.tsx       |
 | `chevron-down`       | `.bp-zoom-caret` span               | `zoom-readout`, Workspace.tsx          |
 | `panel-assets`       | letter `A` (`PANEL_GLYPHS.assets`)  | `panel-toggle-assets`, Workspace.tsx   |
 | `panel-layers`       | letter `L` (`PANEL_GLYPHS.layers`)  | `panel-toggle-layers`, Workspace.tsx   |

@@ -162,3 +162,63 @@ test.describe('workspace shell', () => {
     expect(errors).toEqual([]);
   });
 });
+
+// App bar platform variant (issue #10, slice 10d; spec docs/ui/shell-layout.md section 12).
+test.describe('app bar platform variant', () => {
+  for (const os of ['windows', 'linux'] as const) {
+    test(`?os=${os} shows the inert hamburger button`, async ({ page }) => {
+      await page.goto(`${URL}?os=${os}`);
+      await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
+      const button = page.getByTestId('app-menu-button');
+      await expect(button).toBeVisible();
+      expect(await button.boundingBox()).toMatchObject({ x: 8, y: 0, width: 40, height: 40 });
+      await expect(button).toHaveAttribute('aria-label', 'Menu');
+      await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+      await expect(page.getByTestId('mode-tabs').getByTestId('app-menu-button')).toHaveCount(0);
+      await expect(page.getByTestId('mode-tabs').getByRole('tab')).toHaveCount(3);
+      expect((await page.getByTestId('mode-tab-design').boundingBox())?.x).toBe(56);
+
+      await button.click({ force: true }); // aria-disabled buttons are not actionable for Playwright
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+
+      // Focus order: the hamburger first, then the selected tab.
+      await page.reload();
+      await expect(page.getByTestId('workspace')).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(button).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('mode-tab-design')).toBeFocused();
+    });
+  }
+
+  test('?os=mac has no hamburger and tabs start at x=8', async ({ page }) => {
+    await page.goto(`${URL}?os=mac`);
+    await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', 'mac');
+    await expect(page.getByTestId('app-menu-button')).toHaveCount(0);
+    expect((await page.getByTestId('mode-tab-design').boundingBox())?.x).toBe(8);
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('mode-tab-design')).toBeFocused();
+  });
+
+  test('detects the OS without the param, and ignores invalid values', async ({ page }, info) => {
+    test.skip(info.project.name !== 'chromium', 'The detected value depends on the browser user agent.');
+    // Playwright's Desktop Chrome profile reports a Windows user agent (userAgentData.platform is "Windows"),
+    // so the expectation is derived from what the browser itself reports, not assumed to be linux.
+    await page.goto(URL);
+    const reported = await page.evaluate(() => {
+      const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+      return (nav.userAgentData?.platform || nav.platform || nav.userAgent).toLowerCase();
+    });
+    const expected = /mac|iphone|ipad/.test(reported) ? 'mac' : reported.includes('win') ? 'windows' : 'linux';
+    await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
+    await page.goto(`${URL}?os=beos`);
+    await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
+    await expect(page.getByTestId('app-menu-button')).toHaveCount(expected === 'mac' ? 0 : 1);
+  });
+});
