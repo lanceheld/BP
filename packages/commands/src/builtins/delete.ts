@@ -27,7 +27,7 @@ declare module '../command' {
 }
 
 /**
- * Containers deleted once all their children are deleted (ADR 0011 §1 step 2). A boolean group
+ * Containers deleted once all their children are deleted (ADR 0011 §1 step 1). A boolean group
  * needs an operand and a repeat grid its template; XD doesn't keep empty groups. Artboards,
  * masters and instances stay when emptied.
  */
