@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // The whole app in StrictMode, as both entries run it: name, marker, tab title, shortcuts and beforeunload.
+import { CommandError } from '@bp/commands';
 import { PlatformFsError, type FileHandle, type PlatformFs } from '@bp/platform';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
@@ -172,5 +173,73 @@ describe('App and the document', () => {
     unmount();
     expect(leaving()).toBe(false);
     expect((await press('s')).defaultPrevented).toBe(false);
+  });
+
+  describe('Undo, Redo and Delete keys', () => {
+    const key = (init: KeyboardEventInit, target: EventTarget = document.body) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      act(() => void target.dispatchEvent(event));
+      return event;
+    };
+    const live = () => runtimes.find((r) => r.editor.getState().document.nodes['a'] !== undefined) ?? runtimes[0]!;
+    // StrictMode makes two runtimes and the keys act on one: the artboard is "present" while every runtime has it.
+    const present = () => runtimes.every((r) => r.editor.getState().document.nodes['a'] !== undefined);
+
+    it('Ctrl+Z, Ctrl+Shift+Z and Delete run once each, through the same table as the menu', () => {
+      const { edit } = setup();
+      edit();
+      expect(present()).toBe(true);
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(present()).toBe(false);
+      key({ key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+      expect(present()).toBe(true);
+      expect(key({ key: 'Delete', code: 'Delete' }).defaultPrevented).toBe(true);
+      expect(present()).toBe(false);
+      key({ key: 'z', code: 'KeyZ', ctrlKey: true, repeat: true });
+      expect(present()).toBe(false);
+    });
+
+    it('leaves the keys to a text field', () => {
+      const { edit } = setup();
+      edit();
+      const input = document.body.appendChild(document.createElement('input'));
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }, input).defaultPrevented).toBe(false);
+      expect(key({ key: 'Delete', code: 'Delete' }, input).defaultPrevented).toBe(false);
+      expect(present()).toBe(true);
+      input.remove();
+    });
+
+    it('does nothing while the menu is open, but Ctrl+S is still kept from the browser', async () => {
+      const { edit } = setup();
+      edit();
+      fireEvent.click(screen.getByTestId('app-menu-button'), { detail: 1 });
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(key({ key: 'Delete', code: 'Delete' }).defaultPrevented).toBe(false);
+      expect(present()).toBe(true);
+      expect(key({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(live().session.getState().busy).toBeNull();
+      expect(live().session.getState().edited).toBe(true);
+    });
+
+    it('does nothing while a dialog is open', () => {
+      const { edit } = setup();
+      edit();
+      act(() => runtimes.forEach((r) => r.dialogs.showError({ title: 't', message: 'm', workState: 'w' })));
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(present()).toBe(true);
+    });
+
+    it('a refused Delete shows its message on the toast and changes nothing', () => {
+      const { edit } = setup();
+      edit();
+      for (const r of runtimes) {
+        vi.spyOn(r.editor, 'dispatch').mockReturnValue({ ok: false, error: new CommandError('master_in_use', 'x') });
+      }
+      key({ key: 'Delete', code: 'Delete' });
+      expect(screen.getByTestId('toast').textContent).toBe(
+        "Can't delete this main component because instances of it still exist.",
+      );
+      expect(present()).toBe(true);
+    });
   });
 });

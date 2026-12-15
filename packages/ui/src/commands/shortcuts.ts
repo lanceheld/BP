@@ -204,3 +204,13 @@ export function formatKeys(keys: Keys, os: OsId): string {
   }
   return [...modifiers.map((m) => (m === 'Mod' ? 'Ctrl' : m)), keyLabel].join('+');
 }
+
+const ARIA_MODIFIERS = { Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' } as const;
+
+/** The `aria-keyshortcuts` form: `Control+Shift+S`, and `Meta+Shift+S` where Mod is Cmd. */
+export function ariaKeyshortcuts(keys: Keys, os: OsId): string {
+  const parts = keys.split('+');
+  const key = parts.pop() as Key;
+  const modifiers = parts.map((m) => (m === 'Mod' ? (os === 'mac' ? 'Meta' : 'Control') : ARIA_MODIFIERS[m as 'Ctrl']));
+  return [...modifiers, PUNCTUATION[key] ?? key].join('+');
+}

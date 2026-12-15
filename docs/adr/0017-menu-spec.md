@@ -45,7 +45,7 @@ export type AppCommandId = keyof typeof APP_COMMANDS;
 ### 3. The tree
 
 ```ts
-export type MenuEntry = { os?: 'mac' | 'other' } & (
+export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
   | { kind: 'command'; id: AppCommandId }
   | { kind: 'submenu'; id: string; label: PerOs<string>; items: readonly MenuEntry[] }
   | { kind: 'separator' }
@@ -57,11 +57,15 @@ export type MenuNode =
   | { kind: 'submenu'; id: string; label: string; items: MenuNode[] }
   | { kind: 'separator' }
   | { kind: 'system'; role: SystemRole };
-export function resolveMenu(entries: readonly MenuEntry[], os: OsId, state: CommandState): MenuNode[];
+export function resolveMenu(entries: readonly MenuEntry[], os: OsId, state: CommandState, host?: MenuHost): MenuNode[];
+export interface MenuHost {
+  group?: 'mac' | 'other';
+  desktop?: boolean;
+} // amended in 11b, see "As built (slice 11b)"
 ```
 
 - `SystemRole` is for macOS items that the desktop shell supplies, with their labels: `services`, `hide`, `hideOthers`, `showAll`, `quit`, `minimize`, `zoom`, `fullscreen`, `bringAllToFront`. The PM's ids for these (`app.hide`, `window.minimize`, …) become roles, not commands.
-- An item that sits elsewhere per OS is one command with two entries: Preferences, and About (the PM's `app.about` and `help.about` become `app.about`). Exit (`app.exit`, `other` only) is a command, `planned: 151` until PR #153 lands.
+- An item that sits elsewhere per OS is one command with two entries: Preferences, and About (the PM's `app.about` and `help.about` become `app.about`). Exit (`app.exit`, `other` only, desktop only) is a command, planned until PR #153 lands (see 11b below).
 - `resolveMenu` is pure: it picks the OS's entries and labels, and drops separators left at an end or next to another. Its result is plain JSON, and renderers use nothing else. **State changes `label`, `enabled` and `checked`, never the structure,** and a command appears at most once in the menu bar per OS. So 11c can build the menu once and update items by id.
 - Lists that depend on data (recent files #9, plugins #53) get their own `kind` in those issues; until then, a planned command stands in.
 
@@ -88,9 +92,18 @@ export function formatKeys(keys: Keys, os: OsId): string; // 'Mod+Shift+S': "⇧
 - Where the PM lists several issues for a command, `planned` is the one that builds the command itself (`edit.selectAll` is 18, not 6; `view.mode.design` and the three panel toggles are 11, because their state is in `Workspace` and 11b lifts it out).
 - `app-commands.ts` is the menu label catalogue until the i18n layer (#54) exists; don't add a second one. Labels differ on purpose by platform convention: Exit on Windows and Linux, Quit on macOS.
 
+## As built (slice 11b)
+
+- **`resolveMenu` takes the host.** `resolveMenu(entries, os, state, { group?, desktop? })`: `os` is the OS whose keys are shown; `group` (`mac` or `other`, default from `os`) picks the structure; `desktop` (default `true`) is false in the web build. A browser on a Mac passes `os: 'mac', group: 'other', desktop: false`: Mac keys, the other structure, no Exit. A `MenuEntry` may carry `host: 'desktop'`; the web build omits it, and the separator tidy removes the separator before Exit. This is a difference by host, not by state, so the structure still doesn't depend on `CommandState`. The default `desktop: true` is the native menu bar's (11c).
+- **Exit stays `planned`, now `planned: 11`.** PR #153 closes #151, so the planned number points at the issue that stays open. Whichever of #153 and 11b merges second sets `run: runtime.run('file.close')` and drops `planned`. Its `Alt+F4` is `DISPLAY_ONLY_HINTS` next to the renderer (`menus/AppMenu.tsx`), never in `SHORTCUTS`.
+- **Keys.** `matchFileShortcut`'s rules are unchanged; `matchEditShortcut` adds Undo (`Mod+Z`), Redo (`Mod+Shift+Z`) and Delete (bare Delete, or Backspace on a Mac) from the same `shortcutFor` table, and `listenForShortcuts` replaces `listenForFileShortcuts`. Undo, Redo and Delete are skipped in a text field, while a dialog or the menu is open, and on a key repeat. A matched file shortcut is still prevented while the menu is open, and runs nothing. A second key for a command (Ctrl+Y, Backspace on Windows) is #12's.
+- **Delete is enabled whenever something is selected.** A `node.delete` refusal shows a message on the toast (`runtime.showMessage`, one slot with the download message) instead of disabling the item (docs/ui/app-menu.md section 10).
+- **`aria-keyshortcuts`** comes from `ariaKeyshortcuts(keys, os)` next to `formatKeys`.
+- The menu subscribes to the editor, session and dialogs only while open, and compares `CommandState` field by field, as section 2 says.
+
 ## What later slices need
 
-- **11b:** a click calls `runCommand` with no `await` before it. Only file shortcuts have a listener today, so 11b also makes the other built commands' shortcuts work, unless #12 has: an enabled item must not show a dead shortcut.
+- **11b (done):** a click calls `runCommand` with no `await` before it, and Undo, Redo and Delete keys work (see above). #12 still owns the general keymap.
 - **11c:** `MenuNode`, `Keys` and `SystemRole` move to `@bp/platform`, which can't import `ui` (ids become `string`), and replace the sketch in ARCHITECTURE.md. Rust maps `Mod` to `Cmd` and doubles `&` in labels, which muda reads as a mnemonic _(source)_. To settle there: **Quit** is our own item, handled in Rust so it works when the page hangs, never the predefined one (ADR 0016 §5); **a shortcut must run once**, though both page and menu may get the key _(unchecked)_, which is harmless for Close but not for Undo; and **text fields** must keep Cut, Copy, Paste and Undo, before #20 or #23 adds one.
 - **11d:** more `MenuEntry[]` constants through the same `resolveMenu`. Right-click selects first, so the state needs nothing new.
 

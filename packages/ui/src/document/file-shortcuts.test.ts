@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OsId } from '../shell/platform';
-import { listenForFileShortcuts, matchFileShortcut, type FileCommandId } from './file-shortcuts';
+import {
+  isTextEntry,
+  listenForShortcuts,
+  matchEditShortcut,
+  matchFileShortcut,
+  type EditKeyCommandId,
+  type FileCommandId,
+} from './file-shortcuts';
 
 type Init = KeyboardEventInit;
 const press = (init: Init) =>
@@ -72,38 +79,91 @@ describe('matchFileShortcut', () => {
   });
 });
 
-describe('listenForFileShortcuts', () => {
+describe('matchEditShortcut', () => {
+  const edit = (init: Init, os: OsId = 'windows') => matchEditShortcut(press(init), os);
+
+  it.each<[string, Init, OsId, EditKeyCommandId | null]>([
+    ['Undo', letter('z'), 'windows', 'edit.undo'],
+    ['Undo on Linux', letter('z'), 'linux', 'edit.undo'],
+    ['Redo', letter('Z', { shiftKey: true }), 'windows', 'edit.redo'],
+    ['Undo with Cmd', { key: 'z', code: 'KeyZ', metaKey: true }, 'mac', 'edit.undo'],
+    ['Redo with Cmd', { key: 'Z', code: 'KeyZ', metaKey: true, shiftKey: true }, 'mac', 'edit.redo'],
+    ['Ctrl+Z is not Undo on a Mac', letter('z'), 'mac', null],
+    ['Delete', { key: 'Delete', code: 'Delete' }, 'windows', 'edit.delete'],
+    ['Delete on Linux', { key: 'Delete', code: 'Delete' }, 'linux', 'edit.delete'],
+    ['Backspace on a Mac', { key: 'Backspace', code: 'Backspace' }, 'mac', 'edit.delete'],
+    ['Delete is not bound on a Mac', { key: 'Delete', code: 'Delete' }, 'mac', null],
+    ['Backspace is not bound on Windows (#12)', { key: 'Backspace', code: 'Backspace' }, 'windows', null],
+    ['Ctrl+Y is not bound (#12)', letter('y'), 'windows', null],
+    ['Shift+Delete', { key: 'Delete', code: 'Delete', shiftKey: true }, 'windows', null],
+    ['Ctrl+Delete', { key: 'Delete', code: 'Delete', ctrlKey: true }, 'windows', null],
+    ['Alt+Delete', { key: 'Delete', code: 'Delete', altKey: true }, 'windows', null],
+    ['a file shortcut', letter('s'), 'windows', null],
+  ])('%s', (_label, init, os, id) => {
+    expect(edit(init, os)).toBe(id);
+  });
+});
+
+describe('isTextEntry', () => {
+  it.each(['input', 'textarea', 'select'])('%s', (tag) => {
+    expect(isTextEntry(document.createElement(tag))).toBe(true);
+  });
+
+  it('contenteditable, role=textbox, and what is inside them', () => {
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    const inner = editable.appendChild(document.createElement('span'));
+    const textbox = document.createElement('div');
+    textbox.setAttribute('role', 'textbox');
+    expect([editable, inner, textbox].map(isTextEntry)).toEqual([true, true, true]);
+  });
+
+  it('nothing else', () => {
+    const off = document.createElement('div');
+    off.setAttribute('contenteditable', 'false');
+    expect(
+      [document.createElement('div'), off, document.createElement('button'), null, window].map(isTextEntry),
+    ).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe('listenForShortcuts', () => {
   let stop = () => {};
   afterEach(() => {
     stop();
     document.body.replaceChildren();
   });
 
-  function listen() {
-    const run = vi.fn<(id: FileCommandId) => void>();
-    stop = listenForFileShortcuts(window, 'windows', run);
-    return run;
+  function listen(menuOpen = false, dialogOpen = false) {
+    const handlers = {
+      file: vi.fn<(id: FileCommandId) => void>(),
+      edit: vi.fn<(id: EditKeyCommandId) => void>(),
+      menuOpen: () => menuOpen,
+      dialogOpen: () => dialogOpen,
+    };
+    stop = listenForShortcuts(window, 'windows', handlers);
+    return handlers;
   }
 
-  it('runs the command and keeps the browser from saving the page', () => {
-    const run = listen();
+  it('runs the file command and keeps the browser from saving the page', () => {
+    const { file } = listen();
     const event = press(letter('s'));
 
     document.body.dispatchEvent(event);
 
-    expect(run).toHaveBeenCalledExactlyOnceWith('file.save');
+    expect(file).toHaveBeenCalledExactlyOnceWith('file.save');
     expect(event.defaultPrevented).toBe(true);
   });
 
   it('works from an input, and no component can stop it', () => {
-    const run = listen();
+    const { file } = listen();
     const input = document.body.appendChild(document.createElement('input'));
     input.addEventListener('keydown', (event) => event.stopPropagation());
     const event = press(letter('o'));
 
     input.dispatchEvent(event);
 
-    expect(run).toHaveBeenCalledExactlyOnceWith('file.open');
+    expect(file).toHaveBeenCalledExactlyOnceWith('file.open');
     expect(event.defaultPrevented).toBe(true);
   });
 
@@ -111,17 +171,21 @@ describe('listenForFileShortcuts', () => {
     ['a key repeat', { repeat: true }],
     ['IME composition', { isComposing: true }],
   ])('%s runs nothing, but is still prevented', (_label, extra) => {
-    const run = listen();
-    const event = press(letter('s', extra));
+    const { file, edit } = listen();
+    const save = press(letter('s', extra));
+    const undo = press(letter('z', extra));
 
-    document.body.dispatchEvent(event);
+    document.body.dispatchEvent(save);
+    document.body.dispatchEvent(undo);
 
-    expect(run).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(true);
+    expect(file).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+    expect(save.defaultPrevented).toBe(true);
+    expect(undo.defaultPrevented).toBe(true);
   });
 
   it('leaves every other key alone, and stops', () => {
-    const run = listen();
+    const { file } = listen();
     const other = press(letter('p'));
     document.body.dispatchEvent(other);
     expect(other.defaultPrevented).toBe(false);
@@ -130,6 +194,55 @@ describe('listenForFileShortcuts', () => {
     const save = press(letter('s'));
     document.body.dispatchEvent(save);
     expect(save.defaultPrevented).toBe(false);
-    expect(run).not.toHaveBeenCalled();
+    expect(file).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Init, EditKeyCommandId]>([
+    ['Undo', letter('z'), 'edit.undo'],
+    ['Redo', letter('Z', { shiftKey: true }), 'edit.redo'],
+    ['Delete', { key: 'Delete', code: 'Delete' }, 'edit.delete'],
+  ])('%s runs once and is prevented', (_label, init, id) => {
+    const { edit } = listen();
+    const event = press(init);
+
+    document.body.dispatchEvent(event);
+
+    expect(edit).toHaveBeenCalledExactlyOnceWith(id);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('leaves Undo and Delete to the browser in a text field', () => {
+    const { edit } = listen();
+    const input = document.body.appendChild(document.createElement('input'));
+    const events = [press(letter('z')), press({ key: 'Delete', code: 'Delete' })];
+
+    events.forEach((event) => input.dispatchEvent(event));
+
+    expect(edit).not.toHaveBeenCalled();
+    expect(events.map((event) => event.defaultPrevented)).toEqual([false, false]);
+  });
+
+  it('leaves Undo to the browser while a dialog is open, and does nothing', () => {
+    const { edit } = listen(false, true);
+    const event = press(letter('z'));
+
+    document.body.dispatchEvent(event);
+
+    expect(edit).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('with the menu open runs nothing, but still prevents the browser Save', () => {
+    const { file, edit } = listen(true);
+    const save = press(letter('s'));
+    const undo = press(letter('z'));
+
+    document.body.dispatchEvent(save);
+    document.body.dispatchEvent(undo);
+
+    expect(file).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+    expect(save.defaultPrevented).toBe(true);
+    expect(undo.defaultPrevented).toBe(false);
   });
 });

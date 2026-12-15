@@ -1,6 +1,7 @@
 // The one list of command ids that menus, shortcuts and context menus name (ADR 0017 §1, §2). No React, no DOM.
 import type { DocumentRuntime } from '../document/runtime';
 import type { FileCommandId } from '../document/file-shortcuts';
+import { DELETE_REFUSED } from '../document/strings';
 
 /** `other` is Windows and Linux; browsers follow their OS. */
 export type PerOs<T> = T | { readonly mac: T; readonly other: T };
@@ -66,13 +67,23 @@ export const APP_COMMANDS = {
   'edit.delete': {
     label: 'Delete',
     enabled: (s) => s.selectionCount > 0,
-    run: ({ editor }) => void editor.dispatch('node.delete', { ids: [...editor.getState().selection.ids] }),
+    run({ editor, showMessage }) {
+      const result = editor.dispatch('node.delete', { ids: [...editor.getState().selection.ids] });
+      if (!result.ok) {
+        // Enabled whenever something is selected, so a refusal says why (docs/ui/app-menu.md section 10).
+        const { code } = result.error;
+        showMessage(
+          code === 'inside_instance' || code === 'master_in_use' ? DELETE_REFUSED[code] : DELETE_REFUSED.other,
+        );
+      }
+    },
   },
 
   // Planned. Labels are the PM's; "A / B" labels follow the state once built.
   'app.about': todo('About Blank Page', 61),
   'app.preferences': todo('Preferences…', 41),
-  'app.exit': todo('Exit', 151),
+  // Runs `file.close` on desktop once PR #153 (Platform.window.close) is in; kept open for that.
+  'app.exit': todo('Exit', 11),
 
   'file.clearRecent': todo('Clear Recent', 9),
   'file.import': todo('Import…', 27),

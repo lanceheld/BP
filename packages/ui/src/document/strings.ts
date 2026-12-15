@@ -71,3 +71,10 @@ export const DOC_TITLE = {
   edited: ', edited',
   tooltipEdited: ' (edited)',
 } as const;
+
+/** Why Delete did nothing (docs/ui/app-menu.md section 10), by the code of `node.delete`'s refusal. */
+export const DELETE_REFUSED = {
+  inside_instance: "Can't delete this layer because it is part of a component instance.",
+  master_in_use: "Can't delete this main component because instances of it still exist.",
+  other: "Couldn't delete the selection.",
+} as const;

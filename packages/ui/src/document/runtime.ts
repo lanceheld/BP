@@ -16,15 +16,26 @@ export interface DownloadStatus {
   readonly downloaded: string;
 }
 
+/** A message from a command, for the same toast (docs/ui/app-menu.md section 10). The first one has id 1. */
+export interface MessageStatus {
+  readonly id: number;
+  readonly message: string;
+}
+
+/** What the toast shows: one slot, and the newer of the two kinds replaces the older. */
+export type StatusNotice = DownloadStatus | MessageStatus;
+
 export interface DocumentRuntime {
   readonly editor: Editor;
   readonly session: DocumentSession;
   readonly dialogs: DialogController;
-  /** For the "Downloaded a copy" message. */
+  /** For the "Downloaded a copy" message and the messages of `showMessage`. */
   readonly status: {
-    getState(): DownloadStatus | null;
+    getState(): StatusNotice | null;
     subscribe(listener: () => void): () => void;
   };
+  /** Shows a short status message on the toast, in place of the one showing. */
+  showMessage(message: string): void;
   /** Runs a file command and shows its failure. Never rejects; does nothing while a dialog is open. */
   run(id: FileCommandId): Promise<void>;
 }
@@ -50,14 +61,18 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
   });
   const dialogs = createDialogController();
 
-  let download: DownloadStatus | null = null;
+  // Each kind counts its own ids: the first download has a longer toast, whatever was shown before it.
+  let downloads = 0;
+  let messages = 0;
+  let notice: StatusNotice | null = null;
   const statusListeners = new Set<() => void>();
-  const onDownloaded = (name: string): void => {
-    download = Object.freeze({ id: (download?.id ?? 0) + 1, downloaded: name });
+  const notify = (next: StatusNotice): void => {
+    notice = Object.freeze(next);
     for (const listener of [...statusListeners]) {
       listener();
     }
   };
+  const onDownloaded = (name: string): void => notify({ id: ++downloads, downloaded: name });
 
   /** The platform's files, reporting every finished download, also of a save made from a prompt. */
   const fs: PlatformFs = {
@@ -118,7 +133,7 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
     session,
     dialogs,
     status: {
-      getState: () => download,
+      getState: () => notice,
       subscribe(listener) {
         statusListeners.add(listener);
         return () => {
@@ -126,6 +141,7 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
         };
       },
     },
+    showMessage: (message) => notify({ id: ++messages, message }),
     run,
   };
 }
