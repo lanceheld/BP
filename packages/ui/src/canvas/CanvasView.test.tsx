@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createDocument } from '@bp/model';
+import { createDocument, type BpDocument } from '@bp/model';
 import type { CanvasKit, Renderer, RendererOptions } from '@bp/render';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ vi.mock('@bp/render', async (original) => ({
 }));
 
 const KIT = {} as CanvasKit;
+const FIRST_VIEWPORT = { zoom: 1, panX: 0, panY: 0 };
+const SECOND_VIEWPORT = { zoom: 2, panX: 3, panY: 4 };
 
 function fakeRenderer() {
   return {
@@ -109,6 +111,56 @@ describe('CanvasView states', () => {
     await settle();
     expect(created[0]?.renderer.setViewport).toHaveBeenCalledWith(viewport);
     expect(created[0]?.renderer.setDocument).toHaveBeenCalledWith(doc, page);
+  });
+
+  it('a new document keeps the viewport, and a new viewport keeps the document', async () => {
+    const { created, createRenderer } = harness();
+    const load = () => Promise.resolve(KIT);
+    const loadFont = () => new Promise<ArrayBuffer>(() => {});
+    const view = (doc: BpDocument, zoom: number) => (
+      <CanvasView
+        load={load}
+        loadFont={loadFont}
+        createRenderer={createRenderer}
+        doc={doc}
+        viewport={zoom === 1 ? FIRST_VIEWPORT : SECOND_VIEWPORT}
+      />
+    );
+    const first = createDocument();
+    const second = createDocument();
+    const { rerender } = render(view(first, 1));
+    await settle();
+    const renderer = created[0]?.renderer as FakeRenderer;
+    renderer.setViewport.mockClear();
+    renderer.setDocument.mockClear();
+
+    rerender(view(second, 1));
+    expect(renderer.setDocument).toHaveBeenCalledExactlyOnceWith(second, second.pages[0]?.id);
+    expect(renderer.setViewport).not.toHaveBeenCalled();
+
+    renderer.setDocument.mockClear();
+    rerender(view(second, 2));
+    expect(renderer.setViewport).toHaveBeenCalledExactlyOnceWith(SECOND_VIEWPORT);
+    expect(renderer.setDocument).not.toHaveBeenCalled();
+    expect(created).toHaveLength(1);
+  });
+
+  it('a rebuilt canvas gets the document and viewport again', async () => {
+    vi.useFakeTimers();
+    const { created, createRenderer } = harness();
+    const doc = createDocument();
+    const loaded = Promise.resolve(KIT);
+    const load = () => loaded; // settled already, like the cached CanvasKit
+    render(<CanvasView load={load} createRenderer={createRenderer} doc={doc} viewport={SECOND_VIEWPORT} />);
+    await settle();
+    act(() => created[0]?.options.onContextLost?.());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CONTEXT_RESTORE_TIMEOUT_MS + 10);
+    });
+
+    expect(created).toHaveLength(2);
+    expect(created[1]?.renderer.setDocument).toHaveBeenCalledWith(doc, doc.pages[0]?.id);
+    expect(created[1]?.renderer.setViewport).toHaveBeenCalledWith(SECOND_VIEWPORT);
   });
 
   it('rebuilds the canvas when a lost context does not come back in time', async () => {
