@@ -18,9 +18,9 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-function setup({ os = 'windows', byDownload = false, strict = false } = {}) {
+function setup({ os = 'windows', byDownload = false, strict = false, kind = 'web' as 'web' | 'tauri' } = {}) {
   window.history.replaceState(null, '', `/?os=${os}`);
-  const platform = createFakePlatform({ savesByDownload: () => byDownload });
+  const platform = { ...createFakePlatform({ savesByDownload: () => byDownload }), kind };
   const runtime = createDocumentRuntime(platform);
   const wrap = (children: ReactNode) => {
     const tree = <PlatformContext.Provider value={platform}>{children}</PlatformContext.Provider>;
@@ -90,6 +90,19 @@ describe('unsaved changes', () => {
     const { ask } = setup();
     void ask('Landing.bp', before);
     expect(dialog().textContent).toContain(line);
+  });
+
+  it('says the window closes on the desktop, and only before close', () => {
+    const { ask } = setup({ kind: 'tauri' });
+    void ask('Landing.bp', 'close');
+    expect(dialog().textContent).toContain('Blank Page will then close.');
+    expect(dialog().textContent).not.toContain('close this document');
+  });
+
+  it('keeps the other lines on the desktop', () => {
+    const { ask } = setup({ kind: 'tauri' });
+    void ask('Landing.bp', 'new');
+    expect(dialog().textContent).toContain('Blank Page will then create a new document.');
   });
 
   it.each([
