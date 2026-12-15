@@ -73,6 +73,24 @@ async function code(promise: Promise<unknown>): Promise<string> {
   return (error as PlatformFsError).code;
 }
 
+describe('savesByDownload', () => {
+  it('is true without both pickers, and for the handles made there', async () => {
+    const { fs, handle } = await openedFile();
+
+    expect(fs.savesByDownload(null)).toBe(true);
+    expect(createWebFs(env({ showOpenFilePicker: async () => [] })).savesByDownload(null)).toBe(true);
+    expect(fs.savesByDownload(handle)).toBe(true);
+    const copy = await fs.saveFile(null, new Uint8Array([1]), SAVE);
+    expect(fs.savesByDownload(copy)).toBe(true);
+    await fs.saveFile(handle, new Uint8Array([1]), SAVE);
+    expect(fs.savesByDownload(handle)).toBe(true);
+  });
+
+  it('is false for a handle of another adapter, without throwing', () => {
+    expect(createWebFs(env()).savesByDownload({ name: 'Landing.bp' })).toBe(false);
+  });
+});
+
 describe('detection', () => {
   const pickers = () => ({
     showOpenFilePicker: vi.fn<NonNullable<WebFsEnv['showOpenFilePicker']>>().mockResolvedValue([]),

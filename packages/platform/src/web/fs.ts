@@ -84,5 +84,7 @@ export function createWebFs(env: WebFsEnv = window): PlatformFs {
         throw toFsError(error, 'Could not read the file');
       }
     },
+
+    savesByDownload: (handle) => (handle === null ? !hasPickers(env) : internals.get(handle)?.kind === 'detached'),
   };
 }
