@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createWebPlatform } from '@bp/platform/web';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -157,7 +158,7 @@ describe('Workspace', () => {
   });
 
   it('hosts the canvas inside the canvas area', () => {
-    render(<App load={() => new Promise(() => {})} />);
+    render(<App platform={createWebPlatform()} load={() => new Promise(() => {})} />);
     const canvas = within(screen.getByTestId('canvas-area')).getByTestId('canvas');
     expect(canvas.tagName).toBe('CANVAS');
     expect(canvas.getAttribute('aria-label')).toBe('Design canvas');
