@@ -221,6 +221,16 @@ describe('fallback: save', () => {
     expect(downloads.map((d) => d.name)).toEqual(['Landing.bp', 'Landing.bp']);
   });
 
+  it('cleans the name of an opened file for the download, and keeps it on the handle', async () => {
+    const name = `a${String.fromCodePoint(0x202e)}b.bp`;
+    const { fs, handle } = await openedFile(undefined, new File([], name));
+
+    await fs.saveFile(handle, new Uint8Array([1]), SAVE);
+
+    expect(downloads.map((d) => d.name)).toEqual(['ab.bp']);
+    expect(handle.name).toBe(name);
+  });
+
   it('a rejection of data passes through, and nothing is downloaded', async () => {
     const { fs, handle } = await openedFile();
     const failure = new Error('serialize failed');

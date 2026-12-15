@@ -17,6 +17,11 @@ describe('sanitizeName', () => {
     ['control characters', `${ch(0)}Lan${ch(10)}d${ch(0x7f)}in${ch(0x85)}g.bp`, 'Landing.bp'],
     ['bidi embeddings and overrides', `a${ch(0x202a)}b${ch(0x202e)}pb.exe`, 'abpb.exe.bp'],
     ['bidi isolates', `a${ch(0x2066)}b${ch(0x2069)}.bp`, 'ab.bp'],
+    ['bidi marks', `a${ch(0x200e)}b${ch(0x200f)}c${ch(0x61c)}.bp`, 'abc.bp'],
+    ['line separators', `a${ch(0x2028)}b${ch(0x2029)}c.bp`, 'abc.bp'],
+    ['invisible characters', `a${ch(0x200b)}b${ch(0x2060)}c${ch(0xfeff)}d.bp`, 'abcd.bp'],
+    ['an extension hidden by an invisible character', `Landing.b${ch(0x200b)}p`, 'Landing.bp'],
+    ['only joiners', `${ch(0x200d)}${ch(0x200c)}.bp`, 'Untitled.bp'],
     ['whitespace around it', '  Landing page.bp \t', 'Landing page.bp'],
     ['trailing dots', 'Landing.bp. ..', 'Landing.bp'],
     ['an empty name', '', 'Untitled.bp'],
@@ -25,6 +30,33 @@ describe('sanitizeName', () => {
     ['..', '..', 'Untitled.bp'],
     ['only an extension', '.bp', 'Untitled.bp'],
   ])('%s', (_label, name, expected) => {
+    expect(sanitizeName(name, BP)).toBe(expected);
+  });
+
+  it.each([
+    ['an emoji joined with U+200D', `${ch(0x1f469)}${ch(0x200d)}${ch(0x1f4bb)} team.bp`],
+    ['Persian with U+200C', `${ch(0x645)}${ch(0x6cc)}${ch(0x200c)}${ch(0x62e)}${ch(0x648)}.bp`],
+    ['Arabic', `${ch(0x62a)}${ch(0x635)}${ch(0x645)}.bp`],
+    ['an accent as a combining character', `Cafe${ch(0x301)}.bp`],
+    ['a name that starts like a device', 'Contact.bp'],
+    ['COM10', 'COM10.bp'],
+    ['a device name later on', 'page.con.bp'],
+    ['a leading dot', '.hidden.bp'],
+  ])('keeps %s', (_label, name) => {
+    expect(sanitizeName(name, BP)).toBe(name);
+  });
+
+  it.each([
+    ['CON.bp', '_CON.bp'],
+    ['nul', '_nul.bp'],
+    ['Aux.v2.bp', '_Aux.v2.bp'],
+    ['prn .bp', '_prn .bp'],
+    ['com1.bp', '_com1.bp'],
+    ['LPT9.bp', '_LPT9.bp'],
+    [`COM${ch(0xb9)}.bp`, `_COM${ch(0xb9)}.bp`],
+    ['CONOUT$.bp', '_CONOUT$.bp'],
+    [`C${ch(0x200b)}ON.bp`, '_CON.bp'],
+  ])('puts an underscore before the Windows device name in %s', (name, expected) => {
     expect(sanitizeName(name, BP)).toBe(expected);
   });
 
