@@ -6,10 +6,12 @@
 
 mod atomic;
 mod error;
+mod ipc;
 mod read;
 mod service;
 
 pub use atomic::{write_atomic, MAX_FILE_BYTES};
 pub use error::{FsError, FsErrorCode};
+pub use ipc::{parse_write_request, WriteBody, GRANT_HEADER, RAW_IPC_UNAVAILABLE};
 pub use read::read_limited;
 pub use service::{DialogProvider, FileType, FsService, GrantedFile, Grants};
