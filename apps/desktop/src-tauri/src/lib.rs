@@ -22,7 +22,9 @@ use tauri::{
     AppHandle, CloseRequestApi, Manager, State, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 
 #[derive(Deserialize)]
 struct FileTypeArg {
@@ -189,10 +191,18 @@ async fn fs_write(window: WebviewWindow, request: Request<'_>) -> Result<(), Err
 const CLOSE_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
 // Not in the page's string catalog: the page may be dead when these show (ADR 0016 §1, #54).
-const CLOSE_TITLE: &str = "Close without saving?";
-const CLOSE_MESSAGE: &str = "Blank Page is busy or isn’t responding. If you close it now, you’ll lose any changes that haven’t been saved.";
+const CLOSE_TITLE: &str = "Blank Page isn’t responding";
+const CLOSE_MESSAGE: &str = "Blank Page is busy or isn’t responding. You can keep waiting, or close it now and lose any changes that haven’t been saved.";
+const CLOSE_KEEP_WAITING: &str = "Keep waiting";
 const CLOSE_CONFIRM: &str = "Close without saving";
 const CLOSE_CANCEL: &str = "Cancel";
+
+/// Whether the native dialog's answer closes the window: only the second button does. The first
+/// button (the default) and the third (what dismissing maps to on Linux and Windows) keep it, and
+/// so does anything unexpected.
+fn closes_window(result: &MessageDialogResult) -> bool {
+    matches!(result, MessageDialogResult::Custom(label) if label == CLOSE_CONFIRM)
+}
 
 /// The app has one window, so one guard.
 struct WindowGuard(Mutex<CloseGuard<Channel<u64>>>);
@@ -251,22 +261,24 @@ fn show(window: &Window) {
     let _ = window.set_focus();
 }
 
-/// The page didn't answer, so ask natively. Keep the safe button second: the plugin reports a
-/// dismissed dialog as the second button, so in the other order Escape would close the window.
+/// The page didn't answer, so ask natively. Three buttons, so that neither Return (the first,
+/// harmless button) nor Escape (reported as the third) can close the window: with two buttons
+/// Linux reports a dismissed dialog like the second one.
 fn offer_to_close(window: Window) {
     window
         .dialog()
         .message(CLOSE_MESSAGE)
         .title(CLOSE_TITLE)
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            CLOSE_KEEP_WAITING.into(),
             CLOSE_CONFIRM.into(),
             CLOSE_CANCEL.into(),
         ))
         .parent(&window)
-        .show(move |close| {
+        .show_with_result(move |result| {
             window.state::<WindowGuard>().lock().dismissed();
-            if close {
+            if closes_window(&result) {
                 let _ = window.destroy();
             }
         });
@@ -382,6 +394,33 @@ mod tests {
                 "allow-window-close-handled",
                 "allow-window-close"
             ])
+        );
+    }
+
+    #[test]
+    fn only_the_second_button_closes_the_window() {
+        let custom = |label: &str| MessageDialogResult::Custom(label.to_string());
+        assert!(closes_window(&custom(CLOSE_CONFIRM)));
+        assert!(!closes_window(&custom(CLOSE_KEEP_WAITING)));
+        assert!(!closes_window(&custom(CLOSE_CANCEL)));
+        // Dismissed, or a result that isn't one of the labels.
+        assert!(!closes_window(&MessageDialogResult::Cancel));
+        assert!(!closes_window(&MessageDialogResult::No));
+        assert!(!closes_window(&MessageDialogResult::Yes));
+        assert!(!closes_window(&MessageDialogResult::Ok));
+        assert!(!closes_window(&custom("close without saving")));
+        assert!(!closes_window(&custom("")));
+    }
+
+    #[test]
+    fn the_buttons_are_distinct() {
+        let labels = [CLOSE_KEEP_WAITING, CLOSE_CONFIRM, CLOSE_CANCEL];
+        assert_eq!(
+            labels
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            3
         );
     }
 
