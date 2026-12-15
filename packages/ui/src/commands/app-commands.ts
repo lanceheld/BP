@@ -1,0 +1,213 @@
+// The one list of command ids that menus, shortcuts and context menus name (ADR 0017 §1, §2). No React, no DOM.
+import type { DocumentRuntime } from '../document/runtime';
+import type { FileCommandId } from '../document/file-shortcuts';
+
+/** `other` is Windows and Linux; browsers follow their OS. */
+export type PerOs<T> = T | { readonly mac: T; readonly other: T };
+
+/** What enablement and labels read. Primitives only, so two states can be compared field by field. */
+export interface CommandState {
+  readonly dialogOpen: boolean;
+  /** A file command is running. */
+  readonly busy: boolean;
+  readonly canRevert: boolean;
+  readonly canUndo: boolean;
+  readonly undoLabel: string | null;
+  readonly canRedo: boolean;
+  readonly redoLabel: string | null;
+  readonly selectionCount: number;
+}
+
+export interface BuiltCommand {
+  readonly label: PerOs<string> | ((s: CommandState) => string);
+  enabled(s: CommandState): boolean;
+  /** Present for a checkable item. */
+  checked?(s: CommandState): boolean;
+  run(runtime: DocumentRuntime): void;
+  readonly planned?: undefined;
+}
+
+/** Not built yet: always disabled. `planned` is the issue that builds it. Its entry is replaced there. */
+export interface PlannedCommand {
+  readonly label: PerOs<string>;
+  readonly planned: number;
+}
+
+const todo = (label: PerOs<string>, planned: number): PlannedCommand => ({ label, planned });
+
+const fileCommand = (
+  id: FileCommandId,
+  label: string,
+  enabled: (s: CommandState) => boolean = (s) => !s.busy,
+): BuiltCommand => ({
+  label,
+  enabled,
+  run: (runtime) => void runtime.run(id), // no `await` before the platform call: a picker needs the click's activation
+});
+
+export const APP_COMMANDS = {
+  // Built in slice 11a.
+  'file.new': fileCommand('file.new', 'New'),
+  'file.open': fileCommand('file.open', 'Open…'),
+  'file.save': fileCommand('file.save', 'Save'),
+  'file.saveAs': fileCommand('file.saveAs', 'Save As…'),
+  'file.revert': fileCommand('file.revert', 'Revert to Saved', (s) => !s.busy && s.canRevert),
+  'file.close': fileCommand('file.close', 'Close'),
+  'edit.undo': {
+    label: (s) => (s.undoLabel === null ? 'Undo' : `Undo ${s.undoLabel}`),
+    enabled: (s) => s.canUndo,
+    run: ({ editor }) => void editor.undo(),
+  },
+  'edit.redo': {
+    label: (s) => (s.redoLabel === null ? 'Redo' : `Redo ${s.redoLabel}`),
+    enabled: (s) => s.canRedo,
+    run: ({ editor }) => void editor.redo(),
+  },
+  'edit.delete': {
+    label: 'Delete',
+    enabled: (s) => s.selectionCount > 0,
+    run: ({ editor }) => void editor.dispatch('node.delete', { ids: [...editor.getState().selection.ids] }),
+  },
+
+  // Planned. Labels are the PM's; "A / B" labels follow the state once built.
+  'app.about': todo('About Blank Page', 61),
+  'app.preferences': todo('Preferences…', 41),
+  'app.exit': todo('Exit', 151),
+
+  'file.clearRecent': todo('Clear Recent', 9),
+  'file.import': todo('Import…', 27),
+  'file.export.selected': todo('Selected…', 31),
+  'file.export.batch': todo('Batch…', 31),
+  'file.export.allArtboards': todo('All Artboards…', 31),
+  'file.export.prototype': todo('Export HTML Prototype…', 48),
+  'file.export.specs': todo('Export Design Specs…', 49),
+
+  'edit.cut': todo('Cut', 26),
+  'edit.copy': todo('Copy', 26),
+  'edit.paste': todo('Paste', 26),
+  'edit.pasteAppearance': todo('Paste Appearance', 26),
+  'edit.duplicate': todo('Duplicate', 26),
+  'edit.selectAll': todo('Select All', 18),
+  'edit.deselectAll': todo('Deselect All', 18),
+  'edit.copySvg': todo('Copy as SVG', 26),
+  'edit.copyCss': todo('Copy CSS Properties', 26),
+
+  'object.group': todo('Group', 25),
+  'object.ungroup': todo('Ungroup', 25),
+  'object.maskWithShape': todo('Mask with Shape', 30),
+  'object.path.add': todo('Add', 29),
+  'object.path.subtract': todo('Subtract', 29),
+  'object.path.intersect': todo('Intersect', 29),
+  'object.path.excludeOverlap': todo('Exclude Overlap', 29),
+  'object.convertToPath': todo('Convert to Path', 28),
+  'object.arrange.bringToFront': todo('Bring to Front', 25),
+  'object.arrange.bringForward': todo('Bring Forward', 25),
+  'object.arrange.sendBackward': todo('Send Backward', 25),
+  'object.arrange.sendToBack': todo('Send to Back', 25),
+  'object.align.left': todo('Left', 25),
+  'object.align.centerH': todo('Center', 25),
+  'object.align.right': todo('Right', 25),
+  'object.align.top': todo('Top', 25),
+  'object.align.middleV': todo('Middle', 25),
+  'object.align.bottom': todo('Bottom', 25),
+  'object.distribute.horizontal': todo('Horizontally', 25),
+  'object.distribute.vertical': todo('Vertically', 25),
+  'object.component.make': todo('Make Component', 33),
+  'object.component.editMain': todo('Edit Main Component', 33),
+  'object.component.backToInstance': todo('Back to Previous Instance', 33),
+  'object.repeatGrid.make': todo('Make Repeat Grid', 32),
+  'object.scroll.horizontal': todo('Horizontal', 38),
+  'object.scroll.vertical': todo('Vertical', 38),
+  'object.scroll.both': todo('Both', 38),
+  'object.lock': todo('Lock / Unlock', 25),
+  'object.hide': todo('Hide / Show', 25),
+  'object.rename': todo('Rename', 24),
+  'object.addColorToAssets': todo('Add Color to Assets', 35),
+  'object.addCharacterStyle': todo('Add Character Style to Assets', 35),
+
+  'plugins.manage': todo('Manage Plugins…', 53),
+  'plugins.installFromFile': todo('Install Plugin from File…', 53),
+  'plugins.dev.showFolder': todo('Show Develop Folder', 53),
+  'plugins.dev.reload': todo('Reload Plugins', 53),
+
+  'view.mode.design': todo('Design Mode', 10),
+  'view.mode.prototype': todo('Prototype Mode', 42),
+  'view.mode.share': todo('Share Mode', 48),
+  'view.zoomIn': todo('Zoom In', 14),
+  'view.zoomOut': todo('Zoom Out', 14),
+  'view.zoomFit': todo('Zoom to Fit', 14),
+  'view.zoomSelection': todo('Zoom to Selection', 14),
+  'view.zoom100': todo('100%', 14),
+  'view.zoom200': todo('200%', 14),
+  'view.layoutGrid': todo('Show / Hide Layout Grid', 19),
+  'view.squareGrid': todo('Show / Hide Square Grid', 19),
+  'view.guides.toggle': todo('Hide / Show All Guides', 19),
+  'view.guides.lock': todo('Lock / Unlock All Guides', 19),
+  'view.guides.copy': todo('Copy Guides', 19),
+  'view.guides.paste': todo('Paste Guides', 19),
+  'view.guides.clear': todo('Clear Guides', 19),
+  // Their state is in a hook inside `Workspace`, which 11b lifts out.
+  'view.panel.layers': todo('Show / Hide Layers Panel', 11),
+  'view.panel.assets': todo('Show / Hide Assets Panel', 11),
+  'view.panel.plugins': todo('Show / Hide Plugins Panel', 11),
+
+  'window.preview': todo('Preview', 46),
+  'window.previewDevice': todo('Preview on Device…', 46),
+  'window.recordPreview': todo('Start / Stop Recording', 46),
+
+  'help.docs': todo('Blank Page Help', 59),
+  'help.shortcuts': todo('Keyboard Shortcuts…', 12),
+  'help.checkUpdates': todo('Check for Updates…', 57),
+} satisfies Record<FileCommandId, BuiltCommand> & Record<string, BuiltCommand | PlannedCommand>;
+
+export type AppCommandId = keyof typeof APP_COMMANDS;
+
+const TABLE: Readonly<Record<AppCommandId, BuiltCommand | PlannedCommand>> = APP_COMMANDS;
+
+export function appCommand(id: AppCommandId): BuiltCommand | PlannedCommand {
+  return TABLE[id];
+}
+
+export function isPlanned(command: BuiltCommand | PlannedCommand): command is PlannedCommand {
+  return command.planned !== undefined;
+}
+
+/** Reads the facts that enablement needs, nothing else (ADR 0017 §2). */
+export function readCommandState(runtime: DocumentRuntime): CommandState {
+  const editor = runtime.editor.getState();
+  const session = runtime.session.getState();
+  return {
+    dialogOpen: runtime.dialogs.getState() !== null,
+    busy: session.busy !== null,
+    canRevert: session.canRevert,
+    canUndo: editor.canUndo,
+    undoLabel: editor.undoLabel,
+    canRedo: editor.canRedo,
+    redoLabel: editor.redoLabel,
+    selectionCount: editor.selection.ids.length,
+  };
+}
+
+/** Pure: a built command, no dialog open, and its own rule. */
+export function isEnabled(id: AppCommandId, state: CommandState): boolean {
+  const command = appCommand(id);
+  return !isPlanned(command) && !state.dialogOpen && command.enabled(state);
+}
+
+export function commandLabel(id: AppCommandId, state: CommandState, os: 'mac' | 'other'): string {
+  const { label } = appCommand(id);
+  const value = typeof label === 'function' ? label(state) : label;
+  return typeof value === 'string' ? value : value[os];
+}
+
+/**
+ * How menus run a command. Checks on fresh state, because a native menu can be out of date, then runs synchronously
+ * (a file picker needs the click's user activation). Returns whether it ran.
+ */
+export function runCommand(id: AppCommandId, runtime: DocumentRuntime): boolean {
+  if (!isEnabled(id, readCommandState(runtime))) {
+    return false;
+  }
+  (appCommand(id) as BuiltCommand).run(runtime);
+  return true;
+}
