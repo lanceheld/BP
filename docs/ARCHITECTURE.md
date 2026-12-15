@@ -78,7 +78,7 @@ flowchart LR
 2. **Command.** A command is a named, serializable intent (`{ type: 'node.move', ids, dx, dy }`). The command bus validates it and runs its reducer inside Immer's `produceWithPatches` against the document.
 3. **Patches.** The store commits the new document and receives `patches` and `inversePatches`.
    - **Undo/redo:** the pair is pushed to the undo stack. Continuous gestures (dragging, typing in a field) coalesce into one undo entry by a transaction id. Undo applies the inverse patches; redo reapplies the forward ones.
-   - **Dirty tracking:** the document is dirty when the undo pointer differs from the pointer at the last save.
+   - **Dirty tracking:** the document is dirty when the undo pointer differs from the pointer at the last save. A save takes `editor.savePoint()` first and passes it to `markSaved(point)` when the write finishes, so edits made meanwhile stay dirty ([ADR 0014](adr/0014-web-fs-document-session.md)).
    - **Autosave:** patches mark the document as needing a save; a debounced job serializes it with `io` and writes a recovery copy through `platform.fs`.
 4. **Render invalidation.** The set of node ids touched by the patches is sent to the renderer, which marks their cached geometry/pictures and screen bounds dirty and schedules a frame.
 5. **Chrome.** React panels subscribe to the store with selectors and re-render only when their slice changes.
@@ -112,7 +112,7 @@ Viewport math, world transforms, bounds and hit testing (renderer slice 1) are s
 export interface Platform {
   kind: 'tauri' | 'web';
   fs: {
-    // Final for openFile/saveFile/readFile: ADR 0013 (FileHandle is opaque; cancel = null; errors = PlatformFsError)
+    // Final for openFile/saveFile/readFile: ADR 0013, web adapter ADR 0014 (FileHandle is opaque; cancel = null; errors = PlatformFsError)
     openFile(opts: { accept: FileType[] }): Promise<FileHandle | null>; // native dialog / showOpenFilePicker / <input type=file>
     saveFile(
       handle: FileHandle | null,
@@ -127,10 +127,6 @@ export interface Platform {
       list(): Promise<string[]>;
       read(docId: string): Promise<Uint8Array>;
     };
-  };
-  dialogs: {
-    // added by 8c
-    confirm(opts: { title: string; message: string; buttons: string[] }): Promise<number>;
   };
   menus: {
     // The menu spec (#11) is data; Tauri builds a native menu bar, the web build renders it in DOM.
@@ -148,13 +144,15 @@ export interface Platform {
 }
 ```
 
-| Capability          | Tauri (desktop)                                                                          | Browser (web build)                                                                    |
-| ------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
-| Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                           |
-| Menus               | Native menu bar                                                                          | DOM menu bar rendered from the same spec                                               |
-| Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                |
-| Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                            |
+| Capability          | Tauri (desktop)                                                                          | Browser (web build)                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
+| Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                                      |
+| Menus               | Native menu bar                                                                          | DOM menu bar rendered from the same spec                                                          |
+| Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                           |
+| Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                                       |
+
+**Document session.** New, Open, Save, Save As, Revert and Close live in `packages/ui/src/document/session.ts`, a headless module that joins the editor (`commands`), the codec (`io`) and `platform.fs` ([ADR 0014](adr/0014-web-fs-document-session.md)). It owns the file handle, the resource bytes and the unsaved-changes decision. Its prompts are DOM dialogs in `ui`, so `Platform` has no dialogs member; `window.confirm` doesn't work in the desktop webview.
 
 Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
 
