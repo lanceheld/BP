@@ -1,6 +1,13 @@
 // The only `@tauri-apps/api` import in the repo (enforced by .oxlintrc.json). ADR 0013 §3.
 import { invoke as coreInvoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
-import { isPlatformFsErrorCode, PlatformFsError, type FileHandle, type FileType, type PlatformFs } from '../fs';
+import {
+  isPlatformFsErrorCode,
+  PlatformFsError,
+  type FileHandle,
+  type FileType,
+  type PlatformFs,
+  type SaveData,
+} from '../fs';
 
 /** `invoke` from `@tauri-apps/api/core`; injectable for tests. */
 export type Invoke = typeof coreInvoke;
@@ -70,8 +77,11 @@ export function createTauriFs(invoke: Invoke = coreInvoke): PlatformFs {
     }
   }
 
-  const write = (id: number, data: Uint8Array) =>
-    call<null>('fs_write', data, { headers: { [GRANT_HEADER]: String(id) } });
+  /** Produces the bytes only now that the target is known; a thunk's rejection passes through. */
+  const write = async (id: number, data: SaveData) => {
+    const bytes = typeof data === 'function' ? await data() : data;
+    await call<null>('fs_write', bytes, { headers: { [GRANT_HEADER]: String(id) } });
+  };
 
   return {
     async openFile(opts) {

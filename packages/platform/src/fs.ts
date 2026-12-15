@@ -25,15 +25,24 @@ export interface FileHandle {
   readonly path?: string;
 }
 
+/**
+ * The bytes to save, or a function that produces them. Adapters call the function only after
+ * the target is chosen (and, on web, write permission is granted), so serializing a large
+ * document never delays the dialog or uses up the user activation the browser requires, and
+ * a cancelled Save As does no work. If it rejects, `saveFile` rejects with that same error
+ * and nothing is written.
+ */
+export type SaveData = Uint8Array | (() => Promise<Uint8Array>);
+
 export interface PlatformFs {
   /** Shows the Open dialog. `null` means the user cancelled. Call `readFile` next. */
   openFile(opts: OpenFileOptions): Promise<FileHandle | null>;
   /**
    * Writes `data` atomically. With a handle, writes to it and returns the same handle. With
-   * `null` (Save As), shows the Save dialog: `null` on cancel (nothing written), otherwise a
-   * new handle. The old handle stays valid.
+   * `null` (Save As), shows the Save dialog: `null` on cancel (nothing written, `data` never
+   * called), otherwise a new handle. The old handle stays valid.
    */
-  saveFile(handle: FileHandle | null, data: Uint8Array, opts: SaveFileOptions): Promise<FileHandle | null>;
+  saveFile(handle: FileHandle | null, data: SaveData, opts: SaveFileOptions): Promise<FileHandle | null>;
   readFile(handle: FileHandle): Promise<Uint8Array>;
 }
 

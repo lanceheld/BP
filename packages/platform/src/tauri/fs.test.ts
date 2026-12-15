@@ -2,6 +2,7 @@ import type { InvokeArgs, InvokeOptions } from '@tauri-apps/api/core';
 import { describe, expect, it, vi } from 'vitest';
 import { PlatformFsError, type FileHandle, type SaveFileOptions } from '../fs';
 import { createTauriFs, GRANT_HEADER, type Invoke } from './fs';
+import fixture from '../fs-error-codes.json';
 import { createTauriPlatform } from './index';
 
 type Handler = (cmd: string, args?: InvokeArgs, options?: InvokeOptions) => unknown;
@@ -190,6 +191,97 @@ describe('createTauriFs', () => {
     expect(second.spy).toHaveBeenCalledWith('fs_write', new Uint8Array([1]), { headers: { 'bp-grant-id': '7' } });
   });
 });
+
+describe('createTauriFs: lazy save data', () => {
+  it('Save As cancel never calls the data function', async () => {
+    const { invoke, commands } = mockInvoke(() => null);
+    const data = vi.fn<() => Promise<Uint8Array>>(async () => new Uint8Array([1]));
+
+    await expect(createTauriFs(invoke).saveFile(null, data, SAVE)).resolves.toBeNull();
+
+    expect(data).not.toHaveBeenCalled();
+    expect(commands()).toEqual(['fs_save_dialog']);
+  });
+
+  it('calls the data function only after the dialog, and writes what it returns', async () => {
+    const events: string[] = [];
+    const { invoke } = mockInvoke((cmd) => {
+      events.push(cmd);
+      return cmd === 'fs_save_dialog' ? GRANT : null;
+    });
+    const bytes = new Uint8Array([7, 8]);
+    const data = vi.fn<() => Promise<Uint8Array>>(async () => {
+      events.push('data()');
+      return bytes;
+    });
+    const fs = createTauriFs(invoke);
+
+    const handle = await fs.saveFile(null, data, SAVE);
+    await fs.saveFile(handle, data, SAVE);
+
+    expect(events).toEqual(['fs_save_dialog', 'data()', 'fs_write', 'data()', 'fs_write']);
+  });
+
+  it('a rejecting data function rejects saveFile with its own error and writes nothing', async () => {
+    const { invoke, commands } = mockInvoke((cmd) => (cmd.endsWith('_dialog') ? GRANT : null));
+    const fs = createTauriFs(invoke);
+    const failure = new Error('serialize failed');
+    const data = () => Promise.reject(failure);
+
+    await expect(fs.saveFile(null, data, SAVE)).rejects.toBe(failure);
+    expect(commands()).toEqual(['fs_save_dialog']);
+
+    const handle = (await fs.openFile({ accept: BP })) as FileHandle;
+    await expect(fs.saveFile(handle, data, SAVE)).rejects.toBe(failure);
+    expect(commands()).toEqual(['fs_save_dialog', 'fs_open_dialog']);
+  });
+
+  it('a foreign handle is rejected before the data function runs', async () => {
+    const { invoke } = mockInvoke(() => null);
+    const data = vi.fn<() => Promise<Uint8Array>>(async () => new Uint8Array());
+
+    const error = await rejection(createTauriFs(invoke).saveFile({ name: 'x.bp' }, data, SAVE));
+
+    expect(error.code).toBe('not_granted');
+    expect(data).not.toHaveBeenCalled();
+  });
+});
+
+describe('createTauriFs: every error code survives the IPC rebuild', () => {
+  it.each(fixture.shared.concat(fixture.tsOnly))('%s', async (code) => {
+    const { invoke } = mockInvoke(() => {
+      throw { code, message: `msg ${code}`, detail: `detail ${code}` };
+    });
+
+    const error = await rejection(createTauriFs(invoke).openFile({ accept: BP }));
+
+    expect(error.code).toBe(code);
+    expect(error.message).toBe(`msg ${code}`);
+    expect(error.detail).toBe(`detail ${code}`);
+  });
+
+  it.each([
+    ['a string', 'boom', 'boom'],
+    ['a number', 42, '42'],
+    ['null', null, 'null'],
+    ['undefined', undefined, 'undefined'],
+    ['an Error', new TypeError('bad'), 'bad'],
+  ])('a non-object rejection (%s) is wrapped as io, never thrown raw', async (_label, thrown, detail) => {
+    const { invoke } = mockInvoke(() => {
+      throw thrown;
+    });
+
+    const error = await rejection(createTauriFs(invoke).readFile((await openAny()) as FileHandle));
+
+    expect(error.code).toBe('io');
+    expect(error.detail).toBe(detail);
+  });
+});
+
+/** A handle from a separate adapter instance (handles are shared within the module). */
+async function openAny(): Promise<FileHandle | null> {
+  return createTauriFs(mockInvoke(() => GRANT).invoke).openFile({ accept: BP });
+}
 
 describe('createTauriPlatform', () => {
   it('is the tauri kind with the Tauri fs', async () => {

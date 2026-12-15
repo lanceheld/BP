@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isPlatformFsErrorCode, PlatformFsError } from './fs';
+import fixture from './fs-error-codes.json';
+import { isPlatformFsErrorCode, PlatformFsError, type PlatformFsErrorCode } from './fs';
 
 describe('PlatformFsError', () => {
   it('carries code, message, detail and cause', () => {
@@ -26,20 +27,30 @@ describe('PlatformFsError', () => {
 });
 
 describe('isPlatformFsErrorCode', () => {
-  it('accepts exactly the codes Rust and the adapters produce', () => {
-    const codes = [
-      'not_granted',
-      'not_found',
-      'permission_denied',
-      'no_space',
-      'in_use',
-      'too_large',
-      'unsupported',
-      'io',
-    ];
+  // Record<PlatformFsErrorCode, true> fails to compile if a code is missing or extra, so this
+  // ties the TypeScript union to the fixture that bp-fs's Rust tests also read.
+  const UNION: Record<PlatformFsErrorCode, true> = {
+    not_granted: true,
+    not_found: true,
+    permission_denied: true,
+    no_space: true,
+    in_use: true,
+    too_large: true,
+    unsupported: true,
+    io: true,
+  };
+
+  it('matches the shared fixture exactly', () => {
+    const fromFixture = [...fixture.shared, ...fixture.tsOnly].sort();
+
+    expect(Object.keys(UNION).sort()).toEqual(fromFixture);
+    expect(fixture.tsOnly).toEqual(['unsupported']);
+  });
+
+  it('accepts every code and nothing else', () => {
     const others = ['', 'IO', 'exploded', 1, null, undefined, {}];
 
-    expect(codes.filter((code) => !isPlatformFsErrorCode(code))).toEqual([]);
+    expect(Object.keys(UNION).filter((code) => !isPlatformFsErrorCode(code))).toEqual([]);
     expect(others.filter((value) => isPlatformFsErrorCode(value))).toEqual([]);
   });
 });
