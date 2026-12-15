@@ -49,6 +49,12 @@ export interface EditorOptions {
   validate?: 'off' | 'commit' | 'every';
 }
 
+/** A committed state of the editor, taken with `savePoint()` before an async save (ADR 0014 §2). */
+export interface SavePoint {
+  /** The last committed document: excludes an open gesture's changes. Write exactly this. */
+  readonly document: BpDocument;
+}
+
 export interface Editor {
   getState(): EditorState;
   subscribe(listener: (state: EditorState, change: EditorChange) => void): () => void;
@@ -64,11 +70,19 @@ export interface Editor {
   setSelection(next: SelectionInput): void;
   /** Replaces the document (File > Open / New): clears history and selection, marks clean. Freezes `document` in place. */
   reset(document: BpDocument): void;
-  markSaved(): void;
+  /** The state to write to a file; pass it to `markSaved` once written. Changes nothing and notifies nobody. */
+  savePoint(): SavePoint;
+  /**
+   * Makes `point` (default: `savePoint()`) the clean state, so changes made since it was taken stay dirty. Ignored
+   * when the document was `reset()` after the point was taken.
+   */
+  markSaved(point?: SavePoint): void;
   getLastCommand(): Command | null;
 }
 
 interface Gesture {
+  /** The document when the gesture began (frozen, so this copies nothing). */
+  readonly documentBefore: BpDocument;
   readonly label: string | undefined;
   firstLabel: string | undefined;
   patches: Patch[];
@@ -105,6 +119,8 @@ export function createEditor(opts: EditorOptions): Editor {
   let doc: BpDocument;
   let selection: Selection;
   let savedId = 0;
+  /** The history entry of each save point. Replaced on reset, when entry ids start to mean something else. */
+  let savePoints = new WeakMap<SavePoint, number>();
   let nextEntryId = 1;
   let gesture: Gesture | null = null;
   let lastCommand: Command | null = null;
@@ -142,6 +158,7 @@ export function createEditor(opts: EditorOptions): Editor {
     selection = emptySelection(doc);
     history.clear();
     savedId = 0;
+    savePoints = new WeakMap();
     gesture = null;
     lastCommand = null;
   }
@@ -226,6 +243,12 @@ export function createEditor(opts: EditorOptions): Editor {
   function resolveSelection(forDoc: BpDocument, target: Selection): Selection {
     const normalized = normalizeSelection(forDoc, target);
     return sameSelection(selection, normalized) ? selection : normalized;
+  }
+
+  function takeSavePoint(): SavePoint {
+    const point: SavePoint = Object.freeze({ document: gesture?.documentBefore ?? doc });
+    savePoints.set(point, history.undoTop?.id ?? history.baseId);
+    return point;
   }
 
   function applyEntry(patches: readonly Patch[], target: Selection): void {
@@ -313,7 +336,14 @@ export function createEditor(opts: EditorOptions): Editor {
       if (gesture) {
         throw new Error('beginGesture called while a gesture is open');
       }
-      gesture = { label, firstLabel: undefined, patches: [], inversePatches: [], selectionBefore: selection };
+      gesture = {
+        documentBefore: doc,
+        label,
+        firstLabel: undefined,
+        patches: [],
+        inversePatches: [],
+        selectionBefore: selection,
+      };
       commit({ source: 'meta', patches: [] });
     },
     endGesture() {
@@ -337,8 +367,13 @@ export function createEditor(opts: EditorOptions): Editor {
       load(document);
       commit({ source: 'reset', patches: null });
     },
-    markSaved() {
-      savedId = history.undoTop?.id ?? history.baseId;
+    savePoint: takeSavePoint,
+    markSaved(point = takeSavePoint()) {
+      const id = savePoints.get(point);
+      if (id === undefined) {
+        return; // taken before a reset
+      }
+      savedId = id;
       commit({ source: 'meta', patches: [] });
     },
     getLastCommand: () => lastCommand,

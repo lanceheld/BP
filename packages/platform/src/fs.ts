@@ -2,6 +2,12 @@
  * File access contract (ADR 0013 §1). Adapters: `@bp/platform/tauri` and `@bp/platform/web`.
  */
 
+/**
+ * Largest file an adapter reads or writes (1 GiB); over it is `too_large`. Equal to `io`'s
+ * `DEFAULT_LIMITS.maxFileBytes`, which `platform` can't import (a `ui` test compares them).
+ */
+export const MAX_FILE_BYTES = 1024 * 1024 * 1024;
+
 /** A dialog filter. `extensions` have no dot: `['bp']`. */
 export interface FileType {
   description: string;
@@ -53,7 +59,7 @@ export type PlatformFsErrorCode =
   | 'permission_denied'
   | 'no_space'
   | 'in_use'
-  /** Over the file size limit (1 GiB). */
+  /** Over `MAX_FILE_BYTES`. */
   | 'too_large'
   /** This build can't do it. */
   | 'unsupported'

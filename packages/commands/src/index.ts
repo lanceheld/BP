@@ -10,6 +10,7 @@ export {
   type EditorChange,
   type EditorOptions,
   type EditorState,
+  type SavePoint,
 } from './editor';
 export {
   coreCommands,
