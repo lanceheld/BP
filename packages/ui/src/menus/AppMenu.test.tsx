@@ -420,6 +420,42 @@ describe('pointer', () => {
     expect(panel('file')).toBeTruthy();
   });
 
+  // The pointer enters a row to click it, so a quick click leaves a hover timer running.
+  it('a submenu opened by a click stays closed after Escape, and a second Escape closes the menu', () => {
+    mount();
+    clickOpen();
+    hover(row('edit'));
+    fireEvent.click(row('edit'));
+    act(() => void vi.advanceTimersByTime(149));
+    key(row('edit'), 'Escape');
+    act(() => void vi.advanceTimersByTime(1));
+    expect(screen.queryByTestId('app-menu-panel-edit')).toBeNull();
+    key(row('edit'), 'Escape');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('a submenu opened by hover stays closed after Escape', () => {
+    mount();
+    clickOpen();
+    hover(row('edit'));
+    act(() => void vi.advanceTimersByTime(150));
+    hover(row('object'));
+    key(row('object'), 'Escape');
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(screen.queryByTestId('app-menu-panel-edit')).toBeNull();
+    expect(screen.queryByTestId('app-menu-panel-object')).toBeNull();
+  });
+
+  it('an arrow key cancels a pending hover', () => {
+    mount();
+    clickOpen();
+    hover(row('file'));
+    key(row('file'), 'ArrowDown');
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(document.activeElement).toBe(row('edit'));
+    expect(screen.queryByTestId('app-menu-panel-file')).toBeNull();
+  });
+
   it('a touch tap opens by click and hover is ignored', () => {
     mount();
     clickOpen();

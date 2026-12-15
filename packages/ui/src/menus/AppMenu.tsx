@@ -314,10 +314,13 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
 
   // ---- Opening and closing submenus --------------------------------------------------------------------------------
 
+  // A click or a key settles what is open, so a hover still waiting on its timer is void: left running, it would reopen a
+  // submenu that Escape has just closed.
   const openSubmenu = (depth: number, row: Row, focusFirst: boolean): void => {
     if (row.kind !== 'submenu') {
       return;
     }
+    clearTimers();
     setOpenPath([...pathRef.current.slice(0, depth), row.id]);
     const first = rowsOf(row.items)[0];
     setActive(focusFirst && first !== undefined ? { depth: depth + 1, key: first.id } : { depth, key: row.id });
@@ -325,6 +328,7 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
 
   /** Closes the panels from `depth` on and puts focus on the row that opened the first of them. */
   const closeFrom = (depth: number): void => {
+    clearTimers();
     const parentRow = pathRef.current[depth - 1];
     setOpenPath(pathRef.current.slice(0, depth - 1));
     if (parentRow !== undefined) {
@@ -452,7 +456,10 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
     const rows = rowsOf(panel.items);
     const { depth } = panel;
     const current = active?.depth === depth ? rows.findIndex((row) => row.id === active.key) : -1;
-    const go = (index: number): void => setActive({ depth, key: (rows[index] as Row).id });
+    const go = (index: number): void => {
+      clearTimers();
+      setActive({ depth, key: (rows[index] as Row).id });
+    };
     const handled = (): void => event.preventDefault();
     const innermost = pathRef.current.length;
     if (event.key === 'Tab') {
