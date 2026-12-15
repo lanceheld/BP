@@ -1,5 +1,13 @@
 import type { PlatformFs } from '@bp/platform';
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { usePlatform } from '../platform/context';
 import { currentOs } from '../shell/platform';
 import type { DialogAnswer, DialogRequest } from './dialogs';
@@ -142,6 +150,28 @@ function ModalDialog({ view, onAnswer }: { view: DialogView; onAnswer: (answer: 
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const bodyId = useId();
+  const spacePressed = useRef(false);
+
+  // A key that was already down when the dialog opened must not answer it: the Enter that ran New would otherwise press
+  // Save as soon as it repeats, and Space when it is let go. Only a press that starts in this dialog counts.
+  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
+    if ((event.key !== 'Enter' && event.key !== ' ') || !(event.target instanceof HTMLButtonElement)) {
+      return;
+    }
+    if (event.repeat) {
+      event.preventDefault();
+    } else if (event.key === ' ') {
+      spacePressed.current = true;
+    }
+  };
+  const onKeyUp = (event: KeyboardEvent<HTMLDialogElement>): void => {
+    if (event.key === ' ') {
+      if (!spacePressed.current) {
+        event.preventDefault(); // the release is what clicks a button
+      }
+      spacePressed.current = false;
+    }
+  };
 
   // A layout effect, because its cleanup runs while the dialog is still in the page: only then does close() give the
   // focus back.
@@ -169,6 +199,8 @@ function ModalDialog({ view, onAnswer }: { view: DialogView; onAnswer: (answer: 
       aria-describedby={bodyId}
       className="bp-dialog"
       data-testid={view.testId}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
       onCancel={(event) => {
         event.preventDefault();
         onAnswer(view.escape);

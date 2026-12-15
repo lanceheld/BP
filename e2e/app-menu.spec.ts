@@ -216,3 +216,55 @@ test('holding Enter on the menu button runs no command', async ({ page }) => {
   expect(await json(page)).toContain('Held board');
   expect(await page.evaluate(() => (window as unknown as TestWindow).__bpTest!.document.state().busy)).toBeNull();
 });
+
+// The dialog that New opens has Save focused, so a key still down from the menu row must not press it.
+for (const key of ['Enter', 'Space']) {
+  test(`holding ${key} on New leaves the unsaved-changes dialog unanswered`, async ({ page }) => {
+    await load(page);
+    let downloads = 0; // what an accidental Save does when there is no file picker
+    page.on('download', () => downloads++);
+    await page.evaluate(() => {
+      const w = window as unknown as { pickerCalls: number };
+      w.pickerCalls = 0;
+      if ('showSaveFilePicker' in window) {
+        Object.assign(window, {
+          showSaveFilePicker: () => {
+            w.pickerCalls++;
+            return Promise.reject(new DOMException('', 'AbortError'));
+          },
+        });
+      }
+    });
+    const node = { ...fixture.nodes.board, id: 'held-board', name: 'Held board', children: [] };
+    await page.evaluate((node) => {
+      const { document: hooks } = (window as unknown as TestWindow).__bpTest!;
+      const { pages } = JSON.parse(hooks.json()) as { pages: { id: string }[] };
+      hooks.dispatch('node.insert', { parentId: pages[0]!.id, node });
+    }, node);
+
+    await page.getByTestId('app-menu-button').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(item(page, 'file')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(item(page, 'file.new')).toBeFocused();
+    await page.keyboard.down(key);
+    const save = page.getByTestId('unsaved-save');
+    await expect(save).toBeFocused();
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.down(key); // an auto-repeat
+    }
+    await page.keyboard.up(key);
+
+    await expect(page.getByTestId('unsaved-dialog')).toBeVisible();
+    await expect(save).toBeFocused();
+    expect(await json(page)).toContain('Held board');
+    expect(await page.evaluate(() => (window as unknown as { pickerCalls: number }).pickerCalls)).toBe(0);
+    expect(downloads).toBe(0);
+
+    // A new press of the same key does answer it.
+    await page.getByTestId('unsaved-discard').focus();
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('unsaved-dialog')).toHaveCount(0);
+    await expect.poll(() => json(page)).not.toContain('Held board');
+  });
+}
