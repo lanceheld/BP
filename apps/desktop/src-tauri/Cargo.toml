@@ -6,6 +6,10 @@ edition = "2021"
 rust-version = "1.77"
 publish = false
 
+[workspace]
+members = [".", "crates/bp-fs"]
+resolver = "2"
+
 [lib]
 name = "bp_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
