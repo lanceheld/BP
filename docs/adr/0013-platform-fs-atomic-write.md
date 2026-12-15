@@ -1,6 +1,6 @@
 # ADR 0013: Platform file access: atomic write and native dialogs (#8, slice 8b)
 
-- **Status:** Proposed
+- **Status:** Proposed; `dialogs.confirm` dropped by [ADR 0014](0014-web-fs-document-session.md) (prompts are DOM dialogs in `ui`)
 - **Date:** 2026-12-15
 - **Issue:** #8 (slice 8b); builds on [ADR 0012](0012-bp-container-format.md); finalizes the `fs` part of ARCHITECTURE.md "Platform abstraction"
 - **Deciders:** System Architect persona; final approval by Lance on merge
@@ -51,7 +51,7 @@ export interface Platform {
 - **`data` is lazy.** When it is a function, adapters call it only after the target is chosen: after the Save dialog for Save As, after the grant check for an existing handle, and (8c, web) after `showSaveFilePicker`/`requestPermission`. A large document's serialization therefore never delays the dialog or uses up the browser's transient user activation (about 5 s in Chromium), and a cancelled Save As does no work. If the function rejects, `saveFile` rejects with **that same error** (it is the caller's, e.g. from `writeBp`, so it is not wrapped) and nothing is written.
 - **Cancel is `null`, never an error.** Every failure rejects with `PlatformFsError` (apart from a rejection of the caller's own `data` function, passed through as above); any other rejection is a bug.
 - **Handles are opaque frozen objects.** Each adapter keeps a module-level `WeakMap<FileHandle, Internal>`. A handle the adapter didn't create gives `not_granted`. Tauri's `Internal` is the numeric grant id from Rust (§3); 8c's web `Internal` is a `FileSystemFileHandle` or a download-only marker.
-- **Deferred:** `recent()` and `autosave` (#9), `dialogs.confirm` (8c). ARCHITECTURE.md's sketch is updated to this shape in the same PR, with those members marked "added by #9 / 8c".
+- **Deferred:** `recent()` and `autosave` (#9), `dialogs.confirm` (8c; since dropped by [ADR 0014](0014-web-fs-document-session.md)). ARCHITECTURE.md's sketch is updated to this shape in the same PR, with those members marked "added by #9 / 8c".
 
 ```ts
 export type PlatformFsErrorCode =
@@ -173,7 +173,7 @@ CI's Rust job is in PR #140 and isn't merged. Until it is, the engineer runs `ca
 - **The `lib.rs` wrappers and the real dialogs are untested** until the tauri-driver follow-up (#145), so they are kept thin on purpose: no logic beyond argument conversion; request parsing lives in `bp-fs`.
 - **Memory:** a save holds the file bytes in JS and once more in Rust (up to 2 × 1 GiB at the limit). Streaming writes would need a chunked IPC protocol; that is deferred until the #55 save benchmark shows a need.
 - **Windows:** retrying the rename handles short-lived locks only. A target held open by another app without `FILE_SHARE_DELETE` fails with `in_use`, and the original is kept. A read-only target is refused up front with `permission_denied`, the same as on Unix. ACLs and alternate data streams on the original are not carried over to the new file (accepted; same as most editors).
-- **`window.alert`/`window.confirm` stop working in the desktop webview.** `tauri_plugin_dialog::init()` injects a script that routes them to its `message` command, which no capability allows. Nothing calls them today; 8c's `dialogs.confirm` must go through its own command, not `window.confirm`.
+- **`window.alert`/`window.confirm` stop working in the desktop webview.** `tauri_plugin_dialog::init()` injects a script that routes them to its `message` command, which no capability allows. Nothing calls them today; prompts are DOM dialogs in `ui` instead ([ADR 0014](0014-web-fs-document-session.md)).
 - **postMessage IPC fallback:** if the `ipc:` custom protocol stops working, every save fails with `io` (`raw IPC unavailable …`) rather than sending the document as JSON (§3).
 - **Network and cloud-synced folders** may not honour fsync or atomic rename. BP still never truncates the original in place, which is the best we can do there.
 - **A crash between steps 3 and 5** can leave a hidden `.~bp-*.tmp` file. Cleaning these up at startup belongs with crash recovery (#9).

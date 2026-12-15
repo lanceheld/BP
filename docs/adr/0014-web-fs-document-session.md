@@ -37,7 +37,7 @@ TypeScript 5.9's `lib.dom` has `createWritable` but not the pickers or `queryPer
 export interface SavePoint {
   /** The last committed document: excludes an open gesture's changes. Write exactly this. */
   readonly document: BpDocument;
-} // opaque otherwise: the editor keeps the entry id and a reset counter for it (WeakMap)
+} // opaque otherwise: the editor keeps the entry id in a WeakMap, replaced on reset
 
 interface Editor {
   savePoint(): SavePoint; // no state change, no event
@@ -57,7 +57,7 @@ export type SessionOperation = 'new' | 'open' | 'save' | 'saveAs' | 'revert' | '
 export interface DocumentSessionState {
   readonly name: string; // handle?.name ?? 'Untitled'
   readonly handle: FileHandle | null; // null = never saved
-  readonly edited: boolean; // editor.dirty
+  readonly edited: boolean; // editor.dirty, or a Save As failed since the last save or install (§4)
   readonly canRevert: boolean; // handle !== null && edited
   readonly busy: SessionOperation | null;
   readonly resources: ReadonlyMap<ResourceId, Uint8Array>; // bytes for document.resources
@@ -108,8 +108,9 @@ export function createDocumentSession(deps: {
 **Save** (`target` = handle, or `null` for Save As and untitled):
 
 1. Synchronously: `point = editor.savePoint()` and the current `resources`, then call `fs.saveFile(target, () => codec.write(point.document, resources), …)` **with no `await` before it**, so the user activation is still valid. `suggestedName` is `handle?.name ?? 'Untitled.bp'`.
-2. `null` gives `cancelled`. A `PlatformFsError` or `BpFormatError` gives `failed`. Both leave the handle, name and edited state as they were.
-3. On success: store the returned handle, then `editor.markSaved(point)`.
+2. `null` gives `cancelled`. A `PlatformFsError` or `BpFormatError` gives `failed`. Both leave the handle and name as they were. Cancelling, or failing to write to an existing handle, also leaves the edited state as it was.
+   - **A failed Save As makes the document count as edited** until a save succeeds or another document is installed, whatever made it fail. The picker may have emptied the document's own file (§5), so the editor may hold the only copy, and without this Close would drop it unasked. The session can't tell which file was picked, so failing to save to a _different_ file, or failing to show the picker, also costs one needless prompt.
+3. On success: store the returned handle and end that state, then `editor.markSaved(point)`.
 
 An open gesture isn't interrupted: its changes aren't in the file and the document stays edited. (Ending it here would turn the rest of a drag into one undo step per pointer move.) Text editing must commit before Save is invoked; 8d's wiring does that.
 
@@ -117,7 +118,7 @@ An open gesture isn't interrupted: its changes aren't in the file and the docume
 
 ```
 editor.endGesture()
-while editor is dirty:
+while state.edited:
   'cancel'  -> cancelled
   'discard' -> stop asking
   'save'    -> run Save; unless it is 'done', return its result and abort the whole operation
@@ -133,7 +134,7 @@ A cancelled Save As or a failed save therefore never discards anything.
   - **Reading comes after approval.** If the user picks the file they are editing and chooses Save, reading earlier would load the old contents over the new ones.
   - **Edits while loading:** before installing, if `editor.getState().document` isn't the approved document, go back to approve and read again.
 - **Revert:** `refused: 'nothing_to_revert'` unless `canRevert`; `endGesture()`, `confirmRevert`, read the **current handle**, parse, install with the same handle. The same check for edits while loading applies, going back to `confirmRevert`. It clears the undo history and can't be undone.
-- **Install** is synchronous and the only place that changes the document: set handle and resources, then `editor.reset(document)`, then notify once. The order matters, because editor listeners run inside `reset()` and may read `resources`. Everything that can fail happens before it, so a failed Open or Revert leaves document, undo history, handle and edited state untouched.
+- **Install** is synchronous and the only place that changes the document: set handle and resources, then `editor.reset(document)`, then notify once. The order matters, because editor listeners run inside `reset()` and may read `resources`. Everything that can fail happens before it, so a failed Open or Revert leaves document, undo history, handle and edited state untouched. If `reset()` itself throws before replacing the document (a bug), the old handle and resources are put back, so the old document is never tied to the new file.
 
 ### 5. Web adapter
 
@@ -152,15 +153,15 @@ A cancelled Save As or a failed save therefore never discards anything.
 
 **Writing:** `data()`, then the size check, `createWritable()`, `write`, `close`. Bytes go to a temporary copy that replaces the file on `close()`; after `abort()` the original is intact _(checked)_. On any failure call `abort()`, ignore its own error, and rethrow the first one mapped. **Limit:** more than `MAX_FILE_BYTES` is `too_large`, before `arrayBuffer()` on read and before `createWritable()` or the download on save. `platform` can't import `io`, so a `ui` test asserts the constant equals `DEFAULT_LIMITS.maxFileBytes`.
 
-**Save As over an existing file is weaker.** Chromium empties the chosen file as soon as it is picked (its own test `SaveFile_TruncatesExistingFile`), before BP writes anything. If `data()` or the write then fails, a zero-byte file is left. The user agreed to replace it and BP can't prevent it; BP doesn't delete it. Atomicity holds for Save to an existing handle, which is the case that matters.
+**Save As over an existing file is weaker.** Chromium empties the chosen file as soon as it is picked (its own test `SaveFile_TruncatesExistingFile`), before BP writes anything. If `data()` or the write then fails, a zero-byte file is left. The user agreed to replace it and BP can't prevent it; BP doesn't delete it. The file may be the document's own, so the session treats the document as edited after any failed Save As (§4). Atomicity holds for Save to an existing handle, which is the case that matters.
 
 **Errors.** `AbortError` **from a picker call** is cancel (`null`). From anything else it is `io`, since a blocked write must not look like a cancel. The rest map by `name` (not `instanceof`): `NotFoundError` → `not_found`; `NotAllowedError` and `SecurityError` → `permission_denied`; `QuotaExceededError` → `no_space`; `NoModificationAllowedError` (file locked) → `in_use`; anything else, including `TypeError` → `io`. `detail` is `name: message`. A rejection of the caller's `data` passes through unmapped.
 
-**Suggested name:** drop control characters, bidi overrides (U+202A to U+202E, U+2066 to U+2069) and `< > : " / \ | ? *`; trim whitespace and trailing dots; append the first accepted extension if none matches; cap at 255 UTF-8 bytes **keeping the extension**; empty, `.`, `..` or only an extension becomes `Untitled`. A fallback download of an existing handle puts its name through the same rules, which leave an ordinary `.bp` name as it is. The picker's final name is used as is: a web page can't rename the picked file. **Picker types:** `{ description, accept: { 'application/octet-stream': ['.bp'] } }`, `id: 'bp-document'`. An invalid MIME type throws `TypeError` _(checked)_. Downloads use the same type, so no browser treats the file as a zip.
+**Suggested name:** drop control characters, line separators (U+2028, U+2029), `< > : " / \ | ? *` and invisible characters that can disguise a name: bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), U+200B, U+2060 and U+FEFF. Keep U+200C and U+200D, which Persian, Indic scripts and emoji need. Then trim whitespace and trailing dots; append the first accepted extension if none matches; cap at 255 UTF-8 bytes **keeping the extension**; empty, `.`, `..` or only an extension becomes `Untitled`; a Windows device name (`CON`, `aux.v2`) gets a leading `_`. A fallback download of an existing handle puts its name through the same rules, which leave an ordinary `.bp` name as it is. The picker's final name is used as is: a web page can't rename the picked file. **Picker types:** `{ description, accept: { 'application/octet-stream': ['.bp'] } }`, `id: 'bp-document'`. An invalid MIME type throws `TypeError` _(checked)_. Downloads use the same type, so no browser treats the file as a zip.
 
 **Fallback details**
 
-- **Open:** use `input.showPicker()`, not `click()`. Without activation `click()` does nothing and fires no event, so the promise (and `busy`) would hang forever; `showPicker()` throws `NotAllowedError` _(both checked)_. Cancel is the input's `cancel` event (Chrome 113, Firefox 91, Safari 16.4), which makes those the fallback's minimum versions. Remove the input after either event.
+- **Open:** use `input.showPicker()`, not `click()`. Without activation `click()` does nothing and fires no event, so the promise (and `busy`) would hang forever; `showPicker()` throws `NotAllowedError` _(both checked)_. Cancel is the input's `cancel` event (Chrome 113, Firefox 91, Safari 16.4). `showPicker()` for files needs Chrome 99, Firefox 101, Safari 16. The fallback's minimum versions are therefore Chrome 113, Firefox 101 and Safari 16.4 (MDN browser-compat-data 8.1.13). Remove the input after either event.
 - **What "saved" means:** the bytes were handed to the browser as a download. The page can't tell whether the user kept it. The session still marks the document saved; otherwise these users would be warned on every Close. A file opened through the input is never written in place: Save downloads a copy with the same name, which the browser may rename.
 - **Opening the file being edited:** choosing Save in Open's prompt downloads a copy, and the picked file on disk is unchanged, so Open then loads the old contents. The edits are in the download. With File System Access it loads the new contents (§4).
 - **Revert works:** the handle keeps the opened File, then the last downloaded Blob, so it returns to the last saved contents. If the opened file changed on disk since it was picked, reading fails with `NotReadableError` _(checked)_: `io`, document untouched.
@@ -184,6 +185,7 @@ A cancelled Save As or a failed save therefore never discards anything.
 - For each of New, Open and Close: clean gives no prompt; save, discard, cancel; save with Save As cancelled; save failing. In the last two and cancel, document, history, handle and edited state are unchanged.
 - An edit made during the prompt's save prompts again; an edit made while Open is loading prompts again and is not lost.
 - Open failing at pick, read and parse (including a file with a newer schema, #8) leaves everything unchanged. Opening the current file after choosing Save loads the new contents.
+- A failed Save As that emptied the document's own file: New, Open and Close prompt; a successful save or an install clears it; a cancelled one doesn't set it.
 - Revert: untitled and clean are refused; confirm, decline, read failure; undo history cleared.
 - While busy, every operation is refused; `busy` is cleared after done, cancelled, failed and a thrown bug. State identity is stable; no notification for a second edit in a row; one notification per install, and an editor listener running inside `reset()` already sees the new `resources`. `MAX_FILE_BYTES === DEFAULT_LIMITS.maxFileBytes`.
 
