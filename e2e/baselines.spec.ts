@@ -69,4 +69,38 @@ test.describe('shell baselines', () => {
     await expect(page.getByTestId('app-menu-button')).toBeFocused();
     await shoot(page, 'shell-windows-menu-focus', true);
   });
+
+  // docs/ui/app-menu.md section 13: each top-level menu with its submenu, the window clipped to the two panels.
+  for (const [id, label] of [
+    ['file', 'File'],
+    ['edit', 'Edit'],
+    ['object', 'Object'],
+    ['plugins', 'Plugins'],
+    ['view', 'View'],
+    ['window', 'Window'],
+    ['help', 'Help'],
+  ] as const) {
+    test(`menu-${id}-windows`, async ({ page }) => {
+      await open(page, 'windows');
+      await page.getByTestId('app-menu-button').click();
+      await page.getByTestId(`app-menu-item-${id}`).click();
+      const root = page.getByTestId('app-menu-panel-root');
+      const sub = page.getByTestId(`app-menu-panel-${id}`);
+      await expect(sub).toBeVisible();
+      await expect(sub).toHaveAttribute('aria-label', label);
+      await page.evaluate(() => document.fonts.ready);
+      await page.mouse.move(1000, 600); // no row highlighted by the pointer
+      await page.getByTestId('app-menu-panel-root').focus();
+      const [a, b] = [(await root.boundingBox())!, (await sub.boundingBox())!];
+      const x = Math.min(a.x, b.x);
+      const y = 0;
+      const clip = {
+        x,
+        y,
+        width: Math.max(a.x + a.width, b.x + b.width) - x,
+        height: Math.max(a.y + a.height, b.y + b.height) + 8,
+      };
+      await page.screenshot({ path: `${OUT}menu-${id}-windows.png`, clip, animations: 'disabled', caret: 'hide' });
+    });
+  }
 });
