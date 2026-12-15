@@ -112,6 +112,14 @@ Shown after a session result `failed`, for open, save and revert. A cancelled op
 - **Button:** one primary `OK`, initial focus. Enter, Space and Esc all close it. Return focus per section 1.1.
 - No technical details, error codes or stack in the dialog. The code and `detail` are logged (never `cause`, ADR 0014 "Deferred", ADR 0015 section 4).
 
+### 4.1 Native dialog: the window can't ask (desktop)
+
+Closing the desktop window shows the unsaved-changes dialog (section 2, `before: 'close'`). If the page doesn't answer within 5 seconds, because it hangs or a save is stuck, the app shows a dialog of the operating system instead ([ADR 0016](../adr/0016-window-close.md) section 1). Its text lives in Rust (`CLOSE_*` in `apps/desktop/src-tauri/src/lib.rs`), not in `strings.ts`.
+
+- **Title:** `Close without saving?`
+- **Message:** `Blank Page is busy or isn't responding. If you close it now, you'll lose any changes that haven't been saved.`
+- **Buttons:** `Close without saving`, `Cancel`. Cancel, Esc and closing the dialog keep the window. The system decides the look and the default button. With these two buttons Cancel can't be made the default, and on Linux Return presses the first one (ADR 0016, "Consequences and risks").
+
 ## 5. Error messages
 
 Wording rules: plain, no blame, say what happened, then what can be done; sentence case; end with a period; "Blank Page", never "BP"; no "zip", "entry", "manifest", "schema".
@@ -301,7 +309,7 @@ Known weak spot: accent text on the `#e8e8e8` hover fill is 4.48:1 (just under 4
 
 Test ids: `unsaved-dialog`, `unsaved-save`, `unsaved-discard`, `unsaved-cancel`; `revert-dialog`, `revert-confirm`, `revert-cancel`; `error-dialog`, `error-dialog-ok`, `error-dialog-title`, `error-dialog-message`, `error-dialog-state`; `toast` (the live region), `doc-title`, `doc-edited-marker`. The dialogs use the roles above, so tests can also use `getByRole('alertdialog')` and button names.
 
-Strings for the catalog (#54): every quoted string in sections 2 to 5 and 8, the title format in section 9, and `Document name`.
+Strings for the catalog (#54): every quoted string in sections 2 to 5 and 8 (section 4.1's are in Rust), the title format in section 9, and `Document name`.
 
 ## 14. Needs Lance to check against XD
 
@@ -319,6 +327,7 @@ Strings for the catalog (#54): every quoted string in sections 2 to 5 and 8, the
 - No `fileName` or `target` on results or prompts; the generic wording is final.
 - `PlatformFs.savesByDownload(handle)` is the download flag (needs Security review and an ARCHITECTURE.md update, per ADR 0015).
 - `displayName()` in `ui`, not shared with `sanitizeName`.
+- The native window title is a copy of `document.title` (ADR 0016 section 6).
 - The busy pill waits for #81.
 
 Still for the Engineer: `Workspace` needs an `edited` prop and the doc-title structure in section 9 (the existing unit test that expects `aria-label="Document name"` keeps passing); a `.bp-visually-hidden` utility class in `styles.css` (the UI/UX persona's scope is the theme tokens); check the `::backdrop` token and the 960px long-name layout noted above.
