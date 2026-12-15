@@ -4,7 +4,31 @@
   "ignorePatterns": ["**/dist", "coverage", "**/src-tauri/target", "**/src-tauri/gen"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }],
-    "curly": "error"
-  }
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "curly": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@tauri-apps/*", "@tauri-apps/**"],
+            "message": "Only packages/platform/src/tauri/** may import Tauri APIs; use @bp/platform (ADR 0013 \u00a74)."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["packages/platform/src/tauri/**"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }
