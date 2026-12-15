@@ -262,6 +262,113 @@ describe('dirty tracking', () => {
   });
 });
 
+describe('save points', () => {
+  const rename = (editor: ReturnType<typeof make>, name: string) => editor.dispatch('node.rename', { id: 'n2', name });
+  const dirty = (editor: ReturnType<typeof make>) => editor.getState().dirty;
+
+  it('savePoint changes no state, notifies nobody and holds the current document', () => {
+    const editor = make();
+    rename(editor, 'a');
+    const before = editor.getState();
+    const listener = vi.fn<() => void>();
+    editor.subscribe(listener);
+    const point = editor.savePoint();
+    expect(point.document).toBe(before.document);
+    expect(Object.isFrozen(point)).toBe(true);
+    expect(editor.getState()).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('an edit after the point stays dirty after markSaved(point); undoing it is clean', () => {
+    const editor = make();
+    rename(editor, 'a');
+    const point = editor.savePoint();
+    rename(editor, 'b');
+    editor.markSaved(point);
+    expect(dirty(editor)).toBe(true);
+    editor.undo();
+    expect(editor.getState().document).toEqual(point.document);
+    expect(dirty(editor)).toBe(false);
+  });
+
+  it('an undo during the save is dirty; redo is clean', () => {
+    const editor = make();
+    rename(editor, 'a');
+    const point = editor.savePoint();
+    editor.undo();
+    editor.markSaved(point);
+    expect(dirty(editor)).toBe(true);
+    editor.redo();
+    expect(dirty(editor)).toBe(false);
+  });
+
+  it('a point taken in a gesture has the document from before it; cancel is clean', () => {
+    const editor = make();
+    rename(editor, 'a');
+    const before = editor.getState().document;
+    editor.beginGesture();
+    editor.dispatch('node.move', { ids: ['n2'], dx: 5, dy: 0 });
+    const point = editor.savePoint();
+    expect(point.document).toBe(before);
+    editor.markSaved(point);
+    expect(editor.getState()).toMatchObject({ dirty: true, inGesture: true });
+    editor.cancelGesture();
+    expect(editor.getState().document).toEqual(point.document);
+    expect(dirty(editor)).toBe(false);
+  });
+
+  it('a point taken in a gesture is dirty once the gesture ends, and clean after undo', () => {
+    const editor = make();
+    editor.beginGesture();
+    editor.dispatch('node.move', { ids: ['n2'], dx: 5, dy: 0 });
+    const point = editor.savePoint();
+    editor.endGesture();
+    editor.markSaved(point);
+    expect(dirty(editor)).toBe(true);
+    editor.undo();
+    expect(dirty(editor)).toBe(false);
+  });
+
+  it('is dirty when the entry of the point was evicted during the save', () => {
+    const editor = make({ history: { maxEntries: 1 } });
+    rename(editor, 'a');
+    const point = editor.savePoint();
+    rename(editor, 'b');
+    rename(editor, 'c');
+    editor.markSaved(point);
+    expect(dirty(editor)).toBe(true);
+    editor.undo(); // back to 'b', as far as undo goes
+    expect(dirty(editor)).toBe(true);
+  });
+
+  it('ignores a point from before reset(), without an event', () => {
+    const editor = make();
+    const clean = editor.savePoint();
+    rename(editor, 'a');
+    const edited = editor.savePoint();
+    editor.reset(sampleDocument());
+    rename(editor, 'b'); // a new history
+    const before = editor.getState();
+    const listener = vi.fn<() => void>();
+    editor.subscribe(listener);
+    editor.markSaved(clean);
+    editor.markSaved(edited);
+    expect(editor.getState()).toBe(before);
+    expect(before.dirty).toBe(true);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('markSaved() without a point saves the current state and sends one meta event', () => {
+    const editor = make();
+    rename(editor, 'a');
+    const changes: EditorChange[] = [];
+    editor.subscribe((_, change) => changes.push(change));
+    editor.markSaved();
+    expect(dirty(editor)).toBe(false);
+    expect(changes).toEqual([{ source: 'meta', patches: [] }]);
+  });
+});
+
 describe('gestures', () => {
   it('50 moves in a gesture are one undo step labelled "Move"', () => {
     const editor = make();
