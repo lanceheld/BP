@@ -34,7 +34,17 @@ export const ERROR_TITLES = {
   revert: 'Can’t revert the file',
 } as const;
 
+/** For a bug, whatever the command was: it claims nothing about the file. */
+export const INTERNAL_ERROR = {
+  title: 'Something went wrong',
+  message: 'Blank Page ran into a problem and couldn’t finish. Try again.',
+  workState:
+    'If you have unsaved changes, they may not have been saved. If you can still see your work, use Save As to keep a copy before you continue.',
+} as const;
+
 const UNSAVED_WORK = 'Your changes are still in Blank Page and haven’t been saved.';
+
+const MAYBE_EMPTIED = 'If you chose an existing file to replace, it may now be empty.';
 
 /** What state the user's work is in after a failure (UI spec §5.3). */
 export const WORK_STATE = {
@@ -42,8 +52,9 @@ export const WORK_STATE = {
   revertFailed: 'Your document wasn’t changed. Your unsaved changes and undo history are still there.',
   notSaved: UNSAVED_WORK,
   notSavedInPrompt: `${UNSAVED_WORK} Nothing was opened, created or closed.`,
+  notSavedInPromptMaybeEmptied: `${UNSAVED_WORK} Nothing was opened, created or closed. ${MAYBE_EMPTIED}`,
   notSavedFileIntact: `${UNSAVED_WORK} The file on disk wasn’t changed.`,
-  notSavedMaybeEmptied: `${UNSAVED_WORK} If you chose an existing file to replace, it may now be empty.`,
+  notSavedMaybeEmptied: `${UNSAVED_WORK} ${MAYBE_EMPTIED}`,
 } as const;
 
 export const TOAST = {

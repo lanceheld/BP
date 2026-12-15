@@ -159,29 +159,62 @@ describe('run', () => {
     answer('save');
     await opening;
 
-    expect(dialog()).toMatchObject({ title: 'Can’t save the file', workState: WORK_STATE.notSavedInPrompt });
+    expect(dialog()).toMatchObject({
+      title: 'Can’t save the file',
+      workState: WORK_STATE.notSavedInPromptMaybeEmptied,
+    });
     expect(runtime.editor.getState().document).toBe(before);
   });
 
-  it('a bug is logged by its stack, shown with the generic text, and never rejects', async () => {
-    const bug = new TypeError(`boom ${'x'.repeat(5000)}`, { cause: new Error('secret cause') });
-    const { runtime, fs, dialog } = setup();
-    fs.saveFile.mockRejectedValue(bug);
-
-    await expect(runtime.run('file.save')).resolves.toBeUndefined();
-
-    expect(dialog()).toMatchObject({
-      title: 'Can’t save the file',
-      message: 'Something went wrong while saving the file. Try again, or use Save As to choose another location.',
-      workState: WORK_STATE.notSaved,
+  it('a prompt that saved to a new file, then fails to save to it again, warns about no empty file', async () => {
+    const { runtime, fs, landing, edit, dialog, answer } = setup();
+    edit();
+    fs.saveFile.mockImplementationOnce(async () => {
+      insertArtboard(runtime.editor, 'b'); // during the save, so the prompt asks again
+      return landing;
     });
-    const [message, stack] = log.mock.calls[0] as [string, string];
-    expect(message).toContain('file.save');
-    expect(stack).toContain('TypeError: boom');
-    expect(stack).toHaveLength(2000);
-    expect(stack).not.toContain('secret');
-    expect(runtime.session.getState().busy).toBeNull();
+    fs.saveFile.mockRejectedValueOnce(diskFull());
+
+    const closing = runtime.run('file.close');
+    answer('save');
+    await vi.waitFor(() => expect(dialog()).toMatchObject({ kind: 'unsaved', name: 'Landing.bp' }));
+    answer('save');
+    await closing;
+
+    expect(fs.saveFile).toHaveBeenLastCalledWith(landing, expect.anything(), expect.anything());
+    expect(dialog()).toMatchObject({ title: 'Can’t save the file', workState: WORK_STATE.notSavedInPrompt });
   });
+
+  it.each<FileCommandId>(['file.save', 'file.saveAs', 'file.close', 'file.open'])(
+    'a bug in %s is logged by its stack, shown without claims about the file, and never rejects',
+    async (id) => {
+      const bug = new TypeError(`boom ${'x'.repeat(5000)}`, { cause: new Error('secret cause') });
+      const { runtime, fs, edit, dialog, answer } = setup();
+      fs.saveFile.mockRejectedValue(bug);
+      fs.openFile.mockRejectedValue(bug);
+      edit();
+
+      const running = runtime.run(id);
+      if (id === 'file.close') {
+        answer('save');
+      }
+      await expect(running).resolves.toBeUndefined();
+
+      expect(dialog()).toMatchObject({
+        kind: 'error',
+        title: 'Something went wrong',
+        message: 'Blank Page ran into a problem and couldn’t finish. Try again.',
+        workState:
+          'If you have unsaved changes, they may not have been saved. If you can still see your work, use Save As to keep a copy before you continue.',
+      });
+      const [message, stack] = log.mock.calls[0] as [string, string];
+      expect(message).toContain(id);
+      expect(stack).toContain('TypeError: boom');
+      expect(stack).toHaveLength(2000);
+      expect(stack).not.toContain('secret');
+      expect(runtime.session.getState().busy).toBeNull();
+    },
+  );
 });
 
 describe('status', () => {

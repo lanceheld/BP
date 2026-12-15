@@ -63,13 +63,38 @@ describe('fileErrorMessage', () => {
 });
 
 describe('workStateLine', () => {
-  const inPlace = { hadHandle: true, byDownload: false, platform: 'web' } as const;
+  const inPlace = { hasHandle: true, byDownload: false, platform: 'web' } as const;
   it.each<[string, FailureContext, string]>([
     ['open', { ...inPlace, during: 'open', command: 'file.open' }, WORK_STATE.openFailed],
     ['revert', { ...inPlace, during: 'revert', command: 'file.revert' }, WORK_STATE.revertFailed],
     ['a save before New', { ...inPlace, during: 'save', command: 'file.new' }, WORK_STATE.notSavedInPrompt],
     ['a save before Open', { ...inPlace, during: 'save', command: 'file.open' }, WORK_STATE.notSavedInPrompt],
     ['a save before Close', { ...inPlace, during: 'save', command: 'file.close' }, WORK_STATE.notSavedInPrompt],
+    [
+      'a save of an untitled document before New, in the browser',
+      { ...inPlace, during: 'save', command: 'file.new', hasHandle: false },
+      WORK_STATE.notSavedInPromptMaybeEmptied,
+    ],
+    [
+      'a save of an untitled document before Open, in the browser',
+      { ...inPlace, during: 'save', command: 'file.open', hasHandle: false },
+      WORK_STATE.notSavedInPromptMaybeEmptied,
+    ],
+    [
+      'a save of an untitled document before Close, in the browser',
+      { ...inPlace, during: 'save', command: 'file.close', hasHandle: false },
+      WORK_STATE.notSavedInPromptMaybeEmptied,
+    ],
+    [
+      'a save of an untitled document before Close, by download',
+      { ...inPlace, during: 'save', command: 'file.close', hasHandle: false, byDownload: true },
+      WORK_STATE.notSavedInPrompt,
+    ],
+    [
+      'a save of an untitled document before Close, on the desktop',
+      { ...inPlace, during: 'save', command: 'file.close', hasHandle: false, platform: 'tauri' },
+      WORK_STATE.notSavedInPrompt,
+    ],
     ['Save to a file', { ...inPlace, during: 'save', command: 'file.save' }, WORK_STATE.notSavedFileIntact],
     [
       'Save to a file on the desktop',
@@ -79,7 +104,7 @@ describe('workStateLine', () => {
     ['Save As in the browser', { ...inPlace, during: 'save', command: 'file.saveAs' }, WORK_STATE.notSavedMaybeEmptied],
     [
       'Save of an untitled document in the browser',
-      { ...inPlace, during: 'save', command: 'file.save', hadHandle: false },
+      { ...inPlace, during: 'save', command: 'file.save', hasHandle: false },
       WORK_STATE.notSavedMaybeEmptied,
     ],
     [
@@ -95,5 +120,11 @@ describe('workStateLine', () => {
     ],
   ])('%s', (_label, context, expected) => {
     expect(workStateLine(context)).toBe(expected);
+  });
+
+  it('a save from a prompt that may have emptied a file says so', () => {
+    expect(WORK_STATE.notSavedInPromptMaybeEmptied).toBe(
+      'Your changes are still in Blank Page and haven’t been saved. Nothing was opened, created or closed. If you chose an existing file to replace, it may now be empty.',
+    );
   });
 });

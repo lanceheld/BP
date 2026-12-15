@@ -88,30 +88,29 @@ export function fileErrorMessage(during: FileOperation, code: FileErrorCode): st
 export interface FailureContext {
   readonly during: FileOperation;
   readonly command: FileCommandId;
-  /** The document had a file when the command started. */
-  readonly hadHandle: boolean;
+  /** The document has a file. A failed save doesn't change that, so every save but Save As went to it. */
+  readonly hasHandle: boolean;
   /** `savesByDownload` for where the save went. */
   readonly byDownload: boolean;
   readonly platform: PlatformKind;
 }
 
 /** What state the user's work is in (UI spec §5.3). */
-export function workStateLine({ during, command, hadHandle, byDownload, platform }: FailureContext): string {
+export function workStateLine({ during, command, hasHandle, byDownload, platform }: FailureContext): string {
   if (during === 'open') {
     return WORK_STATE.openFailed;
   }
   if (during === 'revert') {
     return WORK_STATE.revertFailed;
   }
-  if (command !== 'file.save' && command !== 'file.saveAs') {
-    return WORK_STATE.notSavedInPrompt;
-  }
-  if (byDownload) {
-    return WORK_STATE.notSaved;
-  }
-  if (command === 'file.save' && hadHandle) {
-    return WORK_STATE.notSavedFileIntact;
-  }
+  const toPickedFile = command === 'file.saveAs' || !hasHandle;
   // Only the browser's Save As empties the chosen file before anything is written (ADR 0014 §5).
-  return platform === 'web' ? WORK_STATE.notSavedMaybeEmptied : WORK_STATE.notSaved;
+  const maybeEmptied = platform === 'web' && toPickedFile && !byDownload;
+  if (command !== 'file.save' && command !== 'file.saveAs') {
+    return maybeEmptied ? WORK_STATE.notSavedInPromptMaybeEmptied : WORK_STATE.notSavedInPrompt;
+  }
+  if (maybeEmptied) {
+    return WORK_STATE.notSavedMaybeEmptied;
+  }
+  return toPickedFile || byDownload ? WORK_STATE.notSaved : WORK_STATE.notSavedFileIntact;
 }

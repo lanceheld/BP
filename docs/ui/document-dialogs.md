@@ -105,6 +105,10 @@ Shown after a session result `failed`, for open, save and revert. A cancelled op
 
 - **Title** by operation: `Can't open the file`, `Can't save the file`, `Can't revert the file`.
 - **Body:** paragraph 1 is the message from the tables in section 5 (one or two sentences, sentence case, ends with a period); paragraph 2 is the work-state line from section 5.3 (14/20, regular). The dialog does not name the file: the session's results carry no file name, and ADR 0015 section 4 keeps them that way, so the wording above is the only wording (the dialog request's optional `name` stays unused).
+- **Unexpected internal error** (a bug, not a `failed` result; ADR 0015 section 4), the same for every command. It claims nothing about the file, because nothing is known about it:
+  - Title: `Something went wrong`
+  - Paragraph 1: `Blank Page ran into a problem and couldn't finish. Try again.`
+  - Paragraph 2: `If you have unsaved changes, they may not have been saved. If you can still see your work, use Save As to keep a copy before you continue.`
 - **Button:** one primary `OK`, initial focus. Enter, Space and Esc all close it. Return focus per section 1.1.
 - No technical details, error codes or stack in the dialog. The code and `detail` are logged (never `cause`, ADR 0014 "Deferred", ADR 0015 section 4).
 
@@ -157,15 +161,16 @@ Notes:
 
 Always say what state the user's work is in. The session guarantees it (ADR 0014 section 4).
 
-| Situation                                                                         | Line                                                                                                                          |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Open fails (pick, read or parse)                                                  | `Your current document wasn't changed.`                                                                                       |
-| Save fails inside the Open, New or Close prompt (`during: 'save'`)                | `Your changes are still in Blank Page and haven't been saved. Nothing was opened, created or closed.`                         |
-| Save fails to an existing file (desktop, or web with a file handle; atomic write) | `Your changes are still in Blank Page and haven't been saved. The file on disk wasn't changed.`                               |
-| Save As fails, desktop                                                            | `Your changes are still in Blank Page and haven't been saved.`                                                                |
-| Save As fails, web with File System Access                                        | `Your changes are still in Blank Page and haven't been saved. If you chose an existing file to replace, it may now be empty.` |
-| Save fails in download mode                                                       | `Your changes are still in Blank Page and haven't been saved.` (no file claim; the download didn't happen)                    |
-| Revert fails                                                                      | `Your document wasn't changed. Your unsaved changes and undo history are still there.`                                        |
+| Situation                                                                                      | Line                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open fails (pick, read or parse)                                                               | `Your current document wasn't changed.`                                                                                                                              |
+| Save fails inside the Open, New or Close prompt (`during: 'save'`), except in the next row     | `Your changes are still in Blank Page and haven't been saved. Nothing was opened, created or closed.`                                                                |
+| The same, for an untitled document on the web with File System Access (the save was a Save As) | `Your changes are still in Blank Page and haven't been saved. Nothing was opened, created or closed. If you chose an existing file to replace, it may now be empty.` |
+| Save fails to an existing file (desktop, or web with a file handle; atomic write)              | `Your changes are still in Blank Page and haven't been saved. The file on disk wasn't changed.`                                                                      |
+| Save As fails, desktop                                                                         | `Your changes are still in Blank Page and haven't been saved.`                                                                                                       |
+| Save As fails, web with File System Access                                                     | `Your changes are still in Blank Page and haven't been saved. If you chose an existing file to replace, it may now be empty.`                                        |
+| Save fails in download mode                                                                    | `Your changes are still in Blank Page and haven't been saved.` (no file claim; the download didn't happen)                                                           |
+| Revert fails                                                                                   | `Your document wasn't changed. Your unsaved changes and undo history are still there.`                                                                               |
 
 After a failed Save As the document keeps showing the edited marker (ADR 0014 section 4), which is consistent with these lines.
 

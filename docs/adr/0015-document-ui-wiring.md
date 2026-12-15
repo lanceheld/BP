@@ -72,9 +72,9 @@ export interface DialogController extends SessionPrompts {
 ### 4. Errors
 
 - `file-errors.ts` maps `during` and code to the texts of UI spec §5. Tables are typed by `PlatformFsErrorCode | BpFormatErrorCode`: `open` and `revert` must cover every code, and `save` has a generic text for the rest. All strings of this slice are in `strings.ts` (#54); `BP_ERROR_MESSAGES` is no longer shown to users.
-- `run` picks the work-state line (UI spec §5.3) from the command id, the handle before the call, `savesByDownload` and `platform.kind` (only the browser's Save As can leave an empty file). `SessionResult` and `SessionPrompts` stay as they are: the optional file names the UI spec asks for aren't worth an interface change, and it defines the text without them.
+- `run` picks the work-state line (UI spec §5.3) from the command id, the document's handle after the failure, `savesByDownload` and `platform.kind`. Only the browser's Save As can leave an empty file, also when a prompt saves an untitled document. A failed save doesn't change the handle, but a prompt can save twice, and the first save gives an untitled document its file. `SessionResult` and `SessionPrompts` stay as they are: the optional file names the UI spec asks for aren't worth an interface change, and it defines the text without them.
 - **Log** `console.error('Blank Page: <during> failed.', { code, detail })`, never the error object: consoles print its `cause` (#81). `detail` is never shown.
-- **A rejected operation is a bug.** `run` catches it, logs the command id and `error.stack` cut to 2,000 characters, and shows the generic text. The session has already cleared `busy`.
+- **A rejected operation is a bug.** `run` catches it, logs the command id and `error.stack` cut to 2,000 characters, and shows UI spec §4's text for an internal error, which claims nothing about the file. The session has already cleared `busy`.
 
 ### 5. File names and downloads
 

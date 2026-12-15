@@ -4,10 +4,10 @@ import { CommandRegistry, coreCommands, createEditor, type Editor } from '@bp/co
 import { createDocument } from '@bp/model';
 import type { Platform, PlatformFs } from '@bp/platform';
 import { createDialogController, type DialogController } from './dialogs';
-import { fileErrorMessage, workStateLine, type FileOperation } from './file-errors';
+import { fileErrorMessage, workStateLine } from './file-errors';
 import type { FileCommandId } from './file-shortcuts';
 import { createDocumentSession, type DocumentSession, type SessionResult } from './session';
-import { ERROR_TITLES } from './strings';
+import { ERROR_TITLES, INTERNAL_ERROR } from './strings';
 
 /** The last finished download. Its first one has id 1. */
 export interface DownloadStatus {
@@ -38,16 +38,6 @@ const COMMANDS: Readonly<Record<FileCommandId, (session: DocumentSession) => Pro
   'file.saveAs': (session) => session.saveAs(),
   'file.revert': (session) => session.revert(),
   'file.close': (session) => session.close(),
-};
-
-/** What to call a command that hit a bug. New and Close touch a file only to save it. */
-const BUG_DURING: Readonly<Record<FileCommandId, FileOperation>> = {
-  'file.new': 'save',
-  'file.open': 'open',
-  'file.save': 'save',
-  'file.saveAs': 'save',
-  'file.revert': 'revert',
-  'file.close': 'save',
 };
 
 export function createDocumentRuntime(platform: Platform): DocumentRuntime {
@@ -94,34 +84,31 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
     if (dialogs.getState() !== null) {
       return;
     }
-    const { handle } = session.getState();
-    const showFailure = (during: FileOperation, code: Parameters<typeof fileErrorMessage>[1], isBug = false) =>
-      dialogs.showError({
-        title: ERROR_TITLES[during],
-        message: fileErrorMessage(during, code),
-        workState: workStateLine({
-          during,
-          command: id,
-          hadHandle: handle !== null,
-          // After a bug nothing is known about the file, so the line that claims nothing about it.
-          byDownload: isBug || platform.fs.savesByDownload(id === 'file.saveAs' ? null : handle),
-          platform: platform.kind,
-        }),
-      });
-
     try {
       const result = await COMMANDS[id](session); // no `await` before it: a picker needs the user activation
       if (result.status === 'failed') {
         const { during, error } = result;
         // Never the error itself: consoles print its `cause` (#81).
         console.error(`Blank Page: ${during} failed.`, { code: error.code, detail: error.detail });
-        showFailure(during, error.code);
+        // Read now: a prompt can save twice, and the first save gives an untitled document its file.
+        const { handle } = session.getState();
+        dialogs.showError({
+          title: ERROR_TITLES[during],
+          message: fileErrorMessage(during, error.code),
+          workState: workStateLine({
+            during,
+            command: id,
+            hasHandle: handle !== null,
+            byDownload: platform.fs.savesByDownload(id === 'file.saveAs' ? null : handle),
+            platform: platform.kind,
+          }),
+        });
       }
     } catch (error) {
       const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
       console.error(`Blank Page: ${id} failed unexpectedly.`, text.slice(0, MAX_LOGGED_STACK));
       if (dialogs.getState() === null) {
-        showFailure(BUG_DURING[id], 'io', true);
+        dialogs.showError(INTERNAL_ERROR);
       }
     }
   }
