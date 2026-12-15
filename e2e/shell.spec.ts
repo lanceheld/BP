@@ -166,7 +166,7 @@ test.describe('workspace shell', () => {
 // App bar platform variant (issue #10, slice 10d; spec docs/ui/shell-layout.md section 12).
 test.describe('app bar platform variant', () => {
   for (const os of ['windows', 'linux'] as const) {
-    test(`?os=${os} shows the inert hamburger button`, async ({ page }) => {
+    test(`?os=${os} shows the hamburger button`, async ({ page }) => {
       await page.goto(`${URL}?os=${os}`);
       await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
       const button = page.getByTestId('app-menu-button');
@@ -175,15 +175,16 @@ test.describe('app bar platform variant', () => {
       await expect(button).toHaveAttribute('aria-label', 'Menu');
       await expect(button).toHaveAttribute('aria-haspopup', 'menu');
       await expect(button).toHaveAttribute('aria-expanded', 'false');
-      await expect(button).toHaveAttribute('aria-disabled', 'true');
+      await expect(button).not.toHaveAttribute('aria-disabled', /.*/);
       await expect(page.getByTestId('mode-tabs').getByTestId('app-menu-button')).toHaveCount(0);
       await expect(page.getByTestId('mode-tabs').getByRole('tab')).toHaveCount(3);
       expect((await page.getByTestId('mode-tab-design').boundingBox())?.x).toBe(56);
 
-      await button.click({ force: true }); // aria-disabled buttons are not actionable for Playwright
-      await button.focus();
-      await page.keyboard.press('Enter');
-      await page.keyboard.press('Space');
+      // It opens the menu (docs/ui/app-menu.md); the menu itself is tested in app-menu.spec.ts.
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByTestId('app-menu-panel-root')).toBeVisible();
+      await button.click();
       await expect(button).toHaveAttribute('aria-expanded', 'false');
       await expect(page.getByRole('menu')).toHaveCount(0);
 
@@ -197,13 +198,15 @@ test.describe('app bar platform variant', () => {
     });
   }
 
-  test('?os=mac has no hamburger and tabs start at x=8', async ({ page }) => {
+  // The web build on a Mac has no native menu bar, so it shows the button (docs/ui/app-menu.md section 1). The desktop
+  // app on macOS, which hides it, is covered by a render test: E2E runs the web build.
+  test('?os=mac (web) shows the hamburger and tabs start at x=56', async ({ page }) => {
     await page.goto(`${URL}?os=mac`);
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', 'mac');
-    await expect(page.getByTestId('app-menu-button')).toHaveCount(0);
-    expect((await page.getByTestId('mode-tab-design').boundingBox())?.x).toBe(8);
+    await expect(page.getByTestId('app-menu-button')).toBeVisible();
+    expect((await page.getByTestId('mode-tab-design').boundingBox())?.x).toBe(56);
     await page.keyboard.press('Tab');
-    await expect(page.getByTestId('mode-tab-design')).toBeFocused();
+    await expect(page.getByTestId('app-menu-button')).toBeFocused();
   });
 
   test('detects the OS without the param, and ignores invalid values', async ({ page }, info) => {
@@ -219,6 +222,6 @@ test.describe('app bar platform variant', () => {
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
     await page.goto(`${URL}?os=beos`);
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
-    await expect(page.getByTestId('app-menu-button')).toHaveCount(expected === 'mac' ? 0 : 1);
+    await expect(page.getByTestId('app-menu-button')).toHaveCount(1);
   });
 });
