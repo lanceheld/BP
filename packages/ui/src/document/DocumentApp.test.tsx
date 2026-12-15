@@ -237,7 +237,7 @@ describe('App and the document', () => {
       }
       key({ key: 'Delete', code: 'Delete' });
       expect(screen.getByTestId('toast').textContent).toBe(
-        "Can't delete this main component because instances of it still exist.",
+        'Can’t delete this main component because instances of it still exist.',
       );
       expect(present()).toBe(true);
     });

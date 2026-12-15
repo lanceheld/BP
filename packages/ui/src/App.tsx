@@ -1,5 +1,5 @@
 import type { Platform } from '@bp/platform';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DocumentCanvas, type DocumentCanvasProps } from './document/DocumentCanvas';
 import { DocumentDialogs } from './document/DocumentDialogs';
 import { DownloadToast } from './document/DownloadToast';
@@ -46,6 +46,9 @@ function DocumentApp(canvas: CanvasProps) {
   const desktop = platform.kind === 'tauri';
   const showMenu = !(desktop && os === 'mac');
   const menuOpen = useRef(false);
+  const onMenuOpenChange = useCallback((open: boolean) => {
+    menuOpen.current = open;
+  }, []);
 
   useEffect(
     () =>
@@ -93,18 +96,7 @@ function DocumentApp(canvas: CanvasProps) {
       <Workspace
         documentName={state.name}
         edited={state.edited}
-        menu={
-          showMenu && (
-            <AppMenu
-              runtime={runtime}
-              os={os}
-              desktop={desktop}
-              onOpenChange={(open) => {
-                menuOpen.current = open;
-              }}
-            />
-          )
-        }
+        menu={showMenu && <AppMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onMenuOpenChange} />}
       >
         <DocumentCanvas {...canvas} runtime={runtime} />
       </Workspace>

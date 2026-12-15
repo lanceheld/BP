@@ -73,8 +73,13 @@ export const DOC_TITLE = {
 } as const;
 
 /** Why Delete did nothing (docs/ui/app-menu.md section 10), by the code of `node.delete`'s refusal. */
+/** The app-bar menu button's name and tooltip. */
+export const MENU_BUTTON_LABEL = 'Menu';
+/** Shown beside Exit in the in-app menu; the window manager binds the key. */
+export const EXIT_HINT = 'Alt+F4';
+
 export const DELETE_REFUSED = {
-  inside_instance: "Can't delete this layer because it is part of a component instance.",
-  master_in_use: "Can't delete this main component because instances of it still exist.",
-  other: "Couldn't delete the selection.",
+  inside_instance: 'Can’t delete this layer because it is part of a component instance.',
+  master_in_use: 'Can’t delete this main component because instances of it still exist.',
+  other: 'Couldn’t delete the selection.',
 } as const;

@@ -14,7 +14,7 @@ We have no XD reference captures and found no public source for XD's hamburger p
 | **Web on macOS** (a browser has no bar) | **Shown**, same place and look                                | The "other" structure (File, Edit, Object, Plugins, View, Window, Help; About and Preferences in their non-Mac places; no Exit, no `system` rows), with Mac key labels (⌘⇧S) |
 
 - This amends shell-layout 12.1: the button is hidden only for **desktop on macOS**, not for every `os === 'mac'`. Update 12.1 and the `?os=mac` E2E in 12.3 to match (the web build under `?os=mac` now shows the button; the tabs then start at x=56). The ADR 0017 sketch needs one small addition for this: `resolveMenu` takes the structure group and the key OS separately (and a `desktop` flag, section 11) instead of one `os`.
-- The renderer needs to know desktop from web: add a boolean on the platform adapter (it is the same fact PR #153's `Platform.window` hints at); do not sniff the user agent for Tauri.
+- The renderer needs to know desktop from web: derive it from the adapter (`Platform.kind === 'tauri'`; no new adapter flag), and do not sniff the user agent for Tauri.
 - Button states are those of 12.2. While the menu is open the button fill is `--bp-color-chrome-pressed` and the icon `--bp-color-text-primary`, with `aria-expanded="true"`. Drop `aria-disabled` and the inert behavior from 10d. `title="Menu"` stays.
 
 ## 2. Panel layout
@@ -125,7 +125,7 @@ The Active fill is only about 1.2:1 against the white surface, below the 3:1 a f
 
 ## 8. Small windows
 
-- Minimum desktop window 960x600 (shell-layout 4). Root: 240px wide at x=8, fits. A submenu adds up to 360px: 8 + 240 - 2 + 360 = 606 < 960, so no flip at the minimum. A third level fits too.
+- Minimum desktop window 960x600 (shell-layout 4). Root: 220px wide at x=8, fits. A submenu adds up to 360px: 8 + 220 - 2 + 360 = 586 < 960, so no flip at the minimum. A third level fits too.
 - The 600px height is the tight limit: a panel's max height is `100vh - top - 8px` (at the root: 552px), so Object and Edit scroll and are keyboard-scrolled by focus (`scrollIntoView({ block: 'nearest' })` on the focused row). Wheel scrolling over the panel scrolls the panel and does not zoom the canvas.
 - Web below 960px or at 200% zoom: the page scrolls, but panels are `position: fixed` and clamp to the visible viewport using the flip rules of section 2. The root never exceeds `100vw - 16px`. A label is clipped before the panel overflows.
 - The menu closes on window resize (section 4), so it never has to re-layout live.
@@ -143,14 +143,14 @@ Issue #12 owns the general keymap. 11b rule: **an enabled item never shows a sho
 
 `node.delete` refuses `inside_instance` and `master_in_use` (BP is stricter than XD there, ADR 0011, #138 undecided). Decision: **Delete stays enabled whenever something is selected, and a refusal shows a status message** on the existing toast (document-dialogs 8.1), not a disabled item. Reasons: a disabled item without a reason looks like a bug, and enabling it from the selection needs a per-node check in `CommandState` that ADR 0017 wants to avoid; the same message serves the Delete key.
 
-- Messages: `inside_instance` -> `Can't delete this layer because it is part of a component instance.` `master_in_use` -> `Can't delete this main component because instances of it still exist.` Any other refusal: `Couldn't delete the selection.` The selection and document are unchanged on refusal.
+- Messages: `inside_instance` -> `Can’t delete this layer because it is part of a component instance.` `master_in_use` -> `Can’t delete this main component because instances of it still exist.` Any other refusal: `Couldn’t delete the selection.` The selection and document are unchanged on refusal.
 - `edit.delete` `run` reports the refusal to the same toast slot the download message uses (one slot; the newer message replaces the older). Role `status`, no focus, 5 seconds like the others.
 - If Lance resolves #138 toward XD's behavior, the message and the refusal go away together.
 
 ## 11. Exit, web and desktop, and Alt+F4
 
 - **Web:** a browser page cannot close its own tab reliably and must not try. **Exit is not in the menu on the web** (omitted, with its leading separator, not disabled). It is a structure difference by host, not by state, so it is a `host: 'desktop'` filter on the entry (ADR 0017 addition, with the `desktop` flag from section 1), and the separator tidy already handles the ends.
-- **Desktop (Windows, Linux):** Exit runs the same flow as Close: ask about unsaved changes (the existing prompt), then close the window. PR #153 (unmerged, branch `engineer/151-window-close`) adds `Platform.window.close` and makes `file.close` close the window on desktop, so **the two commands do the same thing on desktop**. Until #153 is in, `app.exit` stays `planned` (disabled); whichever of #153 and 11b merges second builds it as `run: runtime.run('file.close')` and drops `planned: 151` (there is no new issue to point at: #153 closes #151). On the web, `file.close` keeps clearing the document only.
+- **Desktop (Windows, Linux):** Exit runs the same flow as Close: ask about unsaved changes (the existing prompt), then close the window. PR #153 (unmerged, branch `engineer/151-window-close`) adds `Platform.window.close` and makes `file.close` close the window on desktop, so **the two commands do the same thing on desktop**. Until #153 is in, `app.exit` stays `planned` (disabled); whichever of #153 and 11b merges second builds it as `run: runtime.run('file.close')` and drops `planned: 11` (the number points at this issue, which stays open: #153 closes #151). On the web, `file.close` keeps clearing the document only.
 - **Alt+F4 hint:** shown on Exit, desktop Windows and Linux only, as a display-only shortcut cell (style of section 3). It is a constant next to the menu renderer (`DISPLAY_ONLY_HINTS: { 'app.exit': 'Alt+F4' }`), **never in `SHORTCUTS`**, never bound by a listener (the window manager handles the key; Alt+F4 arrives as a window close request, which #153's close guard already handles). It is hidden on a Mac browser (Exit is not there anyway). Linux window managers differ; most desktops use Alt+F4 (recollection), and the hint is a convention label.
 - Quit on macOS is native (11c) and not in this menu.
 
@@ -168,7 +168,7 @@ Issue #12 owns the general keymap. 11b rule: **an enabled item never shows a sho
 
 1. **Each top-level menu opens (screenshot).** For each of File, Edit, Object, Plugins, View, Window, Help:
    - Click `app-menu-button`: `aria-expanded` is `true`; `app-menu-panel-root` is visible with `role=menu`; it has exactly seven `menuitem` rows labelled, in order, File, Edit, Object, Plugins, View, Window, Help; none is "Blank Page"; its left edge is at x=8 and its top edge at y=40 (+-1).
-   - Hover the row (or click it): the submenu `app-menu-panel-<id>` becomes visible within 1s with `role=menu`, `aria-label` equal to the row label, and the parent row `aria-expanded=true`. Its first row's top is level with the parent row's top (+-5px). Take a screenshot of the window clipped to the two panels: `menu-<id>-windows.png` at 1440x900 (baselines per shell-layout 12.4, light theme; the Undo row is unlabeled `Undo` in a fresh document).
+   - Hover the row (or click it): the submenu `app-menu-panel-<id>` becomes visible within 1s with `role=menu`, `aria-label` equal to the row label, and the parent row `aria-expanded=true`. Its first row's top is level with the parent row's top (+-5px). Take a screenshot of the window clipped to the two panels: `menu-<id>-windows.png` at 1440x900. The screenshots are in the opt-in `e2e/baselines.spec.ts`, not in the CI test (baselines per shell-layout 12.4, light theme; the Undo row is unlabeled `Undo` in a fresh document).
    - File shows `New`, `Open…`, `Open Recent`, `Close`, `Save`, `Save As…`, `Revert to Saved` in that order, and **no Exit** (web build, section 11: assert absence); Help shows `About Blank Page` last.
    - Escape closes the submenu (focus on the parent row), a second Escape closes the menu and focus is on `app-menu-button`; `aria-expanded` is `false`.
    - Also once with `?os=mac`: the button is present (web), the root has the same seven rows, and `app-menu-item-edit.undo` shows `⌘Z`; with `?os=windows` it shows `Ctrl+Z`.
@@ -181,4 +181,5 @@ Issue #12 owns the general keymap. 11b rule: **an enabled item never shows a sho
 - Whether keyboard focus on a row needs more than the fill (section 3).
 - Whether the dismiss click on the canvas should pass through (we swallow it).
 - That the web build on a Mac shows the menu (a decision, not an XD fact), and F10.
+- Whether the Object menu's submenu parents (Path, Arrange, Align, Distribute, Scroll Group) should look disabled when their children all are (no selection). The spec leaves a parent in full text so it opens; Scroll Group is the odd one, since all its siblings are disabled.
 - Whether Windows and Linux Exit shows `Alt+F4` (XD's list gives it for Close and Quit, #157).

@@ -13,9 +13,10 @@ import {
   type PointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { readCommandState, runCommand, type AppCommandId, type CommandState } from '../commands/app-commands';
+import { readCommandState, runCommand, type CommandState } from '../commands/app-commands';
 import { ariaKeyshortcuts, formatKeys } from '../commands/shortcuts';
 import type { DocumentRuntime } from '../document/runtime';
+import { MENU_BUTTON_LABEL } from '../document/strings';
 import { Icon } from '../icons';
 import type { OsId } from '../shell/platform';
 import { DISPLAY_ONLY_HINTS, GRACE_MS } from './menu-constants';
@@ -82,7 +83,9 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
   const rowEls = useRef(new Map<string, HTMLElement>());
   const openRef = useRef(false);
   const pathRef = useRef<readonly string[]>([]);
-  pathRef.current = openPath;
+  useLayoutEffect(() => {
+    pathRef.current = openPath;
+  }, [openPath]);
   const openedBy = useRef<'keyboard' | 'pointer'>('pointer');
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const grace = useRef<{ timer: ReturnType<typeof setTimeout>; depth: number; row: Row } | null>(null);
@@ -96,7 +99,9 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
   const tree = useMemo(() => resolveMenu(MENU_BAR, os, state, { group: 'other', desktop }), [os, state, desktop]);
 
   const panels = useMemo(() => {
-    const list: PanelModel[] = [{ id: ROOT, label: 'Menu', items: tree, depth: 0, parentRow: null, parentPanel: null }];
+    const list: PanelModel[] = [
+      { id: ROOT, label: MENU_BUTTON_LABEL, items: tree, depth: 0, parentRow: null, parentPanel: null },
+    ];
     let items: readonly MenuNode[] = tree;
     let parent = ROOT;
     for (const id of openPath) {
@@ -206,10 +211,17 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
       // Swallow the whole click: the user clicks again once the menu is gone (native menus do the same).
       event.preventDefault();
       event.stopPropagation();
+      if (event.button !== 0) {
+        dismiss(true)(); // a right-click makes no click event, so there is nothing to swallow
+        return;
+      }
       const swallowClick = (click: Event): void => {
+        stop();
+        if ((click as globalThis.MouseEvent).detail === 0) {
+          return; // a keyboard or script click is not the end of this pointer gesture
+        }
         click.preventDefault();
         click.stopPropagation();
-        stop();
       };
       const stop = (): void => {
         window.removeEventListener('click', swallowClick, true);
@@ -259,11 +271,12 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
         !event.altKey &&
         !event.shiftKey &&
         !event.metaKey &&
-        !openRef.current &&
         runtime.dialogs.getState() === null
       ) {
-        event.preventDefault();
-        openMenu('keyboard', 'first');
+        event.preventDefault(); // also on repeat and while open, so the browser or WebView never acts on it
+        if (!openRef.current && !event.repeat) {
+          openMenu('keyboard', 'first');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -491,6 +504,10 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
       case 'Enter':
       case ' ': {
         const row = rows[current];
+        if (event.repeat) {
+          handled(); // one command per key press: a held key does nothing
+          return;
+        }
         if (event.key === ' ' && typed.current.text !== '' && Date.now() - typed.current.at < TYPEAHEAD_MS) {
           break; // part of a typed prefix
         }
@@ -523,7 +540,9 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) {
       return;
     }
-    if (!open && (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown')) {
+    if ((event.key === 'Enter' || event.key === ' ') && event.repeat) {
+      event.preventDefault(); // a held key must not open the menu, and so not run a command from it
+    } else if (!open && (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown')) {
       event.preventDefault();
       openMenu('keyboard', 'first');
     } else if (!open && event.key === 'ArrowUp') {
@@ -553,11 +572,11 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
       <button
         ref={buttonRef}
         type="button"
-        aria-label="Menu"
+        aria-label={MENU_BUTTON_LABEL}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={panelDomId(ROOT)}
-        title="Menu"
+        title={MENU_BUTTON_LABEL}
         className="bp-app-menu-button"
         data-testid="app-menu-button"
         onClick={onButtonClick}
@@ -581,8 +600,8 @@ export function AppMenu({ runtime, os, desktop, onOpenChange }: AppMenuProps) {
               desktop={desktop}
               active={active}
               openPath={openPath}
-              panelEls={panelEls.current}
-              rowEls={rowEls.current}
+              panelEls={panelEls}
+              rowEls={rowEls}
               buttonRef={buttonRef}
               panelDomId={panelDomId}
               onKeyDown={onPanelKeyDown}
@@ -625,8 +644,8 @@ interface MenuPanelProps {
   desktop: boolean;
   active: { depth: number; key: string } | null;
   openPath: readonly string[];
-  panelEls: Map<string, HTMLElement>;
-  rowEls: Map<string, HTMLElement>;
+  panelEls: { readonly current: Map<string, HTMLElement> };
+  rowEls: { readonly current: Map<string, HTMLElement> };
   buttonRef: { readonly current: HTMLElement | null };
   panelDomId: (id: string) => string;
   onKeyDown: (event: KeyboardEvent<HTMLElement>, panel: PanelModel) => void;
@@ -654,8 +673,8 @@ function MenuPanel(props: MenuPanelProps) {
     element.style.maxHeight = '';
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const size = { width: element.offsetWidth, height: element.offsetHeight };
-    const parent = panel.parentPanel === null ? undefined : panelEls.get(panel.parentPanel);
-    const row = panel.parentRow === null ? undefined : rowEls.get(panel.parentRow);
+    const parent = panel.parentPanel === null ? undefined : panelEls.current.get(panel.parentPanel);
+    const row = panel.parentRow === null ? undefined : rowEls.current.get(panel.parentRow);
     const placement =
       parent !== undefined && row !== undefined
         ? placeSubmenu(boxOf(parent), row.getBoundingClientRect().top, size, viewport)
@@ -669,6 +688,9 @@ function MenuPanel(props: MenuPanelProps) {
     element.style.left = `${placement.left}px`;
     element.style.top = `${placement.top}px`;
     element.style.maxHeight = `${placement.maxHeight}px`;
+    // Once per mount, on purpose: a panel is placed from its parent's real position when it appears, and the menu closes on
+    // resize, so nothing it reads changes while it is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -676,9 +698,9 @@ function MenuPanel(props: MenuPanelProps) {
       ref={(element) => {
         ref.current = element;
         if (element === null) {
-          panelEls.delete(panel.id);
+          panelEls.current.delete(panel.id);
         } else {
-          panelEls.set(panel.id, element);
+          panelEls.current.set(panel.id, element);
         }
       }}
       id={domId}
@@ -711,9 +733,9 @@ function MenuPanel(props: MenuPanelProps) {
             key={node.id}
             ref={(element) => {
               if (element === null) {
-                rowEls.delete(node.id);
+                rowEls.current.delete(node.id);
               } else {
-                rowEls.set(node.id, element);
+                rowEls.current.set(node.id, element);
               }
             }}
             role={checked === null ? 'menuitem' : 'menuitemcheckbox'}

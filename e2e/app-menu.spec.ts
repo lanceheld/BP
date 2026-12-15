@@ -9,7 +9,12 @@ const fixture = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', im
 // The in-app menu in the web build (issue #11, slice 11b; docs/ui/app-menu.md section 13). The editor is the real one,
 // reached through `__bpTest.document`. The screenshots of each menu are in baselines.spec.ts (opt-in, not CI).
 type Hooks = {
-  document: { dispatch(type: string, args: unknown): void; json(): string; state(): { busy: string | null } };
+  document: {
+    dispatch(type: string, args: unknown): void;
+    json(): string;
+    selection(): string[];
+    state(): { busy: string | null };
+  };
 };
 type TestWindow = { __bpTest?: Hooks };
 
@@ -168,6 +173,7 @@ test('items enable and disable with the document state', async ({ page }) => {
   await openEdit();
   await item(page, 'edit.delete').click();
   expect(await json(page)).not.toContain('Menu board');
+  expect(await page.evaluate(() => (window as unknown as TestWindow).__bpTest!.document.selection())).toEqual([]);
   await openEdit();
   await expect(item(page, 'edit.delete')).toHaveAttribute('aria-disabled', 'true');
 
@@ -186,4 +192,27 @@ test('items enable and disable with the document state', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('app-menu-panel-edit')).toBeVisible();
   await expect(item(page, 'edit.cut')).toBeFocused();
+});
+
+test('holding Enter on the menu button runs no command', async ({ page }) => {
+  await load(page);
+  const node = { ...fixture.nodes.board, id: 'held-board', name: 'Held board', children: [] };
+  await page.evaluate((node) => {
+    const { document: hooks } = (window as unknown as TestWindow).__bpTest!;
+    const { pages } = JSON.parse(hooks.json()) as { pages: { id: string }[] };
+    hooks.dispatch('node.insert', { parentId: pages[0]!.id, node });
+  }, node);
+  await page.getByTestId('app-menu-button').focus();
+  // One press opens the menu on File; a held key then sends repeats, which must not open File, run New or press anything.
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.down('Enter');
+  }
+  await page.keyboard.up('Enter');
+  await expect(page.getByTestId('app-menu-panel-root')).toBeVisible();
+  await expect(page.getByTestId('app-menu-panel-file')).toHaveCount(0);
+  await expect(page.getByTestId('app-menu-item-file')).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0); // an edited document: a New that ran would have asked
+  expect(await json(page)).toContain('Held board');
+  expect(await page.evaluate(() => (window as unknown as TestWindow).__bpTest!.document.state().busy)).toBeNull();
 });

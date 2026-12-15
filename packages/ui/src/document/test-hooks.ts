@@ -8,6 +8,8 @@ export interface BpTestDocumentHooks {
   dispatch(type: string, args: unknown): void;
   /** The editor's document as canonical JSON. */
   json(): string;
+  /** The ids of the selected nodes. */
+  selection(): string[];
   state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
   /** Waits for prompts, so don't await it in `page.evaluate` when one will show. */
   run(id: FileCommandId): Promise<void>;
@@ -28,6 +30,7 @@ export function registerDocumentRuntime(runtime: DocumentRuntime): () => void {
         }
       },
       json: () => serialize(editor.getState().document),
+      selection: () => [...editor.getState().selection.ids],
       state() {
         const { name, edited, canRevert, busy, handle } = session.getState();
         return { name, edited, canRevert, busy, hasHandle: handle !== null };

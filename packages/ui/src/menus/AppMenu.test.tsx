@@ -121,6 +121,50 @@ describe('opening', () => {
   });
 });
 
+describe('held keys', () => {
+  it.each(['Enter', ' '])('%s repeating on the closed button is consumed and does not open it', (k) => {
+    mount();
+    button().focus();
+    expect(key(button(), k, { repeat: true })).toBe(false);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it.each(['ArrowDown', 'ArrowUp'])('%s may repeat: it still opens', (k) => {
+    mount();
+    button().focus();
+    key(button(), k, { repeat: true });
+    expect(screen.queryByRole('menu')).not.toBeNull();
+  });
+
+  it.each(['Enter', ' '])('%s repeating on a row runs nothing and leaves the menu open', (k) => {
+    mount();
+    button().focus();
+    key(button(), 'ArrowDown');
+    key(row('file'), 'ArrowRight');
+    const run = vi.spyOn(runtime, 'run').mockResolvedValue();
+    expect(key(row('file.new'), k, { repeat: true })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(panel('file')).toBeTruthy();
+    key(row('file.new'), k); // the first press still runs it
+    expect(run).toHaveBeenCalledExactlyOnceWith('file.new');
+  });
+
+  it('Enter repeating on a submenu row does not open it', () => {
+    mount();
+    button().focus();
+    key(button(), 'ArrowDown');
+    expect(key(row('file'), 'Enter', { repeat: true })).toBe(false);
+    expect(screen.queryByTestId('app-menu-panel-file')).toBeNull();
+  });
+
+  it('F10 repeating, with the menu open, is consumed', () => {
+    mount();
+    expect(fireEvent.keyDown(window, { key: 'F10' })).toBe(false);
+    expect(fireEvent.keyDown(window, { key: 'F10', repeat: true })).toBe(false);
+    expect(panel('root')).toBeTruthy();
+  });
+});
+
 describe('keys', () => {
   function openFile() {
     mount();
@@ -591,11 +635,32 @@ describe('closing without a command', () => {
     expect(notPrevented).toBe(false);
     expect(seen).not.toHaveBeenCalled();
     expect(screen.queryByRole('menu')).toBeNull();
-    fireEvent.click(main);
+    fireEvent.click(main, { detail: 1 });
     expect(seen).not.toHaveBeenCalled();
     fireEvent.pointerDown(main); // a new gesture is not swallowed
-    fireEvent.click(main);
+    fireEvent.click(main, { detail: 1 });
     expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it('a right-click dismissal leaves no click swallower behind', () => {
+    openEdit();
+    const main = screen.getByRole('main');
+    const seen = vi.fn<() => void>();
+    main.addEventListener('click', seen);
+    fireEvent.pointerDown(main, { button: 2 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(main, { detail: 1 }); // no pointerdown first: only a leftover swallower would eat it
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('a keyboard click (detail 0) after a dismissal is not swallowed', () => {
+    openEdit();
+    const main = screen.getByRole('main');
+    const seen = vi.fn<() => void>();
+    main.addEventListener('click', seen);
+    fireEvent.pointerDown(main); // a drag: the click never comes
+    fireEvent.click(main, { detail: 0 });
+    expect(seen).toHaveBeenCalledTimes(1);
   });
 
   it('a pointerdown in a panel or on the button is not a dismissal', () => {

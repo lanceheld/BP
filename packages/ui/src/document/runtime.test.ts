@@ -269,6 +269,10 @@ describe('test hooks', () => {
     hooks.dispatch('node.insert', { parentId, node: { ...createNode('artboard'), id: 'a', name: 'Home' } });
     expect(hooks.json()).not.toBe(blank);
     expect(hooks.json()).toContain('"Home"');
+    expect(hooks.selection()).toEqual(['a']);
+    hooks.dispatch('node.delete', { ids: ['a'] });
+    expect(hooks.selection()).toEqual([]);
+    hooks.dispatch('node.insert', { parentId, node: { ...createNode('artboard'), id: 'a', name: 'Home' } });
     expect(hooks.state().edited).toBe(true);
     expect(() => hooks.dispatch('node.rename', { id: 'nope', name: 'x' })).toThrow(/nope/);
     expect(() => hooks.dispatch('no.such', {})).toThrow(/unknown command/);
