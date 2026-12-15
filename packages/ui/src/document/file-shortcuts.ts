@@ -14,10 +14,22 @@ const SHORTCUTS: readonly { letter: string; shift: boolean; id: FileCommandId }[
 
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
-/** The typed letter, or on a layout without Latin letters (Cyrillic, Greek) the one printed on that key. */
+/** ASCII characters that layouts without Latin letters type on a shortcut's key: Hebrew W, Lao Shift+S. */
+const NON_LATIN_ASCII: ReadonlySet<string> = new Set(["'KeyW", ';KeyS']);
+
+/**
+ * The typed letter, or on a layout without Latin letters (Cyrillic, Greek) the one printed on that key. Other ASCII
+ * characters are no letter: on Dvorak, Ctrl+comma is on the W key and isn't Close (ADR 0015 §3).
+ */
 function letterOf({ key, code }: ShortcutEvent): string | undefined {
   const typed = key.toLowerCase();
-  return /^[a-z]$/.test(typed) ? typed : /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase();
+  if (/^[a-z]$/.test(typed)) {
+    return typed;
+  }
+  if (/^[ -~]$/.test(key) && !NON_LATIN_ASCII.has(key + code)) {
+    return undefined;
+  }
+  return /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase();
 }
 
 export function matchFileShortcut(event: ShortcutEvent, os: OsId): FileCommandId | null {

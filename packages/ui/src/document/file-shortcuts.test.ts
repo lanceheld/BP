@@ -55,8 +55,20 @@ describe('matchFileShortcut', () => {
     ['Dvorak: O is where S is on QWERTY', 'o', 'KeyS', 'file.open'],
     ['Cyrillic: the key with S', 'ы', 'KeyS', 'file.save'],
     ['Greek: the key with O', 'ο', 'KeyO', 'file.open'],
+    ['Azerbaijani: ü is where W is, and there is no W', 'ü', 'KeyW', 'file.close'],
+    ["Hebrew: the key with W types '", "'", 'KeyW', 'file.close'],
+    ['Dvorak: comma is where W is', ',', 'KeyW', null],
+    ['right-handed Dvorak: 8 is where S is', '8', 'KeyS', null],
+    ['right-handed Dvorak: 6 is where W is', '6', 'KeyW', null],
+    ['left-handed Dvorak: the period is where O is', '.', 'KeyO', null],
+    ["BÉPO: ' is where N is", "'", 'KeyN', null],
+    ['; counts only on the S key', ';', 'KeyW', null],
   ])('%s', (_label, key, code, id) => {
     expect(match({ key, code, ctrlKey: true })).toBe(id);
+  });
+
+  it('Lao: Shift with the key with S types ;', () => {
+    expect(match({ key: ';', code: 'KeyS', ctrlKey: true, shiftKey: true })).toBe('file.saveAs');
   });
 });
 
