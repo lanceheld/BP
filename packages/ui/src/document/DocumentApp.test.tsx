@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+// The whole app in StrictMode, as both entries run it: name, marker, tab title, shortcuts and beforeunload.
+import { PlatformFsError, type FileHandle, type PlatformFs } from '@bp/platform';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { createFakePlatform } from '../testing/fake-platform';
+import { insertArtboard } from '../testing/insert-artboard';
+import { installModalDialog } from '../testing/modal-dialog';
+import type { DocumentRuntime } from './runtime';
+
+const runtimes = vi.hoisted((): DocumentRuntime[] => []);
+vi.mock('./runtime', async (original) => {
+  const actual = await original<typeof import('./runtime')>();
+  return {
+    ...actual,
+    createDocumentRuntime: (...args: Parameters<typeof actual.createDocumentRuntime>) => {
+      const runtime = actual.createDocumentRuntime(...args);
+      runtimes.push(runtime);
+      return runtime;
+    },
+  };
+});
+
+let uninstall = () => {};
+beforeEach(() => {
+  runtimes.length = 0;
+  uninstall = installModalDialog();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  uninstall();
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
+});
+
+const LANDING: FileHandle = Object.freeze({ name: 'Landing.bp' });
+
+function setup(fs: Partial<PlatformFs> = {}, os = 'windows') {
+  window.history.replaceState(null, '', `/?os=${os}`);
+  const platform = createFakePlatform({ saveFile: async (handle) => handle ?? LANDING, ...fs });
+  const page = (p = platform) => (
+    <StrictMode>
+      <App platform={p} load={() => new Promise(() => {})} />
+    </StrictMode>
+  );
+  const view = render(page());
+  // StrictMode makes two runtimes and keeps one, so edit both.
+  const edit = () =>
+    act(() => {
+      for (const { editor } of runtimes) {
+        insertArtboard(editor);
+      }
+    });
+  return { ...view, edit, rerenderWith: (p = platform) => view.rerender(page(p)) };
+}
+
+const title = () => screen.getByTestId('doc-title');
+/** Presses Ctrl (Cmd on mac) and a key, and waits for what it starts. */
+const press = async (key: string, extra: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    code: `Key${key.toUpperCase()}`,
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+    ...extra,
+  });
+  await act(async () => void document.body.dispatchEvent(event));
+  return event;
+};
+const leaving = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+describe('App and the document', () => {
+  it('starts untitled and clean', () => {
+    setup();
+    expect(title().textContent).toBe('Untitled');
+    expect(title().dataset.edited).toBe('false');
+    expect(screen.queryByTestId('doc-edited-marker')).toBeNull();
+    expect(document.title).toBe('Blank Page');
+    expect(leaving()).toBe(false);
+  });
+
+  it('shows the marker and warns before leaving once edited; saving clears both', async () => {
+    const { edit } = setup();
+    edit();
+    expect(title().dataset.edited).toBe('true');
+    expect(screen.getByTestId('doc-edited-marker')).toBeTruthy();
+    expect(document.title).toBe('* Untitled - Blank Page');
+    expect(leaving()).toBe(true);
+
+    const event = await press('s');
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(title().textContent).toBe('Landing.bp');
+    expect(title().dataset.edited).toBe('false');
+    expect(document.title).toBe('Landing.bp - Blank Page');
+    expect(leaving()).toBe(false);
+  });
+
+  it('warns before leaving while busy, also when clean', async () => {
+    let finish: (handle: FileHandle | null) => void = () => {};
+    setup({ saveFile: () => new Promise((resolve) => (finish = resolve)) });
+    await press('s');
+    expect(title().dataset.edited).toBe('false');
+    expect(leaving()).toBe(true);
+
+    // A second one is refused, and the browser's own Save is still prevented.
+    expect((await press('s')).defaultPrevented).toBe(true);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    await act(async () => finish(null));
+    expect(leaving()).toBe(false);
+  });
+
+  it('a failed Save As leaves a clean document edited, and says so', async () => {
+    setup({ saveFile: () => Promise.reject(new PlatformFsError('no_space')) });
+
+    await press('S', { shiftKey: true });
+
+    expect(screen.getByTestId('error-dialog-title').textContent).toBe('Can’t save the file');
+    expect(title().dataset.edited).toBe('true'); // though the editor isn't dirty
+    expect(runtimes.every((r) => !r.editor.getState().dirty)).toBe(true);
+    expect(leaving()).toBe(true);
+  });
+
+  it('asks before Close; shortcuts do nothing but stay prevented while it asks', async () => {
+    const saveFile = vi.fn<PlatformFs['saveFile']>(async () => LANDING);
+    const { edit } = setup({ saveFile });
+    edit();
+    await press('w');
+    expect(screen.getByTestId('unsaved-dialog')).toBeTruthy();
+
+    expect((await press('s')).defaultPrevented).toBe(true);
+    expect((await press('o')).defaultPrevented).toBe(true);
+    expect(saveFile).not.toHaveBeenCalled();
+
+    await act(async () => void fireEvent.click(screen.getByTestId('unsaved-discard')));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(title().dataset.edited).toBe('false');
+  });
+
+  it('shows the download message', async () => {
+    setup({ savesByDownload: () => true });
+    await press('s');
+    expect(screen.getByTestId('toast').textContent).toContain('Downloaded a copy of “Landing.bp”.');
+  });
+
+  it('uses Cmd and the dot on macOS', async () => {
+    const { edit } = setup({}, 'mac');
+    edit();
+    expect(document.title).toBe('• Untitled - Blank Page');
+    expect((await press('s')).defaultPrevented).toBe(false);
+    await press('s', { ctrlKey: false, metaKey: true });
+    expect(title().textContent).toBe('Landing.bp');
+  });
+
+  it('keeps its document when the platform prop changes, and stops listening when unmounted', async () => {
+    const { edit, rerenderWith, unmount } = setup();
+    edit();
+    const made = runtimes.length;
+    rerenderWith(createFakePlatform());
+    expect(runtimes).toHaveLength(made);
+    expect(title().dataset.edited).toBe('true');
+
+    unmount();
+    expect(leaving()).toBe(false);
+    expect((await press('s')).defaultPrevented).toBe(false);
+  });
+});

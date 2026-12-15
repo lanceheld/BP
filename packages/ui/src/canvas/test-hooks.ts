@@ -1,4 +1,5 @@
 import { deserialize } from '@bp/model';
+import { documentHooks, type BpTestDocumentHooks } from '../document/test-hooks';
 import type { OverlayState, Renderer, ViewOptions, Viewport, WireAction } from '@bp/render';
 
 /** An artboard title as the last frame drew it, in CSS px. */
@@ -82,7 +83,12 @@ export interface TestWire {
 
 /** What Playwright can reach through `window.__bpTest`. Only built into the `e2e` mode, never into production. */
 export interface BpTestHooks {
-  /** Loads canonical JSON through `deserialize` (validate and migrate) and shows its first page. */
+  /** The open document: the real editor and session (ADR 0015 §6). */
+  readonly document: BpTestDocumentHooks;
+  /**
+   * Loads canonical JSON through `deserialize` (validate and migrate) and draws its first page. The editor doesn't
+   * know about it, and its next change draws the editor's document again: use either this or `document`.
+   */
   loadDocument(json: string): void;
   setViewport(viewport: Viewport): void;
   /** Resolves once the chrome font has loaded (or failed) and no frame is pending. */
@@ -138,6 +144,9 @@ function require_(): Renderer {
 export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown> = Promise.resolve()): void {
   current = renderer;
   window.__bpTest = {
+    get document() {
+      return documentHooks();
+    },
     loadDocument(json) {
       const result = deserialize(json);
       const page = result.ok ? result.doc.pages[0] : undefined;

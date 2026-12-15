@@ -1,4 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { UNTITLED } from '../document/strings';
+import { DocumentTitle } from './DocumentTitle';
 import { LeftPanel } from './LeftPanel';
 import { useLeftPanel } from './useLeftPanel';
 import { Icon, type IconId } from '../icons';
@@ -16,8 +18,10 @@ type ModeId = (typeof MODES)[number]['id'];
 export interface WorkspaceProps {
   /** Hosted in the canvas area. */
   children?: ReactNode;
-  /** Document name shown in the app bar. */
+  /** The document's file name, as it is on disk; the app bar shows it cleaned up. */
   documentName?: string;
+  /** The document has unsaved changes. */
+  edited?: boolean;
 }
 
 const PANEL_ICONS: Record<PanelId, IconId> = {
@@ -27,7 +31,7 @@ const PANEL_ICONS: Record<PanelId, IconId> = {
 };
 
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
-export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProps) {
+export function Workspace({ children, documentName = UNTITLED, edited = false }: WorkspaceProps) {
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
   const panel = useLeftPanel();
@@ -101,9 +105,7 @@ export function Workspace({ children, documentName = 'Untitled' }: WorkspaceProp
             ))}
           </div>
         </div>
-        <span className="bp-doc-title" aria-label="Document name" data-testid="doc-title">
-          {documentName}
-        </span>
+        <DocumentTitle name={documentName} edited={edited} os={os} />
         <div className="bp-app-bar-actions">
           <button
             type="button"
