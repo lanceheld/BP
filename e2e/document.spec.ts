@@ -1,4 +1,4 @@
-import { expect, test, type Dialog, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Dialog, type FileChooser, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { WEB_PORT } from './ports';
@@ -161,6 +161,19 @@ const pickers: Files = {
   },
 };
 
+/** The file chooser that `trigger` opens. Fails with the app's own message if it shows an error instead. */
+async function chooserAfter(page: Page, trigger: () => Promise<void>): Promise<FileChooser> {
+  const shown = page.waitForEvent('filechooser');
+  const refused = page
+    .getByTestId('error-dialog-message')
+    .textContent()
+    .then((text) => Promise.reject(new Error(`no file chooser; the app says: ${text}`)));
+  refused.catch(() => {}); // the page may close first
+  shown.catch(() => {});
+  await trigger();
+  return Promise.race([shown, refused]);
+}
+
 /** The way of browsers without File System Access: real downloads and the real file input. */
 const downloads: Files = {
   saveLabel: 'Download a copy',
@@ -170,6 +183,17 @@ const downloads: Files = {
         Object.defineProperty(window, name, { value: undefined });
       }
     });
+    // Playwright's WebKit doesn't report a chooser opened by showPicker(), only one opened by click() (ADR 0015). The
+    // real showPicker() still runs first, so if it refuses (no user activation), the app sees that and the test fails.
+    if (page.context().browser()?.browserType().name() === 'webkit') {
+      await page.addInitScript(() => {
+        const showPicker = HTMLInputElement.prototype.showPicker;
+        HTMLInputElement.prototype.showPicker = function () {
+          showPicker.call(this);
+          this.click();
+        };
+      });
+    }
   },
   async save(page, info, trigger) {
     const started = page.waitForEvent('download');
@@ -185,9 +209,7 @@ const downloads: Files = {
     return file;
   },
   async open(page, file, trigger) {
-    const shown = page.waitForEvent('filechooser');
-    await trigger();
-    await (await shown).setFiles(file);
+    await (await chooserAfter(page, trigger)).setFiles(file);
   },
 };
 
@@ -290,6 +312,7 @@ for (const [mode, files] of [
       await expect(page.getByTestId('error-dialog-ok')).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
+      await expect(page.getByTestId('preview-button')).toBeFocused();
 
       // Answering "Don't save" didn't throw anything away, because nothing was opened.
       await expect.poll(() => state(page)).toMatchObject({ name: 'Untitled', edited: true, busy: null });
@@ -452,9 +475,8 @@ test.describe('document name and edited marker', () => {
     const { file } = await downloads.save(page, info, () => page.keyboard.press('Control+S'));
     const name = `${'Landing page '.repeat(8).slice(0, 97)}.bp`;
     const bytes = readFileSync(file);
-    const shown = page.waitForEvent('filechooser');
-    await page.keyboard.press('Control+O');
-    await (await shown).setFiles({ name, mimeType: 'application/octet-stream', buffer: bytes });
+    const chooser = await chooserAfter(page, () => page.keyboard.press('Control+O'));
+    await chooser.setFiles({ name, mimeType: 'application/octet-stream', buffer: bytes });
     await expectClean(page, name);
     await edit(page, 'Second');
 
