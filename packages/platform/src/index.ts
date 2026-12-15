@@ -1,4 +1,5 @@
 export {
+  MAX_FILE_BYTES,
   PlatformFsError,
   type FileHandle,
   type FileType,
