@@ -234,3 +234,39 @@ describe('resolveMenu', () => {
     }
   });
 });
+
+describe('resolveMenu for a host', () => {
+  const ids = (nodes: readonly MenuNode[]) =>
+    itemsOf(nodes).flatMap((n) => (n.kind === 'item' ? [n.id] : n.kind === 'submenu' ? [n.id] : []));
+
+  it('the web build has no Exit, nor the separator before it', () => {
+    const file = (desktop: boolean) =>
+      resolveMenu(MENU_BAR, 'windows', CLEAN, { desktop }).find((n) => n.kind === 'submenu' && n.id === 'file');
+    expect(ids([file(true) as MenuNode])).toContain('app.exit');
+    expect(ids([file(false) as MenuNode])).not.toContain('app.exit');
+    expect((file(false) as { items: MenuNode[] }).items.at(-1)?.kind).not.toBe('separator');
+  });
+
+  it('a Mac browser has the other structure with Mac keys', () => {
+    const menu = resolveMenu(MENU_BAR, 'mac', CLEAN, { group: 'other', desktop: false });
+    expect(menu.map((n) => (n.kind === 'submenu' ? n.id : n.kind))).toEqual([
+      'file',
+      'edit',
+      'object',
+      'plugins',
+      'view',
+      'window',
+      'help',
+    ]);
+    const all = itemsOf(menu);
+    expect(all.some((n) => n.kind === 'system')).toBe(false);
+    expect(ids(menu)).toEqual(expect.arrayContaining(['app.about', 'app.preferences']));
+    expect(ids(menu)).not.toContain('app.exit');
+    expect(all.find((n) => n.kind === 'item' && n.id === 'edit.undo')).toMatchObject({ keys: 'Mod+Z' });
+    expect(all.find((n) => n.kind === 'item' && n.id === 'edit.delete')).toMatchObject({ keys: 'Backspace' });
+  });
+
+  it('defaults to the desktop app of the OS', () => {
+    expect(ids(resolveMenu(MENU_BAR, 'linux', CLEAN))).toContain('app.exit');
+  });
+});

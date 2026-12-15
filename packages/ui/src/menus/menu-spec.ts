@@ -16,7 +16,8 @@ import type { OsId } from '../shell/platform';
 export type SystemRole =
   'services' | 'hide' | 'hideOthers' | 'showAll' | 'quit' | 'minimize' | 'zoom' | 'fullscreen' | 'bringAllToFront';
 
-export type MenuEntry = { os?: 'mac' | 'other' } & (
+/** `host: 'desktop'` is for an entry the web build omits (Exit): a difference by host, not by state. */
+export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
   | { kind: 'command'; id: AppCommandId }
   | { kind: 'submenu'; id: string; label: PerOs<string>; items: readonly MenuEntry[] }
   | { kind: 'separator' }
@@ -29,7 +30,12 @@ export type MenuNode =
   | { kind: 'separator' }
   | { kind: 'system'; role: SystemRole };
 
-const cmd = (id: AppCommandId, os?: 'mac' | 'other'): MenuEntry => ({ kind: 'command', id, ...(os && { os }) });
+const cmd = (id: AppCommandId, os?: 'mac' | 'other', host?: 'desktop'): MenuEntry => ({
+  kind: 'command',
+  id,
+  ...(os && { os }),
+  ...(host && { host }),
+});
 const sys = (role: SystemRole): MenuEntry => ({ kind: 'system', role, os: 'mac' });
 const sep: MenuEntry = { kind: 'separator' };
 const sub = (id: string, label: PerOs<string>, items: readonly MenuEntry[], os?: 'mac' | 'other'): MenuEntry => ({
@@ -79,7 +85,7 @@ export const MENU_BAR: readonly MenuEntry[] = [
     cmd('file.export.prototype'),
     cmd('file.export.specs'),
     sep,
-    cmd('app.exit', 'other'),
+    cmd('app.exit', 'other', 'desktop'),
   ]),
   sub('edit', 'Edit', [
     cmd('edit.undo'),
@@ -200,8 +206,6 @@ export const MENU_BAR: readonly MenuEntry[] = [
   ]),
 ];
 
-const osGroup = (os: OsId): 'mac' | 'other' => (os === 'mac' ? 'mac' : 'other');
-
 /** Separators at an end of a list, or next to another, are dropped. */
 function tidy(nodes: MenuNode[]): MenuNode[] {
   const out: MenuNode[] = [];
@@ -217,15 +221,31 @@ function tidy(nodes: MenuNode[]): MenuNode[] {
   return out;
 }
 
+/** Where the menu is shown, apart from the keys' OS. */
+export interface MenuHost {
+  /** Which structure: macOS's (app menu, system items) or the other (Preferences under Edit, About under Help). Default: from the OS. A browser on a Mac shows `other`, with Mac keys. */
+  readonly group?: 'mac' | 'other';
+  /** The desktop app (default), or the web build, which has no Exit. */
+  readonly desktop?: boolean;
+}
+
 /**
- * Pure. Picks the entries and labels of this OS and fills in keys and state. The result is plain JSON. State changes
- * `label`, `enabled` and `checked`, never the structure.
+ * Pure. Picks the entries and labels of this host and fills in keys (`os`) and state. The result is plain JSON. State
+ * changes `label`, `enabled` and `checked`, never the structure.
+ *
+ * Labels that show two states ("Lock / Unlock"): a planned item keeps its "A / B" label while it is disabled, the
+ * action that applies in a new document first (objects start unlocked and visible, grids hidden, guides visible,
+ * panels closed). A built item shows only the verb the click will perform, never a slash.
  */
-export function resolveMenu(entries: readonly MenuEntry[], os: OsId, state: CommandState): MenuNode[] {
-  const group = osGroup(os);
+export function resolveMenu(
+  entries: readonly MenuEntry[],
+  os: OsId,
+  state: CommandState,
+  { group = os === 'mac' ? 'mac' : 'other', desktop = true }: MenuHost = {},
+): MenuNode[] {
   const nodes: MenuNode[] = [];
   for (const entry of entries) {
-    if (entry.os !== undefined && entry.os !== group) {
+    if ((entry.os !== undefined && entry.os !== group) || (entry.host === 'desktop' && !desktop)) {
       continue;
     }
     switch (entry.kind) {
@@ -247,7 +267,7 @@ export function resolveMenu(entries: readonly MenuEntry[], os: OsId, state: Comm
           kind: 'submenu',
           id: entry.id,
           label: typeof label === 'string' ? label : label[group],
-          items: resolveMenu(entry.items, os, state),
+          items: resolveMenu(entry.items, os, state, { group, desktop }),
         });
         break;
       }
