@@ -129,6 +129,7 @@ export interface Platform {
     };
   };
   dialogs: {
+    // added by 8c
     confirm(opts: { title: string; message: string; buttons: string[] }): Promise<number>;
   };
   menus: {
