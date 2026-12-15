@@ -1,0 +1,106 @@
+# ADR 0017: Menu spec, app commands and shortcut labels (#11, slice 11a)
+
+- **Status:** Proposed (2026-12-15). System Architect persona; final approval by Lance on merge
+- **Issue:** #11; builds on [ADR 0003](0003-commands-undo-selection.md), [ADR 0015](0015-document-ui-wiring.md) §3 and ADR 0016 §5 (PR #153)
+
+## Context
+
+The hamburger menu (11b), the macOS menu bar (11c) and the canvas context menus (11d) must show the same items, shortcuts and states. Slice 11a adds these as data with unit tests; nothing is visible. The items are in the [PM's comment on #11](https://github.com/lanceheld/BP/issues/11#issuecomment-7742392665); this note fixes their shape and was checked against that list. _(source)_: read in muda 0.22.2, not run.
+
+## Decision
+
+Three files in `packages/ui/src`, without React or DOM: `commands/app-commands.ts` (what exists), `commands/shortcuts.ts` (keys) and `menus/menu-spec.ts` (the tree).
+
+### 1. App commands: the one list of ids
+
+The `@bp/commands` registry can't be that list: its commands need arguments (`node.delete` takes ids), and file commands, undo and panel toggles aren't in it. An **app command** takes no arguments: it reads what it needs, then calls the registry, the file commands or the editor.
+
+```ts
+export type PerOs<T> = T | { readonly mac: T; readonly other: T }; // other: Windows and Linux; browsers follow their OS
+export interface BuiltCommand {
+  readonly label: PerOs<string> | ((s: CommandState) => string); // "Undo Move"
+  enabled(s: CommandState): boolean;
+  checked?(s: CommandState): boolean; // present = checkable
+  run(runtime: DocumentRuntime): void;
+  readonly planned?: undefined;
+}
+export type PlannedCommand = { readonly label: PerOs<string>; readonly planned: number }; // the issue that builds it
+export const APP_COMMANDS = {
+  'file.save': { label: 'Save', enabled: (s) => !s.busy, run: (r) => void r.run('file.save') },
+  'object.group': { label: 'Group', planned: 25 }, // always disabled; and so on
+} satisfies Record<FileCommandId, BuiltCommand> & Record<string, BuiltCommand | PlannedCommand>;
+export type AppCommandId = keyof typeof APP_COMMANDS;
+```
+
+- **"Maps to a command or is marked disabled" is checked by the compiler:** an item can only name an `AppCommandId`, which has either `run` or `planned`, never both. Every `FileCommandId` must be there, and `run` uses the typed `editor.dispatch`, so a missing registry command doesn't compile.
+- **Built in 11a:** the six `file.*`, `edit.undo`, `edit.redo` and `edit.delete` (`node.delete` on the selection). Panel toggles are `planned: 11`: their state is in a hook inside `Workspace`, which 11b lifts out, widening `run`'s parameter. The PR that builds a feature replaces its `planned` entry.
+- Menus run commands only through `runCommand(id, runtime)`. It checks `isEnabled` on fresh state, because a native menu can be out of date, then calls `run` synchronously: a file picker needs the click's user activation.
+
+### 2. Enablement
+
+`readCommandState(runtime): CommandState` returns only primitives: `dialogOpen`; the session's `busy` (as a boolean) and `canRevert`; the editor's `canUndo`, `undoLabel`, `canRedo`, `redoLabel` and `selectionCount`. A command that needs another fact adds a field, such as desktop or web for Check for Updates. `isEnabled(id, state)` is pure: built, no dialog open, and `enabled(state)`. File commands are off while `busy`; editing isn't (ADR 0014 §4).
+
+**Drags:** the editor notifies on every move, so **no React component subscribes to it for a closed menu**. 11a has no subscription. 11b reads the state when the menu opens and subscribes only while it is open. 11c subscribes outside React: each move costs one constant-time read and a field-by-field comparison, and nothing is sent unless a field changed. A later field that looks at the selected nodes ("is a group") is recomputed only when the `selection` object changes, or the document changes outside a gesture.
+
+### 3. The tree
+
+```ts
+export type MenuEntry = { os?: 'mac' | 'other' } & (
+  | { kind: 'command'; id: AppCommandId }
+  | { kind: 'submenu'; id: string; label: PerOs<string>; items: readonly MenuEntry[] }
+  | { kind: 'separator' }
+  | { kind: 'system'; role: SystemRole }
+);
+export const MENU_BAR: readonly MenuEntry[]; // submenus
+export type MenuNode =
+  | { kind: 'item'; id: AppCommandId; label: string; keys: Keys | null; enabled: boolean; checked: boolean | null }
+  | { kind: 'submenu'; id: string; label: string; items: MenuNode[] }
+  | { kind: 'separator' }
+  | { kind: 'system'; role: SystemRole };
+export function resolveMenu(entries: readonly MenuEntry[], os: OsId, state: CommandState): MenuNode[];
+```
+
+- `SystemRole` is for macOS items that the desktop shell supplies, with their labels: `services`, `hide`, `hideOthers`, `showAll`, `quit`, `minimize`, `zoom`, `fullscreen`, `bringAllToFront`. The PM's ids for these (`app.hide`, `window.minimize`, …) become roles, not commands.
+- An item that sits elsewhere per OS is one command with two entries: Preferences, and About (the PM's `app.about` and `help.about` become `app.about`). Exit (`app.exit`, `other` only) is a command, `planned: 151` until PR #153 lands.
+- `resolveMenu` is pure: it picks the OS's entries and labels, and drops separators left at an end or next to another. Its result is plain JSON, and renderers use nothing else. **State changes `label`, `enabled` and `checked`, never the structure,** and a command appears at most once in the menu bar per OS. So 11c can build the menu once and update items by id.
+- Lists that depend on data (recent files #9, plugins #53) get their own `kind` in those issues; until then, a planned command stands in.
+
+### 4. Shortcuts
+
+```ts
+type Opt<M extends string> = '' | `${M}+`;
+export type Keys = `${Opt<'Ctrl'>}${Opt<'Mod'>}${Opt<'Alt'>}${Opt<'Shift'>}${Key}`; // Key: 'S', '0', 'F1', 'Comma', 'ArrowUp', …
+export const SHORTCUTS: Partial<Record<AppCommandId, Keys | { readonly mac?: Keys; readonly other?: Keys }>>;
+export function shortcutFor(id: AppCommandId, os: OsId): Keys | null;
+export function formatKeys(keys: Keys, os: OsId): string; // 'Mod+Shift+S': "⇧⌘S" (order ⌃⌥⇧⌘) or "Ctrl+Shift+S"
+```
+
+- `Mod` is Cmd on macOS and Ctrl elsewhere; `Ctrl` is the macOS Control key and is not allowed off macOS. Only one modifier order compiles, so equal shortcuts are equal strings. muda accepts the same key names _(source)_.
+- **One table:** `file-shortcuts.ts` drops its own. `matchFileShortcut` keeps its modifier and layout rules, builds a `Keys` from the event and compares it with `shortcutFor` of each `FileCommandId`. Its existing tests must pass unchanged.
+- **No duplicates** per OS, planned commands included. On macOS that also covers the system roles' keys _(source)_: Mod+Q, Mod+H, Mod+Alt+H, Mod+M, Ctrl+Mod+F. A second shortcut for one command isn't shown in menus and belongs to #12.
+- **#12 takes over** by putting its keymap files behind `shortcutFor` and deleting `SHORTCUTS`. Menus don't change.
+
+## As built (slice 11a)
+
+- `runCommand(id, runtime)` returns whether it ran. `appCommand`, `isPlanned` and `commandLabel(id, state, 'mac' | 'other')` are exported next to it, and `resolveMenu` uses them.
+- Planned commands have the PM's labels (with "A / B" labels as written, until their issue makes them follow the state) and the PM's keys, so no shortcut is claimed twice. The PM's items that need data or a later kind are not in the tree yet: the recent files and "No recent files", the installed plugins, and the macOS list of open windows. `view.mode.toggle` (Ctrl+Tab) is keymap only and belongs to #12.
+- The tree has the submenus `app` (macOS only), `file`, `edit`, `object`, `plugins`, `view`, `window` and `help`. The system roles and `window.recordPreview` are macOS only; Exit, and About and Preferences outside the app menu, are for the other OSes.
+- Where a command has several issues in the PM's list, the first is its `planned` number.
+
+## What later slices need
+
+- **11b:** a click calls `runCommand` with no `await` before it. Only file shortcuts have a listener today, so 11b also makes the other built commands' shortcuts work, unless #12 has: an enabled item must not show a dead shortcut.
+- **11c:** `MenuNode`, `Keys` and `SystemRole` move to `@bp/platform`, which can't import `ui` (ids become `string`), and replace the sketch in ARCHITECTURE.md. Rust maps `Mod` to `Cmd` and doubles `&` in labels, which muda reads as a mnemonic _(source)_. To settle there: **Quit** is our own item, handled in Rust so it works when the page hangs, never the predefined one (ADR 0016 §5); **a shortcut must run once**, though both page and menu may get the key _(unchecked)_, which is harmless for Close but not for Undo; and **text fields** must keep Cut, Copy, Paste and Undo, before #20 or #23 adds one.
+- **11d:** more `MenuEntry[]` constants through the same `resolveMenu`. Right-click selects first, so the state needs nothing new.
+
+## Tests (#62), Vitest
+
+- **Spec:** every command in the tree exists, and is built or has a positive issue number; unique submenu ids; per OS, no command twice and no shortcut twice; `system` entries only on macOS, Quit among them.
+- **Commands,** on a real runtime with the fake platform: each built one does its work; `runCommand` does nothing when disabled, planned or with a dialog open. `isEnabled` as a table: clean, edited, busy, dialog open, with and without selection, undo and redo. `Undo Move` after a move, else `Undo`. Moves after the first in a gesture give an equal `CommandState`.
+- **`resolveMenu`:** per-OS entries and labels, separators, `checked`; survives a JSON round trip; structure doesn't depend on state. **Shortcuts:** no `Ctrl` off macOS; `formatKeys` on both; each file shortcut's event matches its command.
+
+## Rejected
+
+- **File commands and undo in the `@bp/commands` registry:** they aren't synchronous, undoable document changes.
+- **Label, keys and rules on each menu item:** context menus and #12 would repeat them.
+- **Tauri's accelerator strings:** `Cmd`, `Command` and `CmdOrCtrl` can mean the same key, which hides duplicates.
