@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege capability for the main window",
+  "description": "Least-privilege capability for the main window. File access is only through the app's own fs_* commands, whose paths come from native dialogs shown in Rust (ADR 0013); no fs:* or dialog:* permissions.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "allow-fs-open-dialog", "allow-fs-save-dialog", "allow-fs-read", "allow-fs-write"]
 }
