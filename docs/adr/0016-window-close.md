@@ -29,12 +29,14 @@ On `CloseRequested`:
 2. **A request is already waiting, or the native dialog is open:** prevent, do nothing more.
 3. **Otherwise:** prevent, unminimize if minimized, focus the window, send a new id and start a **5 second** timer. Ignore a failed send; the timer covers it.
 
-If the id is still waiting after 5 seconds, show a native dialog from Rust (`MessageDialogBuilder`, parent: the window, `OkCancelCustom`). Only its first button calls `destroy()`; anything else ends the request, so the next close tries again.
+If the id is still waiting after 5 seconds, show a native dialog from Rust (`MessageDialogBuilder`, parent: the window, `YesNoCancelCustom`, answered through `show_with_result`). Only an exact match on the second button's label calls `destroy()`; a plain function (`closes_window`) maps the result, and anything else (the first or third button, a dismissal, an unexpected result) ends the request and keeps the window, so the next close tries again.
 
-> **Close without saving?** Blank Page is busy or isn't responding. If you close it now, you'll lose any changes that haven't been saved.
-> `Close without saving` · `Cancel`
+> **Blank Page isn’t responding** Blank Page is busy or isn’t responding. You can keep waiting, or close it now and lose any changes that haven’t been saved.
+> `Keep waiting` · `Close without saving` · `Cancel`
 
-Keep `Cancel` second: the plugin reports a dismissed dialog as the second button, so in the other order Escape would close the window _(source)_. A new page that registers while the dialog is open doesn't end it; only its answer does. This text lives in Rust, outside `strings.ts`, because the page may be dead (note for #54). A hung page, a killed web process and a page that never answers all reach this dialog _(ran)_. On macOS, wry reloads a crashed page _(source)_; the new page registers again, and the crash has already lost the edits (#9).
+Three buttons, with the destructive one second: the plugin reports a dismissed dialog as the third button on Linux and Windows with `YesNoCancelCustom`, and macOS reports each button separately _(source)_. So Return (the first button, `Keep waiting`) and Esc (the third) both keep the window. `show` would return true for the _first_ button, hence `show_with_result` and the comparison with the label. `Keep waiting` and `Cancel` are deliberately equivalent. A new page that registers while the dialog is open doesn't end it; only its answer does. This text lives in Rust, outside `strings.ts`, because the page may be dead (note for #54); so does `Quit Blank Page` (§5). A hung page, a killed web process and a page that never answers all reach this dialog _(ran)_. On macOS, wry reloads a crashed page _(source)_; the new page registers again, and the crash has already lost the edits (#9).
+
+**A request outlives Cancel.** Ending the request in Rust doesn't tell the page. A page that recovers later still handles the queued request: a clean document closes the window, an edited one asks again. No edits are lost. Letting the page skip requests that Rust has ended is a possible follow-up.
 
 ### 2. `Platform` member
 
@@ -72,6 +74,8 @@ export interface PlatformWindow {
 
 ### 4. What fires on each system
 
+The rows marked "No" are tracked in #154.
+
 | Action                                             | What happens                                                                                                        | Held?            |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | Linux close button, Alt+F4                         | The window manager sends `WM_DELETE_WINDOW`, which gives `CloseRequested` _(ran: openbox's close and Alt+F4)_       | Yes              |
@@ -86,7 +90,7 @@ export interface PlatformWindow {
 
 ### 5. macOS menu
 
-On macOS, keep Tauri's default menu but replace its Quit: take `Menu::default(app)`, remove the last item of the first submenu and append `MenuItem::with_id(app, "quit", "Quit Blank Page", true, Some("Cmd+Q"))`. `on_menu_event` for `quit` calls `close()` (not `destroy()`) on the `main` window, which fires `CloseRequested`, or `app.exit(0)` if there is no window. Put only the `.menu(app_menu)` call behind `cfg(target_os = "macos")`, and let `app_menu` compile everywhere, so Linux type-checks it _(ran: compiles; the menu itself unchecked)_. #11 replaces this menu and must keep Quit this way.
+On macOS, keep Tauri's default menu but replace its Quit: take `Menu::default(app)`, remove the last item of the first submenu and append `MenuItem::with_id(app, "quit", "Quit Blank Page", true, Some("Cmd+Q"))`. This label is another Rust-side string for #54, like the dialog text in §1; Tauri's other default menu items are in English too. `on_menu_event` for `quit` calls `close()` (not `destroy()`) on the `main` window, which fires `CloseRequested`, or `app.exit(0)` if there is no window. Put only the `.menu(app_menu)` call behind `cfg(target_os = "macos")`, and let `app_menu` compile everywhere, so Linux type-checks it _(ran: compiles; the menu itself unchecked)_. #11 replaces this menu and must keep Quit this way.
 
 **Cmd+W:** the default menu has Close Window on Cmd+W twice, in File and Window _(source)_. wry forwards the key to WebKit first _(source)_, and whether the page or the menu then gets it is _(unchecked)_. It doesn't matter: both lead to §3, and if both fired, the second request would be ignored. No change needed.
 
@@ -103,7 +107,7 @@ The hook exists only on the builder, so set `"create": false` on the window in `
 
 ### 8. Capabilities
 
-`build.rs` lists the three commands. `default.json` becomes `core:default`, the four `allow-fs-*`, `allow-window-guard-close`, `allow-window-close-handled` and `allow-window-close`. **No `core:window:allow-*`**: `destroy` from the page is refused _(ran)_. A hijacked page could close its window or never answer; neither gives access to files, and the user can still close it.
+`build.rs` lists the three commands. `default.json` becomes `core:default`, the four `allow-fs-*`, `allow-window-guard-close`, `allow-window-close-handled` and `allow-window-close`. **No `core:window:allow-*`**: `destroy` from the page is refused _(ran)_. A hijacked page could close its window or never answer; neither gives access to files. If it never answers, the user can still close the window through the native dialog. A page that answers every request at once, or registers again within 5 seconds, keeps the native dialog from appearing, and the window then can't be closed from inside the app (on macOS that includes Cmd+Q); the user has to end the process. That is a nuisance, not access to data, and is accepted.
 
 ## Files
 
@@ -127,4 +131,5 @@ The hook exists only on the builder, so set `"create": false` on the window in `
 ## Consequences and risks
 
 - **macOS is the weakest part:** §5 is the only protection for Cmd+Q, and nobody has run it. Don't ship a macOS build before the manual check.
-- **Return presses "Close without saving" in the native dialog:** on Linux the first button has the focus _(ran)_; on Windows and macOS it is expected to be the default _(unchecked)_. `OkCancelCustom` can't fix this: rfd reports a dismissed dialog and the second button alike on Linux, and on Windows, where they differ, the plugin maps a dismissal to the second label again _(source)_. Two other button sets can tell them apart _(source)_: `YesNo` ("Keep waiting?", with the system's Yes and No), or `YesNoCancelCustom` with a redundant third button. Both change the dialog's design, so that is a UI/UX decision. The dialog appears only after 5 seconds without an answer.
+- **The native dialog's default button is `Keep waiting`:** on Linux the first button has the focus, and on Windows and macOS it is expected to be the default _(unchecked)_. Return and Esc therefore keep the window. If Esc turns out to be reported as the second button on some system, move the destructive label to the third position. The dialog appears only after 5 seconds without an answer.
+- **Quit paths that still don't ask** (§4) are tracked in #154 and must block the first macOS and Windows builds for users.
