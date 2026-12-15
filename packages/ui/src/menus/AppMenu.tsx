@@ -660,7 +660,7 @@ interface MenuPanelProps {
 }
 
 function MenuPanel(props: MenuPanelProps) {
-  const { panel, domId, os, desktop, active, openPath, panelEls, rowEls } = props;
+  const { panel, domId, os, desktop, active, openPath, panelEls, rowEls, buttonRef } = props;
   const ref = useRef<HTMLDivElement>(null);
   const checkable = panel.items.some((node) => node.kind === 'item' && node.checked !== null);
 
@@ -679,19 +679,15 @@ function MenuPanel(props: MenuPanelProps) {
       parent !== undefined && row !== undefined
         ? placeSubmenu(boxOf(parent), row.getBoundingClientRect().top, size, viewport)
         : placeRoot(
-            props.buttonRef.current === null
-              ? { left: 8, top: 0, right: 48, bottom: 40 }
-              : boxOf(props.buttonRef.current),
+            buttonRef.current === null ? { left: 8, top: 0, right: 48, bottom: 40 } : boxOf(buttonRef.current),
             size,
             viewport,
           );
     element.style.left = `${placement.left}px`;
     element.style.top = `${placement.top}px`;
     element.style.maxHeight = `${placement.maxHeight}px`;
-    // Once per mount, on purpose: a panel is placed from its parent's real position when it appears, and the menu closes on
-    // resize, so nothing it reads changes while it is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // A panel is placed when it appears; the menu closes on resize and the dependencies below are fixed for a panel's life.
+  }, [panel.parentPanel, panel.parentRow, panelEls, rowEls, buttonRef]);
 
   return (
     <div
