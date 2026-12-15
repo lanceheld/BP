@@ -112,17 +112,24 @@ Viewport math, world transforms, bounds and hit testing (renderer slice 1) are s
 export interface Platform {
   kind: 'tauri' | 'web';
   fs: {
-    openFile(opts: { accept: string[] }): Promise<FileHandle | null>; // native dialog / showOpenFilePicker / <input type=file>
-    saveFile(handle: FileHandle | null, data: Uint8Array, opts: { suggestedName: string }): Promise<FileHandle | null>; // null handle = Save As
+    // Final for openFile/saveFile/readFile: ADR 0013 (FileHandle is opaque; cancel = null; errors = PlatformFsError)
+    openFile(opts: { accept: FileType[] }): Promise<FileHandle | null>; // native dialog / showOpenFilePicker / <input type=file>
+    saveFile(
+      handle: FileHandle | null,
+      data: Uint8Array | (() => Promise<Uint8Array>), // lazy: called only after the target is chosen
+      opts: { suggestedName: string; accept: FileType[] },
+    ): Promise<FileHandle | null>; // null handle = Save As
     readFile(handle: FileHandle): Promise<Uint8Array>;
-    recent(): Promise<FileHandle[]>;
+    recent(): Promise<FileHandle[]>; // added by #9
     autosave: {
+      // added by #9
       write(docId: string, data: Uint8Array): Promise<void>;
       list(): Promise<string[]>;
       read(docId: string): Promise<Uint8Array>;
     };
   };
   dialogs: {
+    // added by 8c
     confirm(opts: { title: string; message: string; buttons: string[] }): Promise<number>;
   };
   menus: {
@@ -141,13 +148,13 @@ export interface Platform {
 }
 ```
 
-| Capability          | Tauri (desktop)                                                     | Browser (web build)                                                                    |
-| ------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Open / save         | Native dialogs + Rust fs commands, restricted by Tauri capabilities | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
-| Autosave / recovery | App data directory                                                  | Origin private file system (OPFS), falling back to IndexedDB                           |
-| Menus               | Native menu bar                                                     | DOM menu bar rendered from the same spec                                               |
-| Fonts               | System font enumeration via Rust                                    | Bundled fonts, user-added font files, Local Font Access where available                |
-| Clipboard           | Tauri clipboard plugin (multiple formats)                           | Async Clipboard API (format support varies)                                            |
+| Capability          | Tauri (desktop)                                                                          | Browser (web build)                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari |
+| Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                           |
+| Menus               | Native menu bar                                                                          | DOM menu bar rendered from the same spec                                               |
+| Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                |
+| Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                            |
 
 Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
 

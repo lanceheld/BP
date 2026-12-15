@@ -1,3 +1,4 @@
+import { createTauriPlatform } from '@bp/platform/tauri';
 import { App } from '@bp/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -10,6 +11,6 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <App platform={createTauriPlatform()} />
   </StrictMode>,
 );

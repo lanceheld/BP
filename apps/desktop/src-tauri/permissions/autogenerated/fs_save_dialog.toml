@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fs-save-dialog"
+description = "Enables the fs_save_dialog command without any pre-configured scope."
+commands.allow = ["fs_save_dialog"]
+
+[[permission]]
+identifier = "deny-fs-save-dialog"
+description = "Denies the fs_save_dialog command without any pre-configured scope."
+commands.deny = ["fs_save_dialog"]
