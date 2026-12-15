@@ -116,7 +116,7 @@ export interface Platform {
     openFile(opts: { accept: FileType[] }): Promise<FileHandle | null>; // native dialog / showOpenFilePicker / <input type=file>
     saveFile(
       handle: FileHandle | null,
-      data: Uint8Array,
+      data: Uint8Array | (() => Promise<Uint8Array>), // lazy: called only after the target is chosen
       opts: { suggestedName: string; accept: FileType[] },
     ): Promise<FileHandle | null>; // null handle = Save As
     readFile(handle: FileHandle): Promise<Uint8Array>;
