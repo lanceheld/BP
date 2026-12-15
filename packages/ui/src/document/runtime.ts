@@ -27,6 +27,11 @@ export interface DocumentRuntime {
   };
   /** Runs a file command and shows its failure. Never rejects; does nothing while a dialog is open. */
   run(id: FileCommandId): Promise<void>;
+  /**
+   * The user asked to close the window, which is the same as `run('file.close')`. Resolves when a dialog is showing or
+   * nothing is running any more, so at the latest when the operation in progress ends. Never rejects (ADR 0016 §3).
+   */
+  closeRequested(): Promise<void>;
 }
 
 const MAX_LOGGED_STACK = 2000;
@@ -103,6 +108,8 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
             platform: platform.kind,
           }),
         });
+      } else if (id === 'file.close' && result.status === 'done') {
+        await platform.window.close(); // on the web, the blank document stays
       }
     } catch (error) {
       const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
@@ -111,6 +118,23 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
         dialogs.showError(INTERNAL_ERROR);
       }
     }
+  }
+
+  function closeRequested(): Promise<void> {
+    void run('file.close'); // refused while something runs, ignored while a dialog is open
+    return new Promise((resolve) => {
+      const stops: (() => void)[] = [];
+      const check = (): void => {
+        if (dialogs.getState() !== null || session.getState().busy === null) {
+          for (const stop of stops) {
+            stop();
+          }
+          resolve();
+        }
+      };
+      stops.push(dialogs.subscribe(check), session.subscribe(check));
+      check();
+    });
   }
 
   return {
@@ -127,5 +151,6 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
       },
     },
     run,
+    closeRequested,
   };
 }

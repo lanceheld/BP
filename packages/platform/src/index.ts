@@ -10,3 +10,4 @@ export {
   type SaveFileOptions,
 } from './fs';
 export { isPlatformKind, type Platform, type PlatformKind } from './platform';
+export type { PlatformWindow } from './window';
