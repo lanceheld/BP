@@ -1,0 +1,253 @@
+import { writeBp } from '@bp/io';
+import { createDocument, createNode } from '@bp/model';
+import { PlatformFsError, type FileHandle, type PlatformFs, type PlatformKind } from '@bp/platform';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFakePlatform } from '../testing/fake-platform';
+import { insertArtboard } from '../testing/insert-artboard';
+import type { FileCommandId } from './file-shortcuts';
+import { createDocumentRuntime } from './runtime';
+import { WORK_STATE } from './strings';
+import { documentHooks, registerDocumentRuntime } from './test-hooks';
+
+const log = vi.spyOn(console, 'error');
+beforeEach(() => {
+  log.mockReset();
+});
+afterEach(() => {
+  if (log.mock.calls.flat().some((arg) => arg instanceof Error)) {
+    throw new Error('an error object was logged: consoles print its `cause`');
+  }
+});
+
+const file = (name: string): FileHandle => Object.freeze({ name });
+const diskFull = () => new PlatformFsError('no_space', 'full', 'ENOSPC', { cause: new Error('secret cause') });
+
+function setup(overrides: Partial<PlatformFs> = {}, kind: PlatformKind = 'web') {
+  const landing = file('Landing.bp');
+  const fs = {
+    openFile: vi.fn<PlatformFs['openFile']>(async () => landing),
+    readFile: vi.fn<PlatformFs['readFile']>(async () => writeBp(createDocument(), new Map())),
+    saveFile: vi.fn<PlatformFs['saveFile']>(async (handle) => handle ?? landing),
+    savesByDownload: vi.fn<PlatformFs['savesByDownload']>(() => false),
+  };
+  const runtime = createDocumentRuntime({ ...createFakePlatform({ ...fs, ...overrides }), kind });
+  const edit = () => insertArtboard(runtime.editor);
+  const dialog = () => runtime.dialogs.getState();
+  const answer = (value: Parameters<typeof runtime.dialogs.answer>[1]) =>
+    runtime.dialogs.answer(dialog()?.id as number, value);
+  return { runtime, fs, landing, edit, dialog, answer };
+}
+
+describe('run', () => {
+  it.each<[FileCommandId, 'openFile' | 'saveFile']>([
+    ['file.open', 'openFile'],
+    ['file.save', 'saveFile'],
+    ['file.saveAs', 'saveFile'],
+  ])('%s calls the platform synchronously, while the user activation is valid', async (id, method) => {
+    const { runtime, fs } = setup();
+
+    const running = runtime.run(id);
+
+    expect(fs[method]).toHaveBeenCalledOnce();
+    await running;
+    expect(runtime.dialogs.getState()).toBeNull();
+    expect(runtime.session.getState()).toMatchObject({ name: 'Landing.bp', edited: false, busy: null });
+  });
+
+  it('asks before New and Close, and reverts after a confirmation', async () => {
+    const { runtime, edit, dialog, answer } = setup();
+    await runtime.run('file.open');
+    edit();
+
+    for (const [id, before] of [
+      ['file.new', 'new'],
+      ['file.close', 'close'],
+    ] as const) {
+      const running = runtime.run(id);
+      expect(dialog()).toMatchObject({ kind: 'unsaved', before, name: 'Landing.bp' });
+      answer('cancel');
+      await running;
+      expect(runtime.session.getState().edited).toBe(true);
+    }
+
+    const reverting = runtime.run('file.revert');
+    expect(dialog()).toMatchObject({ kind: 'revert', name: 'Landing.bp' });
+    answer('revert');
+    await reverting;
+    expect(runtime.session.getState().edited).toBe(false);
+
+    edit();
+    const closing = runtime.run('file.close');
+    answer('discard');
+    await closing;
+    expect(runtime.session.getState()).toMatchObject({ name: 'Untitled', handle: null, edited: false });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing when cancelled or refused', async () => {
+    let finish: (handle: FileHandle | null) => void = () => {};
+    const { runtime } = setup({ openFile: () => new Promise((resolve) => (finish = resolve)) });
+
+    await runtime.run('file.revert'); // nothing to revert
+    const opening = runtime.run('file.open');
+    await runtime.run('file.save'); // busy
+    finish(null);
+    await opening;
+
+    expect(runtime.dialogs.getState()).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while a dialog is open', async () => {
+    const { runtime, fs, edit, dialog, answer } = setup();
+    edit();
+    const closing = runtime.run('file.close');
+    const request = dialog();
+
+    await runtime.run('file.save');
+    await runtime.run('file.open');
+
+    expect(dialog()).toBe(request);
+    expect(fs.saveFile).not.toHaveBeenCalled();
+    expect(fs.openFile).not.toHaveBeenCalled();
+    answer('cancel');
+    await closing;
+  });
+
+  it('shows a failure and logs its code and detail, never the cause', async () => {
+    const { runtime, dialog, answer } = setup({ openFile: () => Promise.reject(diskFull()) });
+
+    await runtime.run('file.open');
+
+    expect(dialog()).toMatchObject({
+      kind: 'error',
+      title: 'Can’t open the file',
+      message: 'Something went wrong while opening the file. Try again, or choose another file.',
+      workState: WORK_STATE.openFailed,
+    });
+    expect(log).toHaveBeenCalledExactlyOnceWith('Blank Page: open failed.', { code: 'no_space', detail: 'ENOSPC' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
+    answer('ok');
+    expect(dialog()).toBeNull();
+  });
+
+  it.each<[string, FileCommandId, boolean, PlatformKind, string]>([
+    ['Save to a file', 'file.save', true, 'web', WORK_STATE.notSavedFileIntact],
+    ['Save As in the browser', 'file.saveAs', true, 'web', WORK_STATE.notSavedMaybeEmptied],
+    ['Save of an untitled document', 'file.save', false, 'web', WORK_STATE.notSavedMaybeEmptied],
+    ['Save As on the desktop', 'file.saveAs', true, 'tauri', WORK_STATE.notSaved],
+  ])('%s says what state the work is in', async (_label, id, opened, kind, workState) => {
+    const { runtime, fs, dialog } = setup({}, kind);
+    if (opened) {
+      await runtime.run('file.open');
+    }
+    fs.saveFile.mockRejectedValue(diskFull());
+
+    await runtime.run(id);
+
+    expect(dialog()).toMatchObject({ kind: 'error', title: 'Can’t save the file', workState });
+  });
+
+  it('a save that fails in the prompt is a save failure, and nothing is replaced', async () => {
+    const { runtime, fs, edit, dialog, answer } = setup();
+    edit();
+    fs.saveFile.mockRejectedValue(diskFull());
+    const before = runtime.editor.getState().document;
+
+    const opening = runtime.run('file.open');
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    answer('save');
+    await opening;
+
+    expect(dialog()).toMatchObject({ title: 'Can’t save the file', workState: WORK_STATE.notSavedInPrompt });
+    expect(runtime.editor.getState().document).toBe(before);
+  });
+
+  it('a bug is logged by its stack, shown with the generic text, and never rejects', async () => {
+    const bug = new TypeError(`boom ${'x'.repeat(5000)}`, { cause: new Error('secret cause') });
+    const { runtime, fs, dialog } = setup();
+    fs.saveFile.mockRejectedValue(bug);
+
+    await expect(runtime.run('file.save')).resolves.toBeUndefined();
+
+    expect(dialog()).toMatchObject({
+      title: 'Can’t save the file',
+      message: 'Something went wrong while saving the file. Try again, or use Save As to choose another location.',
+      workState: WORK_STATE.notSaved,
+    });
+    const [message, stack] = log.mock.calls[0] as [string, string];
+    expect(message).toContain('file.save');
+    expect(stack).toContain('TypeError: boom');
+    expect(stack).toHaveLength(2000);
+    expect(stack).not.toContain('secret');
+    expect(runtime.session.getState().busy).toBeNull();
+  });
+});
+
+describe('status', () => {
+  it('reports a finished download, once each, also of a save made from a prompt', async () => {
+    const { runtime, edit, answer } = setup({ savesByDownload: () => true });
+    const listener = vi.fn<() => void>();
+    const stop = runtime.status.subscribe(listener);
+    expect(runtime.status.getState()).toBeNull();
+
+    await runtime.run('file.save');
+    const first = runtime.status.getState();
+    expect(first).toEqual({ id: 1, downloaded: 'Landing.bp' });
+    expect(runtime.status.getState()).toBe(first);
+
+    edit();
+    const closing = runtime.run('file.close');
+    answer('save');
+    await closing;
+    expect(runtime.status.getState()).toEqual({ id: 2, downloaded: 'Landing.bp' });
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+    await runtime.run('file.save');
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing about a save in place, a cancelled one or a failed one', async () => {
+    const inPlace = setup();
+    await inPlace.runtime.run('file.save');
+    expect(inPlace.runtime.status.getState()).toBeNull();
+
+    const { runtime, fs, dialog } = setup({ savesByDownload: () => true });
+    fs.saveFile.mockResolvedValueOnce(null);
+    await runtime.run('file.save');
+    expect(runtime.status.getState()).toBeNull();
+    fs.saveFile.mockRejectedValueOnce(diskFull());
+    await runtime.run('file.save');
+    expect(runtime.status.getState()).toBeNull();
+    expect(dialog()).toMatchObject({ workState: WORK_STATE.notSaved });
+  });
+});
+
+describe('test hooks', () => {
+  it('act on the registered runtime', async () => {
+    expect(() => documentHooks()).toThrow(/not ready/);
+    const { runtime } = setup();
+    const unregister = registerDocumentRuntime(runtime);
+    const hooks = documentHooks();
+
+    expect(hooks.state()).toEqual({ name: 'Untitled', edited: false, canRevert: false, busy: null, hasHandle: false });
+    const blank = hooks.json();
+    const parentId = (JSON.parse(blank) as { pages: { id: string }[] }).pages[0]?.id;
+    hooks.dispatch('node.insert', { parentId, node: { ...createNode('artboard'), id: 'a', name: 'Home' } });
+    expect(hooks.json()).not.toBe(blank);
+    expect(hooks.json()).toContain('"Home"');
+    expect(hooks.state().edited).toBe(true);
+    expect(() => hooks.dispatch('node.rename', { id: 'nope', name: 'x' })).toThrow(/nope/);
+    expect(() => hooks.dispatch('no.such', {})).toThrow(/unknown command/);
+
+    await hooks.run('file.save');
+    expect(hooks.state()).toMatchObject({ name: 'Landing.bp', edited: false, hasHandle: true });
+
+    // A later registration wins; undoing the older one leaves it alone.
+    const other = registerDocumentRuntime(setup().runtime);
+    unregister();
+    expect(documentHooks().state().name).toBe('Untitled');
+    other();
+    expect(() => documentHooks()).toThrow(/not ready/);
+  });
+});
