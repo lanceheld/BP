@@ -270,3 +270,116 @@ fn reading_a_file_deleted_after_the_grant_is_not_found() {
         FsErrorCode::NotFound
     );
 }
+
+#[test]
+fn an_over_limit_file_is_too_large_to_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("huge.bp");
+    // Sparse: takes no disk space.
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(bp_fs::MAX_FILE_BYTES + 1)
+        .unwrap();
+    let grants = Grants::new();
+    let dialogs = StubDialogs::answering([Some(path.clone())]);
+    let service = FsService {
+        grants: &grants,
+        dialogs: &dialogs,
+    };
+
+    let opened = service.open_dialog(&bp()).unwrap();
+
+    assert_eq!(
+        service.read(opened.id).unwrap_err().code,
+        FsErrorCode::TooLarge
+    );
+}
+
+#[test]
+fn an_over_limit_write_is_too_large_and_touches_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("doc.bp");
+    fs::write(&path, b"original").unwrap();
+    let grants = Grants::new();
+    let dialogs = StubDialogs::answering([Some(path.clone())]);
+    let service = FsService {
+        grants: &grants,
+        dialogs: &dialogs,
+    };
+    let saved = service.save_dialog("doc.bp", &bp()).unwrap();
+    // Zeroed allocation: the pages are never touched, because the size check comes first.
+    let huge = vec![0u8; bp_fs::MAX_FILE_BYTES as usize + 1];
+
+    assert_eq!(
+        service.write(saved.id, &huge).unwrap_err().code,
+        FsErrorCode::TooLarge
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(entries(dir.path()), ["doc.bp"]);
+}
+
+#[test]
+fn a_read_only_file_is_permission_denied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("doc.bp");
+    fs::write(&path, b"original").unwrap();
+    let mut perms = fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&path, perms.clone()).unwrap();
+    let grants = Grants::new();
+    let dialogs = StubDialogs::answering([Some(path.clone())]);
+    let service = FsService {
+        grants: &grants,
+        dialogs: &dialogs,
+    };
+    let opened = service.open_dialog(&bp()).unwrap();
+
+    let error = service.write(opened.id, b"new").unwrap_err();
+
+    assert_eq!(error.code, FsErrorCode::PermissionDenied);
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(entries(dir.path()), ["doc.bp"]);
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    fs::set_permissions(&path, perms).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn save_as_over_a_planted_link_to_another_file_type_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let victim = dir.path().join("bashrc");
+    let link = dir.path().join("Untitled.bp");
+    fs::write(&victim, b"export PATH").unwrap();
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    let grants = Grants::new();
+    let dialogs = StubDialogs::answering([Some(link.clone())]);
+    let service = FsService {
+        grants: &grants,
+        dialogs: &dialogs,
+    };
+    let saved = service.save_dialog("Untitled.bp", &bp()).unwrap();
+
+    let error = service.write(saved.id, b"PK zip bytes").unwrap_err();
+
+    assert_eq!(error.code, FsErrorCode::PermissionDenied);
+    assert_eq!(fs::read(&victim).unwrap(), b"export PATH");
+    assert_eq!(entries(dir.path()), ["Untitled.bp", "bashrc"]);
+}
+
+#[test]
+fn the_suggested_name_is_sanitized_before_the_dialog_sees_it() {
+    let grants = Grants::new();
+    let dialogs = StubDialogs::answering([None]);
+    let service = FsService {
+        grants: &grants,
+        dialogs: &dialogs,
+    };
+
+    assert_eq!(service.save_dialog("../secret/\0Landing.bp", &bp()), None);
+
+    assert_eq!(
+        *dialogs.calls.borrow(),
+        [Call::Save("..secretLanding.bp".into())]
+    );
+}

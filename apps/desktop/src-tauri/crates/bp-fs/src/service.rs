@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use crate::atomic::{write_atomic, MAX_FILE_BYTES};
+use crate::atomic::{has_extension, write_atomic_with, NoHooks, WriteOptions, MAX_FILE_BYTES};
 use crate::error::{FsError, FsErrorCode};
 use crate::read::read_limited;
 
@@ -32,7 +32,14 @@ pub struct Grants {
 #[derive(Debug, Default)]
 struct GrantTable {
     last_id: u64,
-    paths: HashMap<u64, PathBuf>,
+    grants: HashMap<u64, Grant>,
+}
+
+/// A picked path and the extensions its dialog accepted (for the symlink check on write).
+#[derive(Debug, Clone)]
+struct Grant {
+    path: PathBuf,
+    extensions: Vec<String>,
 }
 
 impl Grants {
@@ -42,15 +49,19 @@ impl Grants {
 
     /// The path for `id`, if this session granted it.
     pub fn path(&self, id: u64) -> Option<PathBuf> {
-        self.lock().paths.get(&id).cloned()
+        self.get(id).map(|grant| grant.path)
+    }
+
+    fn get(&self, id: u64) -> Option<Grant> {
+        self.lock().grants.get(&id).cloned()
     }
 
     /// Crate-private on purpose: see the type docs.
-    fn insert(&self, path: PathBuf) -> u64 {
+    fn insert(&self, path: PathBuf, extensions: Vec<String>) -> u64 {
         let mut table = self.lock();
         table.last_id += 1;
         let id = table.last_id;
-        table.paths.insert(id, path);
+        table.grants.insert(id, Grant { path, extensions });
         id
     }
 
@@ -82,47 +93,57 @@ impl FsService<'_> {
     /// Shows the Open dialog and grants the picked file.
     pub fn open_dialog(&self, accept: &[FileType]) -> Option<GrantedFile> {
         let path = self.dialogs.pick_open(accept)?;
-        Some(self.grant(path))
+        Some(self.grant(path, accept))
     }
 
     /// Shows the Save dialog and grants the chosen path (nothing is written).
     ///
     /// If the path has none of the accepted extensions, the first one is appended. If that
     /// path already exists, the dialog is shown again with the new name filled in, so the
-    /// OS overwrite prompt covers it.
+    /// OS overwrite prompt covers it. `suggested_name` comes from the webview, so it is
+    /// sanitized first (`sanitize_file_name`).
     pub fn save_dialog(&self, suggested_name: &str, accept: &[FileType]) -> Option<GrantedFile> {
-        let default_ext = accept.iter().flat_map(|t| t.extensions.iter()).next();
-        let mut name = suggested_name.to_owned();
+        let extensions = extensions_of(accept);
+        let default_ext = extensions.first();
+        let mut name = sanitize_file_name(suggested_name);
         loop {
             let picked = self.dialogs.pick_save(&name, accept)?;
-            let Some(ext) = default_ext.filter(|_| !has_accepted_extension(&picked, accept)) else {
-                return Some(self.grant(picked));
+            let Some(ext) = default_ext.filter(|_| !has_extension(&picked, &extensions)) else {
+                return Some(self.grant(picked, accept));
             };
             let with_ext = append_extension(&picked, ext);
             if !with_ext.exists() {
-                return Some(self.grant(with_ext));
+                return Some(self.grant(with_ext, accept));
             }
             name = file_name(&with_ext);
         }
     }
 
     pub fn read(&self, id: u64) -> Result<Vec<u8>, FsError> {
-        read_limited(&self.granted(id)?, MAX_FILE_BYTES)
+        read_limited(&self.granted(id)?.path, MAX_FILE_BYTES)
     }
 
+    /// Writes atomically. If the granted path is a symlink, its real target must have one of
+    /// the extensions the granting dialog accepted (ADR 0013 §2).
     pub fn write(&self, id: u64, bytes: &[u8]) -> Result<(), FsError> {
-        write_atomic(&self.granted(id)?, bytes)
+        let grant = self.granted(id)?;
+        let options = WriteOptions {
+            max_bytes: MAX_FILE_BYTES,
+            hooks: &NoHooks,
+            accept: &grant.extensions,
+        };
+        write_atomic_with(&grant.path, bytes, &options)
     }
 
-    fn granted(&self, id: u64) -> Result<PathBuf, FsError> {
+    fn granted(&self, id: u64) -> Result<Grant, FsError> {
         self.grants
-            .path(id)
+            .get(id)
             .ok_or_else(|| FsError::new(FsErrorCode::NotGranted))
     }
 
-    fn grant(&self, path: PathBuf) -> GrantedFile {
+    fn grant(&self, path: PathBuf, accept: &[FileType]) -> GrantedFile {
         let name = file_name(&path);
-        let id = self.grants.insert(path.clone());
+        let id = self.grants.insert(path.clone(), extensions_of(accept));
         GrantedFile { id, name, path }
     }
 }
@@ -133,14 +154,36 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn has_accepted_extension(path: &Path, accept: &[FileType]) -> bool {
-    let Some(ext) = path.extension().map(|e| e.to_string_lossy()) else {
-        return false;
-    };
+fn extensions_of(accept: &[FileType]) -> Vec<String> {
     accept
         .iter()
-        .flat_map(|t| t.extensions.iter())
-        .any(|accepted| accepted.eq_ignore_ascii_case(&ext))
+        .flat_map(|t| t.extensions.iter().cloned())
+        .collect()
+}
+
+/// Longest suggested name passed to the Save dialog, in bytes (the usual file-name limit).
+pub(crate) const MAX_NAME_BYTES: usize = 255;
+
+/// Makes a webview-supplied name safe to prefill: drops path separators and control
+/// characters (including NUL), trims whitespace, caps the length at `MAX_NAME_BYTES` on a
+/// character boundary, and falls back to "Untitled" when nothing usable is left.
+pub(crate) fn sanitize_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\') && !c.is_control())
+        .collect();
+    let mut out = String::new();
+    for c in cleaned.trim().chars() {
+        if out.len() + c.len_utf8() > MAX_NAME_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    if out.is_empty() || out == "." || out == ".." {
+        "Untitled".to_owned()
+    } else {
+        out
+    }
 }
 
 /// `name` + `.ext`, keeping any existing dots (`a.v2` becomes `a.v2.bp`).
@@ -165,20 +208,22 @@ mod tests {
     #[test]
     fn grant_ids_are_unique_and_start_at_one() {
         let grants = Grants::new();
-        assert_eq!(grants.insert(PathBuf::from("/a.bp")), 1);
-        assert_eq!(grants.insert(PathBuf::from("/a.bp")), 2);
+        assert_eq!(grants.insert(PathBuf::from("/a.bp"), vec![]), 1);
+        assert_eq!(grants.insert(PathBuf::from("/a.bp"), vec!["bp".into()]), 2);
         assert_eq!(grants.path(2), Some(PathBuf::from("/a.bp")));
+        assert_eq!(grants.get(2).unwrap().extensions, ["bp"]);
         assert_eq!(grants.path(0), None);
         assert_eq!(grants.path(3), None);
     }
 
     #[test]
-    fn accepted_extensions_match_case_insensitively() {
-        assert!(has_accepted_extension(Path::new("/d/a.bp"), &bp()));
-        assert!(has_accepted_extension(Path::new("/d/a.BP"), &bp()));
-        assert!(!has_accepted_extension(Path::new("/d/a.bpx"), &bp()));
-        assert!(!has_accepted_extension(Path::new("/d/a"), &bp()));
-        assert!(!has_accepted_extension(Path::new("/d/a.bp"), &[]));
+    fn extensions_of_flattens_every_filter() {
+        let mut accept = bp();
+        accept.push(FileType {
+            description: "Other".into(),
+            extensions: vec!["bpx".into(), "zip".into()],
+        });
+        assert_eq!(extensions_of(&accept), ["bp", "bpx", "zip"]);
     }
 
     #[test]
@@ -191,5 +236,37 @@ mod tests {
             append_extension(Path::new("/d/a"), "bp"),
             PathBuf::from("/d/a.bp")
         );
+    }
+
+    #[test]
+    fn sanitize_file_name_strips_separators_and_control_characters() {
+        let table: &[(&str, &str)] = &[
+            ("Landing.bp", "Landing.bp"),
+            ("../../etc/passwd", "....etcpasswd"),
+            ("C:\\Users\\me\\doc.bp", "C:Usersmedoc.bp"),
+            ("a\0b\nc\u{7f}.bp", "abc.bp"),
+            ("  spaced.bp  ", "spaced.bp"),
+            ("", "Untitled"),
+            ("/", "Untitled"),
+            ("..", "Untitled"),
+            (".", "Untitled"),
+            ("\0\0", "Untitled"),
+        ];
+        for &(input, expected) in table {
+            assert_eq!(sanitize_file_name(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_file_name_caps_the_length_on_a_char_boundary() {
+        let long = "é".repeat(200); // 400 bytes
+        let out = sanitize_file_name(&long);
+        assert!(out.len() <= MAX_NAME_BYTES);
+        assert_eq!(
+            out.len(),
+            254,
+            "127 two-byte chars fit, the 128th would not"
+        );
+        assert_eq!(sanitize_file_name(&"a".repeat(300)).len(), MAX_NAME_BYTES);
     }
 }
