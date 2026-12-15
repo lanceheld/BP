@@ -130,7 +130,7 @@ export const APP_COMMANDS = {
   'plugins.dev.showFolder': todo('Show Develop Folder', 53),
   'plugins.dev.reload': todo('Reload Plugins', 53),
 
-  'view.mode.design': todo('Design Mode', 10),
+  'view.mode.design': todo('Design Mode', 11),
   'view.mode.prototype': todo('Prototype Mode', 42),
   'view.mode.share': todo('Share Mode', 48),
   'view.zoomIn': todo('Zoom In', 14),
@@ -194,10 +194,13 @@ export function isEnabled(id: AppCommandId, state: CommandState): boolean {
   return !isPlanned(command) && !state.dialogOpen && command.enabled(state);
 }
 
-export function commandLabel(id: AppCommandId, state: CommandState, os: 'mac' | 'other'): string {
-  const { label } = appCommand(id);
+export function resolveLabel(label: BuiltCommand['label'], state: CommandState, os: 'mac' | 'other'): string {
   const value = typeof label === 'function' ? label(state) : label;
   return typeof value === 'string' ? value : value[os];
+}
+
+export function commandLabel(id: AppCommandId, state: CommandState, os: 'mac' | 'other'): string {
+  return resolveLabel(appCommand(id).label, state, os);
 }
 
 /**

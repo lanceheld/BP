@@ -14,6 +14,7 @@ import {
   isPlanned,
   appCommand,
   readCommandState,
+  resolveLabel,
   runCommand,
   type AppCommandId,
   type CommandState,
@@ -69,9 +70,17 @@ describe('APP_COMMANDS', () => {
     expect(ids.filter((id) => !isPlanned(appCommand(id)))).toEqual(ids.filter((id) => BUILT.includes(id)));
   });
 
-  it('plans Exit for #151 and the panel toggles for #11', () => {
+  it('labels can differ per OS', () => {
+    const label = { mac: 'Preferences…', other: 'Options…' };
+    expect(resolveLabel(label, CLEAN, 'mac')).toBe('Preferences…');
+    expect(resolveLabel(label, CLEAN, 'other')).toBe('Options…');
+    expect(resolveLabel('Save', CLEAN, 'other')).toBe('Save');
+  });
+
+  it('plans Exit for #151 and the panel toggles and Design Mode for #11', () => {
     expect(appCommand('app.exit')).toMatchObject({ planned: 151 });
     expect(appCommand('view.panel.layers')).toMatchObject({ planned: 11 });
+    expect(appCommand('view.mode.design')).toMatchObject({ planned: 11 });
   });
 });
 

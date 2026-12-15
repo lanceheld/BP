@@ -4,15 +4,16 @@ import type { OsId } from '../shell/platform';
 /** Also used by the menus (#11) and the keymap (#12). */
 export type FileCommandId = 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.revert' | 'file.close';
 
-/** Every file command: the keys are `shortcutFor`'s (ADR 0017 §4). Revert has none. */
-const FILE_COMMAND_IDS: readonly FileCommandId[] = [
-  'file.new',
-  'file.open',
-  'file.save',
-  'file.saveAs',
-  'file.revert',
-  'file.close',
-];
+/** Every file command, so that a new `FileCommandId` doesn't compile until it is here. Keys are `shortcutFor`'s. */
+const FILE_COMMANDS: Record<FileCommandId, true> = {
+  'file.new': true,
+  'file.open': true,
+  'file.save': true,
+  'file.saveAs': true,
+  'file.revert': true,
+  'file.close': true,
+};
+const FILE_COMMAND_IDS = Object.keys(FILE_COMMANDS) as FileCommandId[];
 
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
