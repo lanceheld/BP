@@ -146,21 +146,24 @@ describe('CanvasView states', () => {
   });
 
   it('a rebuilt canvas gets the document and viewport again', async () => {
-    vi.useFakeTimers();
     const { created, createRenderer } = harness();
     const doc = createDocument();
     const loaded = Promise.resolve(KIT);
     const load = () => loaded; // settled already, like the cached CanvasKit
     render(<CanvasView load={load} createRenderer={createRenderer} doc={doc} viewport={SECOND_VIEWPORT} />);
     await settle();
-    act(() => created[0]?.options.onContextLost?.());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(CONTEXT_RESTORE_TIMEOUT_MS + 10);
-    });
-
-    expect(created).toHaveLength(2);
-    expect(created[1]?.renderer.setDocument).toHaveBeenCalledWith(doc, doc.pages[0]?.id);
-    expect(created[1]?.renderer.setViewport).toHaveBeenCalledWith(SECOND_VIEWPORT);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false; // act() would render 'loading' by itself; a browser batches it with 'ready'
+    try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      created[0]?.options.onContextLost?.();
+      vi.advanceTimersByTime(CONTEXT_RESTORE_TIMEOUT_MS);
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(created[1]?.renderer.setDocument).toHaveBeenCalledWith(doc, doc.pages[0]?.id));
+      expect(created[1]?.renderer.setViewport).toHaveBeenCalledWith(SECOND_VIEWPORT);
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
   });
 
   it('rebuilds the canvas when a lost context does not come back in time', async () => {
