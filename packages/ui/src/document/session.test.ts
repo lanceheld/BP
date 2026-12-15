@@ -30,6 +30,8 @@ function scriptedFs() {
     gates: {} as Partial<Record<Method, Promise<void>>>,
     /** Every call of a method rejects with this. */
     failures: {} as Partial<Record<Method, unknown>>,
+    /** Saves fail with this after the target is chosen. Like Chromium, Save As has emptied the file by then. */
+    writeFailure: undefined as unknown,
   };
   const step = async (method: Method) => {
     script.calls.push(method);
@@ -49,6 +51,12 @@ function scriptedFs() {
       script.saveOptions.push(opts);
       await step('saveFile');
       const target = handle ?? script.savePick;
+      if (target && script.writeFailure !== undefined) {
+        if (!handle) {
+          disk.set(target, new Uint8Array());
+        }
+        throw script.writeFailure;
+      }
       if (target) {
         disk.set(target, typeof data === 'function' ? await data() : data);
       }
@@ -266,7 +274,145 @@ describe('save', () => {
 
     expect(result).toMatchObject({ status: 'failed', during: 'save', error: { code: 'missing_resource' } });
     expect((result as { error: unknown }).error).toBeInstanceOf(BpFormatError);
-    expect(session.getState().handle).toBeNull();
+    expect(session.getState()).toMatchObject({ handle: null, edited: true }); // the target may have been emptied
+  });
+});
+
+describe('a failed Save As', () => {
+  /** A clean document whose own file was emptied by a failed Save As. */
+  async function emptied(failure: unknown = diskFull()) {
+    const all = setup();
+    const handle = await all.openFile();
+    all.script.savePick = handle;
+    all.script.writeFailure = failure;
+    const result = await all.session.saveAs().catch((error: unknown) => error);
+    all.script.writeFailure = undefined;
+    all.script.calls.length = 0;
+    expect(all.script.disk.get(handle)).toHaveLength(0);
+    expect(all.editor.getState().dirty).toBe(false); // only the session knows
+    return { ...all, handle, result };
+  }
+
+  it('counts as edited, with one notification when the operation ends', async () => {
+    const { session, script, openFile } = setup();
+    const handle = await openFile();
+    script.savePick = handle;
+    script.writeFailure = diskFull();
+    const seen: string[] = [];
+    session.subscribe(() => {
+      const { busy, edited } = session.getState();
+      seen.push(`${busy} ${edited}`);
+    });
+
+    expect(await session.saveAs()).toMatchObject({ status: 'failed', during: 'save' });
+
+    expect(seen).toEqual(['saveAs false', 'null true']);
+    const state = session.getState();
+    expect(state).toMatchObject({ handle, edited: true, canRevert: true });
+    expect(session.getState()).toBe(state);
+  });
+
+  it('counts as edited after a bug, too', async () => {
+    const bug = new TypeError('bug');
+    const { session, result } = await emptied(bug);
+
+    expect(result).toBe(bug);
+    expect(session.getState().edited).toBe(true);
+  });
+
+  it.each(['new', 'open', 'close'] as const)('makes %s prompt; cancel keeps the document', async (before) => {
+    const { editor, session, unsavedChanges, offer } = await emptied();
+    await offer('Other.bp');
+    unsavedChanges.mockResolvedValueOnce('cancel');
+    const state = snapshot(editor, session);
+
+    const run = { new: session.newDocument, open: session.open, close: session.close }[before];
+    expect(await run()).toEqual({ status: 'cancelled' });
+
+    expect(unsavedChanges).toHaveBeenCalledExactlyOnceWith({ name: 'Landing.bp', before });
+    expectUnchanged(editor, session, state);
+  });
+
+  it("the prompt's save writes the document back, and asks no more", async () => {
+    const { session, unsavedChanges, saved, handle } = await emptied();
+    unsavedChanges.mockResolvedValueOnce('save');
+
+    expect(await session.close()).toEqual({ status: 'done' });
+
+    expect(unsavedChanges).toHaveBeenCalledOnce();
+    expect(boardName(await saved(handle))).toBe('Landing.bp');
+    expect(session.getState()).toMatchObject({ handle: null, edited: false });
+  });
+
+  it('discard asks once, and the new document is not edited', async () => {
+    const { session, unsavedChanges } = await emptied();
+    unsavedChanges.mockResolvedValueOnce('discard');
+
+    expect(await session.newDocument()).toEqual({ status: 'done' });
+
+    expect(unsavedChanges).toHaveBeenCalledOnce();
+    expect(session.getState().edited).toBe(false);
+  });
+
+  it('an edit while Open loads still prompts again after a discard', async () => {
+    const { editor, session, script, unsavedChanges, rename, offer } = await emptied();
+    await offer('Other.bp');
+    const gate = deferred();
+    script.gates.readFile = gate.promise;
+    unsavedChanges.mockResolvedValueOnce('discard').mockResolvedValueOnce('cancel');
+
+    const opening = session.open();
+    await vi.waitFor(() => expect(script.calls).toContain('readFile'));
+    rename('during');
+    gate.resolve();
+
+    expect(await opening).toEqual({ status: 'cancelled' });
+    expect(boardName(editor.getState().document)).toBe('during');
+  });
+
+  it('a failed Open after it keeps it edited', async () => {
+    const { session, script, unsavedChanges, offer } = await emptied();
+    await offer('Other.bp');
+    script.failures.readFile = new PlatformFsError('io');
+    unsavedChanges.mockResolvedValueOnce('discard');
+
+    expect((await session.open()).status).toBe('failed');
+    expect(session.getState().edited).toBe(true);
+  });
+
+  it('stays edited after a cancelled save, and is clean after a successful one', async () => {
+    const { session, script, saved, handle } = await emptied();
+    script.savePick = null;
+    expect((await session.saveAs()).status).toBe('cancelled');
+    expect(session.getState().edited).toBe(true);
+
+    expect(await session.save()).toEqual({ status: 'done' });
+    expect(session.getState()).toMatchObject({ edited: false, canRevert: false });
+    expect(boardName(await saved(handle))).toBe('Landing.bp');
+  });
+
+  it('Revert fails on the emptied file and keeps the document; on an intact file it works', async () => {
+    const { editor, session, script, confirmRevert, handle } = await emptied();
+    confirmRevert.mockResolvedValue(true);
+    const before = snapshot(editor, session);
+    expect(await session.revert()).toMatchObject({ status: 'failed', error: { code: 'not_a_bp_file' } });
+    expectUnchanged(editor, session, before);
+
+    script.disk.set(handle, await writeBp(boardDocument('Intact'), new Map()));
+    expect(await session.revert()).toEqual({ status: 'done' });
+    expect(boardName(editor.getState().document)).toBe('Intact');
+    expect(session.getState().edited).toBe(false);
+  });
+
+  it('does not happen on cancel, or when saving to the existing file fails', async () => {
+    const { session, script, openFile } = setup();
+    await openFile();
+
+    expect((await session.saveAs()).status).toBe('cancelled');
+    expect(session.getState().edited).toBe(false);
+    script.writeFailure = diskFull(); // that write is atomic
+    expect((await session.save()).status).toBe('failed');
+    expect(session.getState().edited).toBe(false);
   });
 });
 
@@ -387,6 +533,25 @@ describe.each<Replacing>(['new', 'open', 'close'])('unsaved changes before %s', 
     second.resolve('discard');
 
     expect(await running).toEqual({ status: 'done' });
+    expectReplaced();
+  });
+
+  it("a gesture begun during the prompt's save is committed and saved by the next one", async () => {
+    const { editor, session, script, unsavedChanges, rename, expectReplaced, saved, handle } = await edited();
+    const gate = deferred();
+    script.gates.saveFile = gate.promise;
+    // The third answer only ends the operation if the gesture were never committed.
+    unsavedChanges.mockResolvedValueOnce('save').mockResolvedValueOnce('save').mockResolvedValueOnce('cancel');
+
+    const running = run(session);
+    await vi.waitFor(() => expect(script.calls).toContain('saveFile'));
+    editor.beginGesture('Drag');
+    rename('dragged');
+    gate.resolve();
+
+    expect(await running).toEqual({ status: 'done' });
+    expect(unsavedChanges).toHaveBeenCalledTimes(2);
+    expect(boardName(await saved(handle))).toBe('dragged');
     expectReplaced();
   });
 
@@ -553,6 +718,22 @@ describe('revert', () => {
     expectUnchanged(editor, session, before);
   });
 
+  it('commits an open gesture before asking', async () => {
+    const { editor, session, confirmRevert, rename, openFile } = setup();
+    await openFile();
+    editor.beginGesture('Drag');
+    rename('drag 1');
+    rename('drag 2');
+    confirmRevert.mockResolvedValueOnce(false);
+
+    expect(await session.revert()).toEqual({ status: 'cancelled' });
+
+    expect(editor.getState()).toMatchObject({ inGesture: false, undoLabel: 'Drag' });
+    expect(boardName(editor.getState().document)).toBe('drag 2');
+    editor.undo();
+    expect(editor.getState().canUndo).toBe(false);
+  });
+
   it('asks again after an edit made while loading', async () => {
     const { editor, session, script, confirmRevert, rename, openFile } = setup();
     await openFile();
@@ -690,6 +871,39 @@ describe('state and notifications', () => {
       'session Image.bp null',
     ]);
     expect(seen).toEqual([expect.objectContaining({ name: 'Image.bp', handle, edited: false, resources })]);
+  });
+
+  it('keeps the old document tied to its file when reset() throws before replacing it', async () => {
+    const { editor, session, rename, offer, openFile, unsavedChanges } = setup();
+    await openFile();
+    await offer('Other.bp');
+    rename('edited');
+    unsavedChanges.mockResolvedValueOnce('discard');
+    const before = snapshot(editor, session);
+    const bug = new Error('reset failed');
+    const reset = vi.spyOn(editor, 'reset').mockImplementation(() => {
+      throw bug;
+    });
+
+    await expect(session.open()).rejects.toBe(bug);
+
+    expect(reset).toHaveBeenCalledOnce();
+    expectUnchanged(editor, session, before);
+  });
+
+  it('keeps the new file when an editor listener throws after the document was replaced', async () => {
+    const { editor, session, offer, openFile } = setup();
+    await openFile();
+    const other = await offer('Other.bp');
+    const bug = new Error('bad listener');
+    editor.subscribe(() => {
+      throw bug;
+    });
+
+    await expect(session.open()).rejects.toBe(bug);
+
+    expect(boardName(editor.getState().document)).toBe('Other.bp');
+    expect(session.getState()).toMatchObject({ handle: other, edited: false, busy: null });
   });
 
   it('unsubscribe and dispose stop notifications', () => {

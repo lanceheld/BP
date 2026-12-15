@@ -11,6 +11,7 @@ export interface DocumentSessionState {
   readonly name: string;
   /** `null` = never saved. */
   readonly handle: FileHandle | null;
+  /** Unsaved changes, or a failed Save As that may have emptied the file (ADR 0014 §4). */
   readonly edited: boolean;
   readonly canRevert: boolean;
   readonly busy: SessionOperation | null;
@@ -83,14 +84,23 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
   let handle: FileHandle | null = null;
   let resources: ReadonlyMap<ResourceId, Uint8Array> = new Map();
   let busy: SessionOperation | null = null;
+  /**
+   * A Save As failed since the last save or install. Chromium empties the chosen file before anything is written, and
+   * it may be this document's own file, so the editor may hold the only copy. Counts as edited.
+   */
+  let saveAsFailed = false;
   let installing = false;
   const listeners = new Set<() => void>();
 
   let state = buildState();
   let notified = state;
 
+  function isEdited(): boolean {
+    return saveAsFailed || editor.getState().dirty;
+  }
+
   function buildState(): DocumentSessionState {
-    const edited = editor.getState().dirty;
+    const edited = isEdited();
     return Object.freeze({
       name: handle?.name ?? UNTITLED,
       handle,
@@ -104,10 +114,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
   /** Derived on demand, so an editor listener never sees a stale state, whatever the order of subscription. */
   function getState(): DocumentSessionState {
     const changed =
-      state.handle !== handle ||
-      state.resources !== resources ||
-      state.busy !== busy ||
-      state.edited !== editor.getState().dirty;
+      state.handle !== handle || state.resources !== resources || state.busy !== busy || state.edited !== isEdited();
     if (changed) {
       state = buildState();
     }
@@ -150,11 +157,20 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
   /** The only place that replaces the document. Everything that can fail happens before it. */
   function install(document: BpDocument, from: FileHandle | null, bytes: ReadonlyMap<ResourceId, Uint8Array>): void {
     // Before reset(): editor listeners run inside it and may read the resources.
+    const previous = { document: editor.getState().document, handle, resources, saveAsFailed };
     handle = from;
     resources = bytes;
+    saveAsFailed = false;
     installing = true;
     try {
       editor.reset(document);
+    } catch (error) {
+      // A bug. If the old document is still there, keep it tied to its own file; a listener may also have thrown
+      // after the document was replaced.
+      if (editor.getState().document === previous.document) {
+        ({ handle, resources, saveAsFailed } = previous);
+      }
+      throw error;
     } finally {
       installing = false;
     }
@@ -172,12 +188,15 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
         accept: ACCEPT,
       });
     } catch (error) {
+      // Before telling failures from bugs: either may come after the picker emptied the file.
+      saveAsFailed ||= target === null;
       return failed('save', error);
     }
     if (!saved) {
       return CANCELLED;
     }
     handle = saved;
+    saveAsFailed = false;
     editor.markSaved(point); // not the current state: edits made during the save stay edited
     notify();
     return DONE;
@@ -188,7 +207,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
     before: 'new' | 'open' | 'close',
   ): Promise<{ document: BpDocument } | { document: null; result: SessionResult }> {
     editor.endGesture();
-    while (editor.getState().dirty) {
+    while (isEdited()) {
       const answer = await prompts.unsavedChanges({ name: getState().name, before });
       if (answer === 'cancel') {
         return { document: null, result: CANCELLED };
@@ -246,7 +265,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
 
   async function revertToSaved(): Promise<SessionResult> {
     const source = handle;
-    if (source === null || !editor.getState().dirty) {
+    if (source === null || !isEdited()) {
       return { status: 'refused', reason: 'nothing_to_revert' };
     }
     for (;;) {
