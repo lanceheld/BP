@@ -17,8 +17,8 @@ const MAX_END_CHARS = 512;
  */
 const DROPPED = /(?!\u200c|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{DI}\u2028\u2029\ufff9-\ufffb<>:"/\\|?*]/gu;
 
-/** Nothing visible: whitespace, dots, joiners and variation selectors only. */
-const BLANK = /^(?:\s|\.|\u200c|\u200d|\ufe0e|\ufe0f)*$/;
+/** Nothing visible: whitespace, the braille blank (U+2800), dots, joiners and variation selectors only. */
+const BLANK = /^(?:\s|\u2800|\.|\u200c|\u200d|\ufe0e|\ufe0f)*$/;
 
 /** Names Windows keeps for devices, whatever follows the first dot (`CON`, `con.v2`). */
 const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])\s*(?:\.|$)/i;
@@ -46,7 +46,7 @@ function capLength(name: string): string {
 
 /** A file name safe to suggest in a picker or give to a download (ADR 0014 §5). */
 export function sanitizeName(name: string, accept: readonly FileType[]): string {
-  const clean = capLength(name.replace(DROPPED, '').replace(/^\s+/, '')).replace(/[\s.]+$/, '');
+  const clean = capLength(name.replace(DROPPED, '').replace(/^[\s\u2800]+/, '')).replace(/[\s\u2800.]+$/, '');
   const extensions = accept.flatMap((type) => type.extensions.map((ext) => `.${ext}`));
   const match = extensions.find((ext) => clean.toLowerCase().endsWith(ext.toLowerCase()));
   // Keep the extension as the user wrote it ("LANDING.BP").

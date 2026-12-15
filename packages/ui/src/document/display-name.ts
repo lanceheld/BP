@@ -1,7 +1,7 @@
 import { UNTITLED } from './strings';
 
-/** Line breaks and tabs, which become spaces. */
-const BREAKS = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
+/** Line breaks, tabs and the braille blank (U+2800), which looks like a space but isn't one. They become spaces. */
+const LIKE_SPACE = /[\t\n\v\f\r\u0085\u2028\u2029\u2800]/g;
 
 /**
  * Control, default-ignorable (bidi controls, zero-width characters, fillers) and interlinear annotation characters.
@@ -23,7 +23,7 @@ const SHORT_TAIL = 29;
  */
 export function displayName(name: string): string {
   const clean = name
-    .replace(BREAKS, ' ')
+    .replace(LIKE_SPACE, ' ')
     .replace(INVISIBLE, '')
     .replace(/\s{2,}/g, ' ')
     .trim();

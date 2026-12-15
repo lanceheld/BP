@@ -17,6 +17,10 @@ describe('displayName', () => {
     ['interlinear annotations', `a${ch(0xfff9)}b${ch(0xfffa)}c${ch(0xfffb)}d`, 'abcd'],
     ['runs of spaces', '  a    b  .bp ', 'a b .bp'],
     ['a run of wide spaces before the real extension', `a.bp${ch(0x2003).repeat(40)}.exe`, 'a.bp .exe'],
+    ['a braille blank between words', `a${ch(0x2800)}b.bp`, 'a b.bp'],
+    ['a run of braille blanks before the real extension', `Invoice.bp${ch(0x2800).repeat(45)}.exe`, 'Invoice.bp .exe'],
+    ['only braille blanks', ch(0x2800).repeat(3), 'Untitled'],
+    ['only braille blanks and joiners', `${ch(0x2800)}${ch(0x200d)}${ch(0x2800)}`, 'Untitled'],
     ['an empty name', '', 'Untitled'],
     ['only invisible characters', `${ch(0x202e)}${ch(0x200b)}\n`, 'Untitled'],
     ['only joiners', `${ch(0x200d)}${ch(0xfe0f)}`, 'Untitled'],
@@ -28,6 +32,7 @@ describe('displayName', () => {
     ['an emoji joined with U+200D', `${ch(0x1f469)}${ch(0x200d)}${ch(0x1f4bb)} team.bp`],
     ['emoji and text variation selectors', `${ch(0x2764)}${ch(0xfe0f)} ${ch(0x2764)}${ch(0xfe0e)}.bp`],
     ['Persian with U+200C', `${ch(0x645)}${ch(0x6cc)}${ch(0x200c)}${ch(0x62e)}${ch(0x648)}.bp`],
+    ['braille letters', `${ch(0x2803)}${ch(0x280f)}.bp`],
     ['a combining accent', `Cafe${ch(0x301)}.bp`],
   ])('keeps %s', (_label, name) => {
     expect(displayName(name)).toBe(name);

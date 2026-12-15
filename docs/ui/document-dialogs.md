@@ -178,11 +178,11 @@ After a failed Save As the document keeps showing the edited marker (ADR 0014 se
 
 Every place a file name appears (app bar, dialogs, toast, error dialog, tab title) uses a **display name**, computed once from `state.name` and never written back to the handle.
 
-1. Replace line breaks and tabs (including U+2028 and U+2029) with a space. Remove control characters (`\p{Cc}`), default-ignorable characters (`\p{DI}`, which covers the bidi controls, zero-width characters, U+2060 and U+FEFF) and U+FFF9 to U+FFFB, but keep U+200C, U+200D, U+FE0E and U+FE0F (needed by Persian, Indic scripts and emoji). The exact pattern is in ADR 0015 section 5; `displayName()` lives in `ui` (`display-name.ts`) and is deliberately separate from the web adapter's `sanitizeName`, which also drops characters that are legal in file names.
-2. Collapse runs of spaces to one, trim. Empty result becomes `Untitled`.
+1. Replace line breaks and tabs (including U+2028 and U+2029), and the braille blank U+2800, which looks like a space, with a space. Remove control characters (`\p{Cc}`), default-ignorable characters (`\p{DI}`, which covers the bidi controls, zero-width characters, U+2060 and U+FEFF) and U+FFF9 to U+FFFB, but keep U+200C, U+200D, U+FE0E and U+FE0F (needed by Persian, Indic scripts and emoji). The exact pattern is in ADR 0015 section 5; `displayName()` lives in `ui` (`display-name.ts`) and is deliberately separate from the web adapter's `sanitizeName`, which also drops characters that are legal in file names.
+2. Collapse runs of spaces to one, trim. Empty result, or one with only spaces, joiners and variation selectors, becomes `Untitled`.
 3. For dialogs and toasts only, shorten a name longer than 80 characters (counted in code points) to the first 50, `…`, the last 29, so the extension survives; the app bar truncates with CSS instead (section 9).
 
-In HTML the name is always rendered inside `<bdi>`, as text (React text node, never `innerHTML`), so right-to-left text can't reorder the characters around it. Quotes and the edited marker sit outside the `<bdi>`. The tab title uses the same display name but can't contain markup; since the controls are gone, a name can't reorder the ` - Blank Page` suffix.
+In HTML the name is always rendered inside `<bdi>`, as text (React text node, never `innerHTML`), so right-to-left text can't reorder the characters around it. Quotes and the edited marker sit outside the `<bdi>`. The tab title uses the same display name but can't contain markup. With the bidi controls gone, a name can't force a direction, but a name that starts with a right-to-left letter (Hebrew, Arabic) can still make the browser draw the title right to left, with ` - Blank Page` and the marker in other places than usual. That is accepted: U+2068 and U+2069 around the name would prevent it in text that supports them, but we can't check how each browser's tabs and each system's window titles draw them.
 
 ## 7. Open: pick first, then ask
 
