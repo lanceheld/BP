@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { Workspace } from './Workspace';
+import { createFakePlatform } from '../testing/fake-platform';
 
 afterEach(() => {
   cleanup();
@@ -157,7 +158,7 @@ describe('Workspace', () => {
   });
 
   it('hosts the canvas inside the canvas area', () => {
-    render(<App load={() => new Promise(() => {})} />);
+    render(<App platform={createFakePlatform()} load={() => new Promise(() => {})} />);
     const canvas = within(screen.getByTestId('canvas-area')).getByTestId('canvas');
     expect(canvas.tagName).toBe('CANVAS');
     expect(canvas.getAttribute('aria-label')).toBe('Design canvas');

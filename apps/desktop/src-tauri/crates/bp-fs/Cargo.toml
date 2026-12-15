@@ -1,0 +1,12 @@
+[package]
+name = "bp-fs"
+version = "0.0.0"
+description = "Blank Page file access: atomic write, bounded read and dialog grants (std only, no Tauri)"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+tempfile = "=3.27.0"

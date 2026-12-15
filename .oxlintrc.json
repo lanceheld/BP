@@ -4,7 +4,153 @@
   "ignorePatterns": ["**/dist", "coverage", "**/src-tauri/target", "**/src-tauri/gen"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }],
-    "curly": "error"
-  }
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "curly": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@tauri-apps/*", "@tauri-apps/**"],
+            "message": "Only packages/platform/src/tauri/** may import Tauri APIs; use @bp/platform (ADR 0013 §4)."
+          },
+          {
+            "group": ["@bp/platform/tauri", "@bp/platform/tauri/**"],
+            "message": "The Tauri adapter is injected by apps/desktop only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+          },
+          {
+            "group": ["@bp/platform/web", "@bp/platform/web/**"],
+            "message": "The web adapter is injected by apps/web only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["apps/desktop/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@tauri-apps/*", "@tauri-apps/**"],
+                "message": "Only packages/platform/src/tauri/** may import Tauri APIs; use @bp/platform (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/web", "@bp/platform/web/**"],
+                "message": "The web adapter is injected by apps/web only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@tauri-apps/*", "@tauri-apps/**"],
+                "message": "Only packages/platform/src/tauri/** may import Tauri APIs; use @bp/platform (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/tauri", "@bp/platform/tauri/**"],
+                "message": "The Tauri adapter is injected by apps/desktop only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/platform/src/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@tauri-apps/*", "@tauri-apps/**"],
+                "message": "Only packages/platform/src/tauri/** may import Tauri APIs; use @bp/platform (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/tauri", "@bp/platform/tauri/**"],
+                "message": "The Tauri adapter is injected by apps/desktop only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/web", "@bp/platform/web/**"],
+                "message": "The web adapter is injected by apps/web only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              },
+              {
+                "group": ["./tauri", "./tauri/**", "./web", "./web/**"],
+                "message": "The platform interface must not import an adapter; the apps inject one (ADR 0013 §4)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/platform/src/tauri/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@bp/platform/tauri", "@bp/platform/tauri/**"],
+                "message": "The Tauri adapter is injected by apps/desktop only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/web", "@bp/platform/web/**"],
+                "message": "The web adapter is injected by apps/web only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              },
+              {
+                "group": ["../web", "../web/**", "../../web", "../../web/**"],
+                "message": "The Tauri and web adapters must not import each other (ADR 0013 §4)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/platform/src/web/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@tauri-apps/*", "@tauri-apps/**"],
+                "message": "Only packages/platform/src/tauri/** may import Tauri APIs; use @bp/platform (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/tauri", "@bp/platform/tauri/**"],
+                "message": "The Tauri adapter is injected by apps/desktop only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              },
+              {
+                "group": ["@bp/platform/web", "@bp/platform/web/**"],
+                "message": "The web adapter is injected by apps/web only; elsewhere use the Platform interface (usePlatform) (ADR 0013 §4)."
+              },
+              {
+                "group": ["../tauri", "../tauri/**", "../../tauri", "../../tauri/**"],
+                "message": "The Tauri and web adapters must not import each other (ADR 0013 §4)."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
