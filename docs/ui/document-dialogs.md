@@ -55,7 +55,7 @@ Shown when the session calls `prompts.unsavedChanges({ name, before })` with an 
    - `close`: `Blank Page will then close this document.`
 3. Download mode only (section 8: when `savesByDownload` is true for the document's handle): a 12/16 secondary line, `Your browser can't save over files, so Blank Page downloads a copy instead.`
 
-An untitled document uses the name `Untitled`: `“Untitled” has changes that haven't been saved...`. Pressing Save on it shows the Save dialog (Save As); the button says plain `Save` in both cases.
+An untitled document uses the name `Untitled`: `“Untitled” has changes that haven't been saved...`. Pressing Save on it shows the Save dialog (Save As). The button label depends only on download mode (section 8), not on whether the document has a file.
 
 **Buttons and result:**
 
@@ -214,7 +214,7 @@ One slot, bottom center of the window, `position: fixed`, bottom `--bp-space-5` 
 - Surface `--bp-color-toast`, text `--bp-color-text-on-toast` (14.0:1), 14/20, padding 8px 16px, radius `--bp-radius-md`, shadow `--bp-shadow-toast`, `max-width: var(--bp-size-toast-max-width)` (480px) and `max-width: calc(100vw - 2 * var(--bp-space-5))`, text wraps.
 - `role="status"` on a persistent live region (`aria-live="polite"`, `aria-atomic="true"`), present in the DOM before the first message so the first one is announced. Never `alert`.
 - Visible for 5 seconds (first save of a session: 8 seconds). Pausing: while the pointer is over it the timer pauses. A click dismisses it. A new message replaces the old one (no stacking). No fade out under `prefers-reduced-motion: reduce`; otherwise fade out over `--bp-duration-fade`. It fades in with the same duration.
-- A dialog in the top layer covers it, so no special rule is needed. A toast due while a dialog is open stays in the DOM and shows as soon as the dialog closes; a save started from a prompt finishes after the prompt closes, so it is the usual case.
+- A dialog in the top layer covers it, so its timer stops while a dialog is open and starts again in full when the dialog closes; otherwise the message could expire unseen. A toast due while a dialog is open stays in the DOM and shows as soon as the dialog closes; a save started from a prompt finishes after the prompt closes, so it is the usual case.
 - It is not used for File System Access or desktop saves: the edited marker disappearing is the confirmation, and a toast on every Cmd+S would be noise. It is the "unobtrusive on every save" surface for download mode only.
 
 ## 9. App-bar document name and edited marker

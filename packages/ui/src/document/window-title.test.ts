@@ -24,6 +24,10 @@ describe('windowTitle', () => {
     expect(windowTitle(state(name, edited), 'mac')).toBe(mac);
   });
 
+  it.each(['$&.bp', "$'$`$$.bp", '{name}.bp'])('shows %s as it is', (name) => {
+    expect(windowTitle(state(name, false), 'linux')).toBe(`${name} - Blank Page`);
+  });
+
   it('cleans the name', () => {
     expect(windowTitle(state(`x${String.fromCodePoint(0x202e)}pb.exe`, false), 'mac')).toBe('xpb.exe - Blank Page');
   });

@@ -3,6 +3,8 @@
 
 export const APP_NAME = 'Blank Page';
 export const UNTITLED = 'Untitled';
+/** The browser tab's title for a document. */
+export const TITLE_WITH_NAME = '{name} - Blank Page';
 
 export const UNSAVED = {
   title: 'Save your changes?',
@@ -59,7 +61,8 @@ export const WORK_STATE = {
 
 export const TOAST = {
   downloaded: 'Downloaded a copy of “{name}”.',
-  firstDownload: 'Your browser saves files as downloads. Look in your Downloads folder.',
+  downloadedFirst:
+    'Downloaded a copy of “{name}”. Your browser saves files as downloads. Look in your Downloads folder.',
 } as const;
 
 export const DOC_TITLE = {

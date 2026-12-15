@@ -62,8 +62,10 @@ function ToastMessage({ download, covered }: { download: DownloadStatus; covered
       onPointerLeave={() => setHovered(false)}
       onClick={() => setPhase('leaving')}
     >
-      <WithName template={TOAST.downloaded} name={shortDisplayName(download.downloaded)} />
-      {isFirst && ` ${TOAST.firstDownload}`}
+      <WithName
+        template={isFirst ? TOAST.downloadedFirst : TOAST.downloaded}
+        name={shortDisplayName(download.downloaded)}
+      />
     </div>
   );
 }
