@@ -15,7 +15,7 @@ _(checked)_ means run in headless Chromium 158, the only browser installed here,
 
 ### 1. Ownership and data flow
 
-New files in `packages/ui/src/document/`. Without React: `runtime.ts`, `dialogs.ts`, `file-shortcuts.ts`, `file-errors.ts`, `strings.ts`, `display-name.ts`, `test-hooks.ts`. Components: `DocumentCanvas.tsx`, `DocumentDialogs.tsx`.
+New files in `packages/ui/src/document/`. Without React: `runtime.ts`, `dialogs.ts`, `file-shortcuts.ts`, `file-errors.ts`, `strings.ts`, `display-name.ts`, `window-title.ts`, `test-hooks.ts`. Components: `DocumentCanvas.tsx`, `DocumentDialogs.tsx`, `DownloadToast.tsx`, `WithName.tsx`.
 
 ```ts
 export type FileCommandId = 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.revert' | 'file.close';
@@ -32,10 +32,10 @@ export interface DocumentRuntime {
 export function createDocumentRuntime(platform: Platform): DocumentRuntime; // touches nothing global
 ```
 
-- `App` holds it in `useState(() => createDocumentRuntime(platform))`; a later `platform` prop is ignored. **Nothing calls `dispose()`:** it is final, and StrictMode runs effect cleanups while the app lives on. StrictMode's spare runtime is garbage collected, because editor and session refer only to each other. `window` listeners are added and removed in effects.
-- `App` reads `useSyncExternalStore(session.subscribe, session.getState, session.getState)` and passes `documentName` and a new `edited` prop to `Workspace`. `App.test.tsx` renders on the server, which throws without the third argument _(checked)_. Marker, tab title and `beforeunload` use the session's `edited`, never the editor's `dirty` (#149).
+- `App` provides the platform context and renders `DocumentApp`, which holds the runtime in `useState(() => createDocumentRuntime(platform))`; a later `platform` prop is ignored. **Nothing calls `dispose()`:** it is final, and StrictMode runs effect cleanups while the app lives on. StrictMode's spare runtime is garbage collected, because editor and session refer only to each other. `window` listeners are added and removed in effects.
+- `DocumentApp` reads `useSyncExternalStore(session.subscribe, session.getState, session.getState)` and passes `documentName` and a new `edited` prop to `Workspace`. `App.test.tsx` renders on the server, which throws without the third argument _(checked)_. Marker, tab title and `beforeunload` use the session's `edited`, never the editor's `dirty` (#149).
 - `DocumentCanvas` subscribes to the editor with the snapshot `editor.getState().document` and renders `CanvasView`, so a drag doesn't re-render the workspace (#55). `AppProps` drops `doc` and `pageId`.
-- **Two changes in `CanvasView`.** (a) One effect sets both viewport and document, so every edit would reset the viewport: split it into `[status, viewport]` and `[status, doc, pageId]`. (b) Attach the test hooks in an effect after those two, or the first blank document could replace a spec's fixture.
+- **Two changes in `CanvasView`.** (a) One effect sets both viewport and document, so every edit would reset the viewport: split it in two. Both depend on the active renderer, held in state, not on `status`: when a canvas is rebuilt after a lost WebGL context, React can batch `loading` and `ready`, `status` doesn't change, and the new canvas would stay empty _(checked)_. Each effect first checks that the renderer isn't disposed. (b) Attach the test hooks in an effect after those two, or the first blank document could replace a spec's fixture.
 - **`__bpTest.loadDocument` is unchanged:** it draws on the renderer and bypasses the editor, since only the session may call `editor.reset()`. The next document change draws the editor's document again, so a spec uses either it or the hooks in §6.
 
 ### 2. Dialog controller
@@ -55,7 +55,7 @@ export interface DialogController extends SessionPrompts {
 ```
 
 - `answer` clears the state, notifies and resolves the promise inside the click handler. The activation is still valid in the microtask where the session continues _(checked)_. A second request while one is open is a bug and throws.
-- `DocumentDialogs` renders one native `<dialog key={request.id}>`, calls `showModal()` in an effect and `close()` in its cleanup. The browser makes the page inert and draws `::backdrop`, so the UI spec's backdrop element and `inert` attribute aren't needed. Escape is the `cancel` event: `preventDefault()`, then answer. A `close` event can arrive after StrictMode has reopened the dialog _(checked)_, so it counts as cancel only if `dialog.open` is false.
+- `DocumentDialogs` renders one native `<dialog key={request.id}>` and calls `showModal()` in a **layout** effect and `close()` in its cleanup. That cleanup runs while the dialog is still in the page, which `close()` needs to give the focus back; with a normal effect the focus doesn't return _(checked)_. If the element that had it is gone, the focus goes to `main`. The browser makes the page inert and draws `::backdrop`, so the UI spec's backdrop element and `inert` attribute aren't needed. Escape is the `cancel` event: `preventDefault()`, then answer. A `close` event can arrive after StrictMode has reopened the dialog _(checked)_, so it counts as cancel only if `dialog.open` is false.
 - **Torn down with a prompt pending:** it stays pending in the controller, and a remounted component shows it again. Cancelling on unmount would cancel prompts under StrictMode. When the page itself goes, `beforeunload` has warned, because `busy` is set.
 
 ### 3. Commands and shortcuts
@@ -78,7 +78,7 @@ export interface DialogController extends SessionPrompts {
 
 ### 5. File names and downloads
 
-**S2:** `displayName(name)` in `display-name.ts` is applied only where a name is shown, inside `<bdi>` (the tab title has no markup). `state.name` and the handle keep the real name. It turns line breaks and tabs into spaces, removes invisible and control characters, then follows UI spec §6. It isn't shared with the web adapter's `sanitizeName`: `ui` can't import adapters, and that function also drops characters that are legal in names on disk, such as `?`. The pattern `/(?![\u200c\u200d\ufe0e\ufe0f])[\p{Cc}\p{DI}\ufff9-\ufffb]/gu` keeps joiners and emoji variation selectors _(checked)_; write it with escapes, as in #149 S4.
+**S2:** `displayName(name)` in `display-name.ts` is applied only where a name is shown, inside `<bdi>` (the tab title has no markup). `state.name` and the handle keep the real name. It turns line breaks and tabs into spaces, removes invisible and control characters, then follows UI spec §6. It isn't shared with the web adapter's `sanitizeName`: `ui` can't import adapters, and that function also drops characters that are legal in names on disk, such as `?`. Both remove the same invisible characters; change them together. The pattern `/(?![\u200c\u200d\ufe0e\ufe0f])[\p{Cc}\p{DI}\ufff9-\ufffb]/gu` keeps joiners and emoji variation selectors _(checked)_; write it with escapes, as in #149 S4.
 
 **S6:** the prompt's button must say "Download a copy" _before_ the save, when an untitled document has no handle, so a flag on the handle or the result comes too late. One new method on `PlatformFs`:
 
@@ -87,13 +87,13 @@ export interface DialogController extends SessionPrompts {
 savesByDownload(handle: FileHandle | null): boolean;
 ```
 
-Tauri returns `false`; web returns `!hasPickers(env)` for `null`, otherwise whether the handle is `detached`. This changes a `platform` interface, so it needs Security review (#63) and an update to ARCHITECTURE.md. For the "Downloaded a copy" toast, the runtime gives the session a `PlatformFs` whose `saveFile` calls the real one synchronously and puts a finished download in `runtime.status`, which also covers saves made from a prompt. The UI spec's busy indicator waits for #81: until then the slow parts (parsing, zipping) block the UI thread, so it would appear late or not at all.
+Tauri returns `false`; web returns `!hasPickers(env)` for `null`, otherwise whether the handle is `detached`. This changes a `platform` interface, so it needs Security review (#63) and an update to ARCHITECTURE.md. For the "Downloaded a copy" toast, the runtime gives the session a `PlatformFs` whose `saveFile` calls the real one synchronously and puts a finished download in `runtime.status`, which also covers saves made from a prompt. The toast's timer stops while a dialog is open and starts again in full when it closes, because the dialog covers the toast. The UI spec's busy indicator waits for #81: until then the slow parts (parsing, zipping) block the UI thread, so it would appear late or not at all.
 
 ### 6. `beforeunload` and test hooks
 
 One `window` listener. If `edited || busy !== null` when it fires, call `preventDefault()` and set `returnValue = true`. `busy` counts for a clean document too, because an interrupted Save As may leave an empty file. Downloads don't trigger it _(checked)_.
 
-`__bpTest.document`, e2e builds only: `App` registers the runtime through a dynamic import, and the canvas hooks expose it with a getter. Creating `__bpTest` earlier would break specs that poll `__bpTest?.backendKind()`.
+`__bpTest.document`, e2e builds only: `DocumentApp` registers the runtime through a dynamic import, and the canvas hooks expose it with a getter. Creating `__bpTest` earlier would break specs that poll `__bpTest?.backendKind()`.
 
 ```ts
 interface BpTestDocumentHooks {
