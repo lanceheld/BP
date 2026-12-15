@@ -20,6 +20,9 @@ describe('sanitizeName', () => {
     ['bidi marks', `a${ch(0x200e)}b${ch(0x200f)}c${ch(0x61c)}.bp`, 'abc.bp'],
     ['line separators', `a${ch(0x2028)}b${ch(0x2029)}c.bp`, 'abc.bp'],
     ['invisible characters', `a${ch(0x200b)}b${ch(0x2060)}c${ch(0xfeff)}d.bp`, 'abcd.bp'],
+    ['a soft hyphen, a filler and a tag', `a${ch(0xad)}b${ch(0x3164)}c${ch(0xe0041)}d.bp`, 'abcd.bp'],
+    ['interlinear annotation characters', `a${ch(0xfff9)}b${ch(0xfffa)}c${ch(0xfffb)}.bp`, 'abc.bp'],
+    ['only a variation selector', `${ch(0xfe0f)}.bp`, 'Untitled.bp'],
     ['an extension hidden by an invisible character', `Landing.b${ch(0x200b)}p`, 'Landing.bp'],
     ['only joiners', `${ch(0x200d)}${ch(0x200c)}.bp`, 'Untitled.bp'],
     ['whitespace around it', '  Landing page.bp \t', 'Landing page.bp'],
@@ -35,6 +38,7 @@ describe('sanitizeName', () => {
 
   it.each([
     ['an emoji joined with U+200D', `${ch(0x1f469)}${ch(0x200d)}${ch(0x1f4bb)} team.bp`],
+    ['an emoji with its variation selector', `${ch(0x2764)}${ch(0xfe0f)}.bp`],
     ['Persian with U+200C', `${ch(0x645)}${ch(0x6cc)}${ch(0x200c)}${ch(0x62e)}${ch(0x648)}.bp`],
     ['Arabic', `${ch(0x62a)}${ch(0x635)}${ch(0x645)}.bp`],
     ['an accent as a combining character', `Cafe${ch(0x301)}.bp`],
@@ -69,6 +73,19 @@ describe('sanitizeName', () => {
     const capped = sanitizeName(`a${emoji.repeat(100)}.BP`, BP);
     expect(capped).toBe(`a${emoji.repeat(62)}.BP`); // 1 + 62 * 4 + 3 = 252; one more would be 256
     expect(bytes(capped)).toBeLessThanOrEqual(255);
+  });
+
+  it('looks at a bounded part of a long name, and still finds its extension', () => {
+    const name = `Landing${'. '.repeat(500_000)}x.BP`; // a run of dots that isn't at the end: quadratic to trim
+    const started = performance.now();
+
+    const result = sanitizeName(name, BP);
+
+    expect(performance.now() - started).toBeLessThan(1000); // minutes without the cap
+    expect(result.startsWith('Landing. . ')).toBe(true);
+    expect(result.endsWith('.BP')).toBe(true);
+    expect(bytes(result)).toBe(255);
+    expect(sanitizeName(`${' '.repeat(5000)}Landing.bp${'.'.repeat(5000)}`, BP)).toBe('Landing.bp');
   });
 
   it('adds nothing when no extension is accepted', () => {
