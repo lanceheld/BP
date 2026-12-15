@@ -5,7 +5,7 @@
 
 ## Context
 
-The hamburger menu (11b), the macOS menu bar (11c) and the canvas context menus (11d) must show the same items, shortcuts and states. Slice 11a adds these as data with unit tests; nothing is visible. The items are in the [PM's comment on #11](https://github.com/lanceheld/BP/issues/11#issuecomment-7742392665); this note fixes their shape and was checked against that list. _(source)_: read in muda 0.22.2, not run.
+The hamburger menu (11b), the macOS menu bar (11c) and the canvas context menus (11d) must show the same items, shortcuts and states. Slice 11a adds these as data with unit tests; nothing is visible. The items are in the [PM's comment on #11](https://github.com/lanceheld/BP/issues/11#issuecomment-7742392665); this note fixes their shape and was checked against that list. Markers: _(source)_ means read in the source of muda 0.22.2, not run; _(unchecked)_ means an assumption that nothing has tried yet.
 
 ## Decision
 
@@ -83,9 +83,10 @@ export function formatKeys(keys: Keys, os: OsId): string; // 'Mod+Shift+S': "⇧
 ## As built (slice 11a)
 
 - `runCommand(id, runtime)` returns whether it ran. `appCommand`, `isPlanned` and `commandLabel(id, state, 'mac' | 'other')` are exported next to it, and `resolveMenu` uses them.
-- Planned commands have the PM's labels (with "A / B" labels as written, until their issue makes them follow the state) and the PM's keys, so no shortcut is claimed twice. The PM's items that need data or a later kind are not in the tree yet: the recent files and "No recent files", the installed plugins, and the macOS list of open windows. `view.mode.toggle` (Ctrl+Tab) is keymap only and belongs to #12.
+- Planned commands have the PM's labels (with "A / B" labels as written, until their issue makes them follow the state) and the PM's keys, so no shortcut is claimed twice. The PM's items that need data or a later kind are not in the tree yet: the recent files and "No recent files", the installed plugins, and the macOS list of open windows. `view.mode.toggle` (Ctrl+Tab) is keymap only and belongs to #12. Exit's Alt+F4 is a label only: the OS handles it, so it is not in `SHORTCUTS` (#12 would bind it), and 11b adds a display-only hint.
 - The tree has the submenus `app` (macOS only), `file`, `edit`, `object`, `plugins`, `view`, `window` and `help`. The system roles and `window.recordPreview` are macOS only; Exit, and About and Preferences outside the app menu, are for the other OSes.
-- Where a command has several issues in the PM's list, the first is its `planned` number.
+- Where the PM lists several issues for a command, `planned` is the one that builds the command itself (`edit.selectAll` is 18, not 6; `view.mode.design` and the three panel toggles are 11, because their state is in `Workspace` and 11b lifts it out).
+- `app-commands.ts` is the menu label catalogue until the i18n layer (#54) exists; don't add a second one. Labels differ on purpose by platform convention: Exit on Windows and Linux, Quit on macOS.
 
 ## What later slices need
 
