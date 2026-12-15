@@ -1,15 +1,9 @@
-import { PlatformFsError, type PlatformFs } from '../fs';
 import type { Platform } from '../platform';
+import { createWebFs, type WebFsEnv } from './fs';
 
-/** Placeholder until 8c adds the File System Access API and the download fallback. */
-function unsupported(): Promise<never> {
-  return Promise.reject(new PlatformFsError('unsupported', 'File access is not available in the web build yet'));
-}
+export { createWebFs, type WebFsEnv } from './fs';
 
-export function createWebFs(): PlatformFs {
-  return { openFile: unsupported, saveFile: unsupported, readFile: unsupported };
-}
-
-export function createWebPlatform(): Platform {
-  return { kind: 'web', fs: createWebFs() };
+/** The browser platform. `env` is injectable for tests. */
+export function createWebPlatform(env?: WebFsEnv): Platform {
+  return { kind: 'web', fs: createWebFs(env) };
 }
