@@ -204,9 +204,13 @@ describe('Workspace', () => {
   });
 
   describe('app bar platform variant', () => {
-    it.each(['windows', 'linux'])('shows the inert menu button on %s', (os) => {
+    const app = (kind: 'web' | 'tauri' = 'web') => (
+      <App platform={{ ...createFakePlatform(), kind }} load={() => new Promise(() => {})} />
+    );
+
+    it.each(['windows', 'linux', 'mac'])('shows the menu button on the web on %s, before the tabs', (os) => {
       withOs(os);
-      render(<Workspace />);
+      render(app());
       expect(screen.getByTestId('workspace').getAttribute('data-os')).toBe(os);
       const button = screen.getByTestId('app-menu-button');
       expect(button.tagName).toBe('BUTTON');
@@ -215,28 +219,30 @@ describe('Workspace', () => {
       expect(button.getAttribute('title')).toBe('Menu');
       expect(button.getAttribute('aria-haspopup')).toBe('menu');
       expect(button.getAttribute('aria-expanded')).toBe('false');
-      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.hasAttribute('aria-disabled')).toBe(false);
       expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-      // Outside the tablist, and the first focusable element in the bar.
       expect(screen.getByTestId('mode-tabs').contains(button)).toBe(false);
       expect(screen.getAllByRole('tab')).toHaveLength(3);
       expect(button.nextElementSibling).toBe(screen.getByTestId('mode-tabs'));
     });
 
-    it('does nothing when clicked', () => {
-      withOs('windows');
-      render(<Workspace />);
-      fireEvent.click(screen.getByTestId('app-menu-button'));
-      expect(screen.getByTestId('app-menu-button').getAttribute('aria-expanded')).toBe('false');
-      expect(screen.queryByRole('menu')).toBeNull();
+    it.each(['windows', 'linux'])('shows it on the desktop app on %s', (os) => {
+      withOs(os);
+      render(app('tauri'));
+      expect(screen.getByTestId('app-menu-button')).toBeTruthy();
     });
 
-    it('is not rendered on mac', () => {
+    it('is not rendered on the desktop app on mac, which has the native menu bar', () => {
       withOs('mac');
-      render(<Workspace />);
+      render(app('tauri'));
       expect(screen.getByTestId('workspace').getAttribute('data-os')).toBe('mac');
       expect(screen.queryByTestId('app-menu-button')).toBeNull();
       expect(screen.getAllByRole('tab')).toHaveLength(3);
+    });
+
+    it('renders no button in a bare Workspace', () => {
+      render(<Workspace />);
+      expect(screen.queryByTestId('app-menu-button')).toBeNull();
     });
 
     it('ignores an invalid override and falls back to detection', () => {

@@ -1,9 +1,11 @@
 import type { Platform } from '@bp/platform';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DocumentCanvas, type DocumentCanvasProps } from './document/DocumentCanvas';
 import { DocumentDialogs } from './document/DocumentDialogs';
 import { DownloadToast } from './document/DownloadToast';
-import { listenForFileShortcuts } from './document/file-shortcuts';
+import { runCommand } from './commands/app-commands';
+import { listenForShortcuts } from './document/file-shortcuts';
+import { AppMenu } from './menus/AppMenu';
 import { createDocumentRuntime } from './document/runtime';
 import { windowTitle } from './document/window-title';
 import { PlatformContext, usePlatform } from './platform/context';
@@ -40,7 +42,21 @@ function DocumentApp(canvas: CanvasProps) {
     document.title = title;
   }, [title]);
 
-  useEffect(() => listenForFileShortcuts(window, os, (id) => void runtime.run(id)), [runtime, os]);
+  // The menu is the desktop app on macOS's native menu bar (11c), so only there is it not rendered.
+  const desktop = platform.kind === 'tauri';
+  const showMenu = !(desktop && os === 'mac');
+  const menuOpen = useRef(false);
+
+  useEffect(
+    () =>
+      listenForShortcuts(window, os, {
+        file: (id) => void runtime.run(id),
+        edit: (id) => void runCommand(id, runtime),
+        menuOpen: () => menuOpen.current,
+        dialogOpen: () => runtime.dialogs.getState() !== null,
+      }),
+    [runtime, os],
+  );
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -74,7 +90,22 @@ function DocumentApp(canvas: CanvasProps) {
 
   return (
     <>
-      <Workspace documentName={state.name} edited={state.edited}>
+      <Workspace
+        documentName={state.name}
+        edited={state.edited}
+        menu={
+          showMenu && (
+            <AppMenu
+              runtime={runtime}
+              os={os}
+              desktop={desktop}
+              onOpenChange={(open) => {
+                menuOpen.current = open;
+              }}
+            />
+          )
+        }
+      >
         <DocumentCanvas {...canvas} runtime={runtime} />
       </Workspace>
       <DownloadToast runtime={runtime} />
