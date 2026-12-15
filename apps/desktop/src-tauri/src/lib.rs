@@ -5,14 +5,14 @@
 
 use std::path::PathBuf;
 
-use bp_fs::{DialogProvider, FileType, FsError, FsService, GrantedFile, Grants};
+use bp_fs::{
+    parse_write_request, DialogProvider, FileType, FsError, FsErrorCode, FsService, GrantedFile,
+    Grants, WriteBody, GRANT_HEADER,
+};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-
-/// Header carrying the grant id for `fs_write`, whose body is the raw file bytes.
-const GRANT_HEADER: &str = "bp-grant-id";
 
 #[derive(Deserialize)]
 struct FileTypeArg {
@@ -94,76 +94,85 @@ impl DialogProvider for NativeDialogs {
     }
 }
 
-// Async so the blocking dialogs and disk I/O never run on the main thread.
+/// Runs blocking work (a modal dialog, disk I/O) on the blocking pool, so the async runtime's
+/// workers stay free for other commands.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ErrorDto> + Send + 'static,
+) -> Result<T, ErrorDto> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| {
+            ErrorDto::from(FsError::with_detail(
+                FsErrorCode::Io,
+                format!("background task failed: {error}"),
+            ))
+        })?
+}
+
+/// Runs `call` against an `FsService` for `window`'s app.
+fn with_service<T>(window: &WebviewWindow, call: impl FnOnce(&FsService<'_>) -> T) -> T {
+    let grants = window.state::<Grants>();
+    let dialogs = NativeDialogs {
+        window: window.clone(),
+    };
+    call(&FsService {
+        grants: &grants,
+        dialogs: &dialogs,
+    })
+}
 
 #[tauri::command]
 async fn fs_open_dialog(
     window: WebviewWindow,
-    grants: State<'_, Grants>,
     accept: Vec<FileTypeArg>,
 ) -> Result<Option<HandleDto>, ErrorDto> {
-    let dialogs = NativeDialogs { window };
-    let service = FsService {
-        grants: &grants,
-        dialogs: &dialogs,
-    };
-    Ok(service.open_dialog(&file_types(accept)).map(handle_dto))
+    blocking(move || {
+        Ok(with_service(&window, |service| {
+            service.open_dialog(&file_types(accept)).map(handle_dto)
+        }))
+    })
+    .await
 }
 
 #[tauri::command]
 async fn fs_save_dialog(
     window: WebviewWindow,
-    grants: State<'_, Grants>,
     suggested_name: String,
     accept: Vec<FileTypeArg>,
 ) -> Result<Option<HandleDto>, ErrorDto> {
-    let dialogs = NativeDialogs { window };
-    let service = FsService {
-        grants: &grants,
-        dialogs: &dialogs,
-    };
-    Ok(service
-        .save_dialog(&suggested_name, &file_types(accept))
-        .map(handle_dto))
+    blocking(move || {
+        Ok(with_service(&window, |service| {
+            service
+                .save_dialog(&suggested_name, &file_types(accept))
+                .map(handle_dto)
+        }))
+    })
+    .await
 }
 
 #[tauri::command]
-async fn fs_read(
-    window: WebviewWindow,
-    grants: State<'_, Grants>,
-    id: u64,
-) -> Result<Response, ErrorDto> {
-    let dialogs = NativeDialogs { window };
-    let service = FsService {
-        grants: &grants,
-        dialogs: &dialogs,
-    };
-    Ok(Response::new(service.read(id)?))
+async fn fs_read(window: WebviewWindow, id: u64) -> Result<Response, ErrorDto> {
+    blocking(move || {
+        Ok(Response::new(with_service(&window, |service| {
+            service.read(id)
+        })?))
+    })
+    .await
 }
 
 #[tauri::command]
-async fn fs_write(
-    window: WebviewWindow,
-    grants: State<'_, Grants>,
-    request: Request<'_>,
-) -> Result<(), ErrorDto> {
-    let id = request
-        .headers()
-        .get(GRANT_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .ok_or_else(|| FsError::new(bp_fs::FsErrorCode::NotGranted))?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(
-            FsError::with_detail(bp_fs::FsErrorCode::Io, "expected a raw byte body").into(),
-        );
+async fn fs_write(window: WebviewWindow, request: Request<'_>) -> Result<(), ErrorDto> {
+    let header = request.headers().get(GRANT_HEADER).map(|v| v.as_bytes());
+    let body = match request.body() {
+        InvokeBody::Raw(bytes) => WriteBody::Raw(bytes),
+        _ => WriteBody::NotRaw,
     };
-    let dialogs = NativeDialogs { window };
-    let service = FsService {
-        grants: &grants,
-        dialogs: &dialogs,
-    };
-    Ok(service.write(id, bytes)?)
+    let (id, bytes) = parse_write_request(header, body)?;
+    // The body is borrowed from the request, so moving it to spawn_blocking would copy up to
+    // 1 GiB. block_in_place instead hands this worker's other tasks to another worker while
+    // the write runs. It needs a multi-threaded tokio runtime, which is Tauri's default.
+    tokio::task::block_in_place(|| with_service(&window, |service| service.write(id, bytes)))?;
+    Ok(())
 }
 
 /// Builds and runs the Tauri application.
@@ -196,12 +205,12 @@ mod tests {
 
     #[test]
     fn errors_serialize_as_code_message_detail() {
-        let error = ErrorDto::from(FsError::with_detail(bp_fs::FsErrorCode::NoSpace, "ENOSPC"));
+        let error = ErrorDto::from(FsError::with_detail(FsErrorCode::NoSpace, "ENOSPC"));
         assert_eq!(
             serde_json::to_string(&error).unwrap(),
             r#"{"code":"no_space","message":"Not enough disk space","detail":"ENOSPC"}"#
         );
-        let bare = ErrorDto::from(FsError::new(bp_fs::FsErrorCode::NotGranted));
+        let bare = ErrorDto::from(FsError::new(FsErrorCode::NotGranted));
         assert_eq!(
             serde_json::to_string(&bare).unwrap(),
             r#"{"code":"not_granted","message":"File access was not granted"}"#
