@@ -1,6 +1,6 @@
 # ADR 0018: The native macOS menu bar (#11, slice 11c)
 
-- **Status:** Proposed (2026-12-16). System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
+- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
 - **Issue:** #11; also the 11c items of #156 and #160. Builds on [ADR 0016](0016-window-close.md) §5 (Quit) and [ADR 0017](0017-menu-spec.md)
 
 ## Context
@@ -165,3 +165,12 @@ Before any macOS build reaches users, together with ADR 0016's list:
 - **The full menu in Rust from the start,** from a generated file: page items would do nothing before the page has loaded, and the file could get out of date.
 - **The menu alone handling keys on macOS:** disabled items and key repeats would behave differently from Windows and Linux, and only a Mac could test it.
 - **Tauri events instead of a channel:** they need `core:event`, and any script in the page can listen or send.
+
+## As built
+
+- **Levels:** "at most 4 levels" is 4 levels of submenu, the top-level submenus being the first. The real bar needs 2.
+- **Default menu:** `run` also calls `enable_macos_default_menu(false)`, so that Tauri doesn't build its default menu before `setup` replaces it. It is not a `cfg` block.
+- **Quit's key** is `CmdOrCtrl+Q` in Rust (ADR 0016 said `Cmd+Q`), so that the Linux trial shows Ctrl+Q.
+- **Packages:** `Platform.menuBar` is the fourth member; `createFakePlatform(fs, window, menuBar = null)`. `packages/ui/tsconfig.json` got `resolveJsonModule` for the fixture. The adapter and its tests are in `packages/platform/src/tauri/menu.ts`; the page's side is `packages/ui/src/menus/native-menu.ts`.
+- **Linux run under Xvfb and openbox** (`BP_NATIVE_MENU=1`, `?os=mac`, `tauri dev`, a throwaway page that ran snippets in the page): the bar read Blank Page, File, Edit, Object, Plugins, View, Window, Help, with no hamburger; Edit > Undo went from grey to "Undo Artboard" after an edit; Undo from the menu undid it, Redo showed "Redo Artboard"; Ctrl+Z and Ctrl+Shift+Z each undid or redid exactly one of three edits; File > New, Save (native dialog, file written) and Open (file read back) worked; Quit on an edited document, and Ctrl+Q, showed the unsaved-changes dialog, and Cancel kept the document; `plugin:menu|create_default`, `plugin:menu|new` and `plugin:app|version` were refused without `core:default`. GTK printed four "no accelerator installed" warnings for Hide, Hide Others, Minimize and Quit when `menu_set` replaced the small bar, and showed Hide and the like with Ctrl keys, disabled.
+- **Not tried:** a text field (there is none), the hamburger fallback in a real run, a hung or reloaded page, and everything in the [macOS checklist](#by-hand-on-a-mac).
