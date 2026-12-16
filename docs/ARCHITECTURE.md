@@ -155,6 +155,7 @@ export interface Platform {
 | Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                                      |
 | Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)   | `beforeunload`                                                                                    |
 | Menus               | macOS: native menu bar (ADR 0018). Windows, Linux: hamburger menu in the page            | Hamburger menu, rendered from the same spec (ADR 0017)                                            |
+| Canvas context menu | In-app panels on every OS, rendered from the same spec (ADR 0019)                        | The same                                                                                          |
 | Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                           |
 | Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                                       |
 
