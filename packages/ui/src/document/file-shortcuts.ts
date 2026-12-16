@@ -1,16 +1,19 @@
+import { shortcutFor, type Key } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
 
-/** Also used by the menus (#11) and the keymap (#12), which replaces the table below. */
+/** Also used by the menus (#11) and the keymap (#12). */
 export type FileCommandId = 'file.new' | 'file.open' | 'file.save' | 'file.saveAs' | 'file.revert' | 'file.close';
 
-/** The letter pressed with Mod; `shift` must match exactly. Revert has no shortcut. */
-const SHORTCUTS: readonly { letter: string; shift: boolean; id: FileCommandId }[] = [
-  { letter: 'n', shift: false, id: 'file.new' },
-  { letter: 'o', shift: false, id: 'file.open' },
-  { letter: 's', shift: false, id: 'file.save' },
-  { letter: 's', shift: true, id: 'file.saveAs' },
-  { letter: 'w', shift: false, id: 'file.close' },
-];
+/** Every file command, so that a new `FileCommandId` doesn't compile until it is here. Keys are `shortcutFor`'s. */
+const FILE_COMMANDS: Record<FileCommandId, true> = {
+  'file.new': true,
+  'file.open': true,
+  'file.save': true,
+  'file.saveAs': true,
+  'file.revert': true,
+  'file.close': true,
+};
+const FILE_COMMAND_IDS = Object.keys(FILE_COMMANDS) as FileCommandId[];
 
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
@@ -39,7 +42,11 @@ export function matchFileShortcut(event: ShortcutEvent, os: OsId): FileCommandId
     return null;
   }
   const letter = letterOf(event);
-  return SHORTCUTS.find((s) => s.letter === letter && s.shift === event.shiftKey)?.id ?? null;
+  if (letter === undefined) {
+    return null;
+  }
+  const keys = `Mod+${event.shiftKey ? 'Shift+' : ''}${letter.toUpperCase() as Key}` as const;
+  return FILE_COMMAND_IDS.find((id) => shortcutFor(id, os) === keys) ?? null;
 }
 
 /**
