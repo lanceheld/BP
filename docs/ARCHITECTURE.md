@@ -134,7 +134,7 @@ export interface Platform {
     onCloseRequested(listener: () => Promise<void>): () => void; // the window stays open; resolve once the user has been asked
     close(): Promise<void>; // without asking
   };
-  // ADR 0018. null where there is no native bar (web); `ui` then shows the spec (#11) as the hamburger menu.
+  // ADR 0018. null on the web. On desktop it is non-null on every OS, but only macOS shows it (Windows and Linux releases refuse `menu_set`); wherever it isn't shown, `ui` renders the spec (#11) as the hamburger menu.
   menuBar: {
     show(nodes: readonly MenuNode[], onCommand: (id: string) => void): Promise<void>; // later calls send only changes
   } | null;

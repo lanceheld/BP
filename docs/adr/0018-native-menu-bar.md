@@ -1,6 +1,6 @@
 # ADR 0018: The native macOS menu bar (#11, slice 11c)
 
-- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
+- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). The PR for slice 11c has the final status. System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
 - **Issue:** #11; also the 11c items of #156 and #160. Builds on [ADR 0016](0016-window-close.md) §5 (Quit) and [ADR 0017](0017-menu-spec.md)
 
 ## Context
@@ -73,12 +73,13 @@ The adapter sends `menu_set` the first time and after that only the items whose 
 
 On macOS the page gets the key first. WebKit passes it to the page and tells AppKit that it was handled; only if the page did **not** call `preventDefault` does WebKit send the event again, and then it reaches the menu _(source)_. wry leaves this alone for a window's main webview _(source)_. So:
 
-| Case                                                       | Who runs it                                                                 |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| File commands, Undo, Redo                                  | The page. `listenForShortcuts` always prevents them, also when nothing runs |
-| Undo, Redo in a text field                                 | The page leaves them alone, so the menu item runs: see §5                   |
-| A command with a menu key that the page doesn't listen for | The menu                                                                    |
-| Focus outside the webview                                  | The menu                                                                    |
+| Case                                                                       | Who runs it                                                                 |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| File commands, Undo, Redo                                                  | The page. `listenForShortcuts` always prevents them, also when nothing runs |
+| Undo, Redo in a text field                                                 | The page leaves them alone, so the menu item runs: see §5                   |
+| A command with a menu key that the page doesn't listen for                 | The menu                                                                    |
+| Focus outside the webview                                                  | The menu                                                                    |
+| Focus in a native file panel (a sheet on macOS), while a file command runs | The menu, so Undo, Redo and Delete are disabled then: see §5                |
 
 **The rule for #12:** a listener that runs a command calls `preventDefault` synchronously; one that doesn't run it doesn't. On Linux the order is reversed (an enabled item takes the key and the page never sees it; a disabled one lets it through), and it also runs once _(ran)_.
 
@@ -93,7 +94,8 @@ There are no text fields yet, but #20 or #23 will add one. **A disabled item wit
 
 ### 6. Quit, and when the page isn't there
 
-- **Quit** stays as ADR 0016 §5: our item, id `quit`, Cmd+Q, handled in Rust by `close()` on the `main` window, so the close guard asks about unsaved changes. Only where it is built moves, to `menu.rs`. Rust supplies the label, not the page.
+- **While a file command is running** (`busy`), Undo, Redo and Delete are disabled in the bar and refused on a click, on fresh state. A native file panel is not one of our dialogs, and on macOS it is a sheet that blocks its window but not the menu bar. The panel's name field has the keyboard, so Cmd+Z never reaches the page and would reach our Undo item, and edit the document behind the sheet _(source; review of the first version, not run on a Mac)_. Keys on the canvas still go through the page's listener, so Undo during a quick Save keeps working there. With a DOM text field focused the four items stay enabled, because they then edit the field. **Cmd+A in the panel's name field does nothing yet,** because Select All is our item and disabled (planned, #18), where Tauri's default menu had one: a `selectAll` system role would fix it, once #18 has decided what Select All does on the canvas.
+- **Quit** stays as ADR 0016 §5: our item, id `quit`, Cmd+Q, handled in Rust by `close()` on the `main` window, so the close guard asks about unsaved changes. Only where it is built moves, to `menu.rs`. Rust supplies the label, not the page. This label and the small bar's "Blank Page" and "Window" are English strings in Rust, for #54 like ADR 0016's dialog text; the roles' own labels (Hide and so on) come from the OS.
 - **Before the page has loaded:** `setup` starts with a small bar made by the same builder: Blank Page (Hide, Hide Others, Show All, Quit) and Window (Minimize). `menu_set` replaces it. Tauri's default menu is no longer used.
 - **After a crash or reload** the last bar stays and Quit works. Page items do nothing until the new page calls `menu_set` _(ran: a reload sets the bar again)_.
 - **While the page hangs,** choosing Quit with the mouse works, as does the red button; after 5 seconds ADR 0016's dialog appears. **Cmd+Q probably doesn't:** WebKit holds the key until the page answers (§4) _(source)_. Only native code could change that.
@@ -124,7 +126,7 @@ A `devUrl` with a query reaches the page _(ran)_. GTK shows Hide, Services and s
 
 ## Size
 
-**One PR,** about 300 lines of code and as many of tests; the prototype of the Rust half took about 100 lines. Splitting Rust from the page would leave commands that nothing calls. If it grows well past that, move the second bullet of §5 to a follow-up that blocks #20 and #23. Commits in order: types to `@bp/platform`; `menu.rs` with permissions; adapter; `native-menu.ts` and `App`; docs. Docs in the same PR: a status line in ADR 0016 (§5) and ADR 0017, and `docs/ui/app-menu.md` (the fallback in §7).
+**One PR,** planned at about 300 lines of code and as many of tests (as built it is much larger: `menu.rs` alone is about 860 lines with its tests, and the PR about 3,000 lines with docs and the fixture); the prototype of the Rust half took about 100 lines. Splitting Rust from the page would leave commands that nothing calls. If it grows well past that, move the second bullet of §5 to a follow-up that blocks #20 and #23. Commits in order: the ADR; types to `@bp/platform`; `menu.rs` with permissions; adapter; `native-menu.ts` and `App`; docs; then fixes from review. Docs in the same PR: a status line in ADR 0016 (§5) and ADR 0017, and `docs/ui/app-menu.md` (the fallback in §7).
 
 ## Tests (#62)
 
@@ -144,14 +146,15 @@ A `devUrl` with a query reaches the page _(ran)_. GTK shows Hide, Services and s
 
 Before any macOS build reaches users, together with ADR 0016's list:
 
-1. The bar shows Blank Page, File, Edit, Object, Plugins, View, Window, Help, in that order, and there is no hamburger.
+1. The bar shows Blank Page, File, Edit, Object, Plugins, View, Window, Help, in that order, and there is no hamburger. Note any item macOS adds itself (Show Tab Bar, Merge All Windows and the like, from automatic window tabbing): none should appear unexpectedly.
 2. Make three edits, press Cmd+Z once: **exactly one** is undone. The same for Cmd+Shift+Z, and for Undo chosen with the mouse.
 3. Cmd+N, Cmd+O, Cmd+S, Shift+Cmd+S and Cmd+W each act once. File > Open and Save As show their dialogs.
 4. Undo is grey in a new document, and reads "Undo …" after an edit.
 5. Quit and Cmd+Q on an edited document ask; Cancel keeps it. Both work right after launch, before the page appears.
 6. Hide, Hide Others, Show All, Minimize, Zoom, Full Screen and Services work; Window lists the window; Help has the Search field.
 7. Once a text field exists: Cmd+X, C, V, A, Z, Shift+Cmd+Z and Backspace act on its text, not on the canvas.
-8. With a hung page: Quit with the mouse, then Cmd+Q. Note what each does in #154.
+8. In the Save As panel, with edits in the document: Cmd+Z, Shift+Cmd+Z and Backspace don't change the document (Undo, Redo and Delete are grey while it is open), and Cmd+X, C, V act on the name field. Cmd+A is known not to (§5). Also File > Open's panel.
+9. With a hung page: Quit with the mouse, then Cmd+Q. Note what each does in #154.
 
 ## Risks
 
@@ -173,4 +176,5 @@ Before any macOS build reaches users, together with ADR 0016's list:
 - **Quit's key** is `CmdOrCtrl+Q` in Rust (ADR 0016 said `Cmd+Q`), so that the Linux trial shows Ctrl+Q.
 - **Packages:** `Platform.menuBar` is the fourth member; `createFakePlatform(fs, window, menuBar = null)`. `packages/ui/tsconfig.json` got `resolveJsonModule` for the fixture. The adapter and its tests are in `packages/platform/src/tauri/menu.ts`; the page's side is `packages/ui/src/menus/native-menu.ts`.
 - **Linux run under Xvfb and openbox** (`BP_NATIVE_MENU=1`, `?os=mac`, `tauri dev`, a throwaway page that ran snippets in the page): the bar read Blank Page, File, Edit, Object, Plugins, View, Window, Help, with no hamburger; Edit > Undo went from grey to "Undo Artboard" after an edit; Undo from the menu undid it, Redo showed "Redo Artboard"; Ctrl+Z and Ctrl+Shift+Z each undid or redid exactly one of three edits; File > New, Save (native dialog, file written) and Open (file read back) worked; Quit on an edited document, and Ctrl+Q, showed the unsaved-changes dialog, and Cancel kept the document; `plugin:menu|create_default`, `plugin:menu|new` and `plugin:app|version` were refused without `core:default`. GTK printed four "no accelerator installed" warnings for Hide, Hide Others, Minimize and Quit when `menu_set` replaced the small bar, and showed Hide and the like with Ctrl keys, disabled.
+- **Review fix:** Undo, Redo and Delete are disabled while a file command is running (§5), in `native-menu.ts` only; `menu.rs`, the capability and the dependencies are unchanged. Left for a follow-up: label and key validation in Rust, a partly failed `menu_update`, Cut, Copy and Paste in the small bar, Cmd+A in file panels, the muda pin and Rust advisories.
 - **Not tried:** a text field (there is none), the hamburger fallback in a real run, a hung or reloaded page, and everything in the [macOS checklist](#by-hand-on-a-mac).
