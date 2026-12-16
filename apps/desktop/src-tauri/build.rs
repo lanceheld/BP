@@ -6,6 +6,9 @@ fn main() {
             "fs_save_dialog",
             "fs_read",
             "fs_write",
+            "window_guard_close",
+            "window_close_handled",
+            "window_close",
         ]),
     ))
     .expect("failed to run tauri-build");

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-close-handled"
+description = "Enables the window_close_handled command without any pre-configured scope."
+commands.allow = ["window_close_handled"]
+
+[[permission]]
+identifier = "deny-window-close-handled"
+description = "Denies the window_close_handled command without any pre-configured scope."
+commands.deny = ["window_close_handled"]

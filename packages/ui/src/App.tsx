@@ -29,9 +29,10 @@ export function App({ platform, ...canvas }: AppProps) {
 }
 
 function DocumentApp(canvas: CanvasProps) {
-  const platform = usePlatform();
-  // One per app, for its whole life: a later `platform` is ignored, and dispose() is final, so StrictMode's effect
-  // cleanups must not call it (ADR 0015 §1).
+  // Both for the app's whole life: a later `platform` is ignored, and the runtime's dispose() is final, so StrictMode's
+  // effect cleanups must not call it (ADR 0015 §1).
+  const firstPlatform = usePlatform();
+  const [platform] = useState(firstPlatform);
   const [runtime] = useState(() => createDocumentRuntime(platform));
   const [os] = useState(currentOs);
   const { session } = runtime;
@@ -60,6 +61,8 @@ function DocumentApp(canvas: CanvasProps) {
       }),
     [runtime, os],
   );
+
+  useEffect(() => platform.window.onCloseRequested(() => runtime.closeRequested()), [platform, runtime]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {

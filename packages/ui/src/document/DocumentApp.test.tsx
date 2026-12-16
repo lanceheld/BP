@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The whole app in StrictMode, as both entries run it: name, marker, tab title, shortcuts and beforeunload.
 import { CommandError } from '@bp/commands';
-import { PlatformFsError, type FileHandle, type PlatformFs } from '@bp/platform';
+import { PlatformFsError, type FileHandle, type PlatformFs, type PlatformWindow } from '@bp/platform';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,9 +39,9 @@ afterEach(() => {
 
 const LANDING: FileHandle = Object.freeze({ name: 'Landing.bp' });
 
-function setup(fs: Partial<PlatformFs> = {}, os = 'windows') {
+function setup(fs: Partial<PlatformFs> = {}, os = 'windows', platformWindow: Partial<PlatformWindow> = {}) {
   window.history.replaceState(null, '', `/?os=${os}`);
-  const platform = createFakePlatform({ saveFile: async (handle) => handle ?? LANDING, ...fs });
+  const platform = createFakePlatform({ saveFile: async (handle) => handle ?? LANDING, ...fs }, platformWindow);
   const page = (p = platform) => (
     <StrictMode>
       <App platform={p} load={() => new Promise(() => {})} />
@@ -145,6 +145,37 @@ describe('App and the document', () => {
     await act(async () => void fireEvent.click(screen.getByTestId('unsaved-discard')));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(title().dataset.edited).toBe('false');
+  });
+
+  it('a request to close the window asks once, and unmounting stops listening', async () => {
+    let listener: (() => Promise<void>) | null = null;
+    const close = vi.fn<() => Promise<void>>(async () => {});
+    const onCloseRequested: PlatformWindow['onCloseRequested'] = (next) => {
+      listener = next;
+      return () => {
+        listener = listener === next ? null : listener;
+      };
+    };
+    const { edit, rerenderWith, unmount } = setup({}, 'windows', { onCloseRequested, close });
+    edit();
+    const request = () => act(async () => listener?.());
+
+    await request();
+    await request();
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(screen.getByTestId('unsaved-dialog')).toBeTruthy();
+
+    await act(async () => void fireEvent.click(screen.getByTestId('unsaved-cancel')));
+    expect(close).not.toHaveBeenCalled();
+    rerenderWith(createFakePlatform()); // ignored: the runtime keeps the first platform
+    expect(listener).not.toBeNull();
+
+    await request();
+    await act(async () => void fireEvent.click(screen.getByTestId('unsaved-discard')));
+    expect(close).toHaveBeenCalledOnce();
+
+    unmount();
+    expect(listener).toBeNull();
   });
 
   it('shows the download message', async () => {

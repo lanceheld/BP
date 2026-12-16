@@ -12,7 +12,10 @@ export const UNSAVED = {
   next: {
     new: 'Blank Page will then create a new document.',
     open: 'Blank Page will then open the file you chose.',
+    /** On the web the tab stays open. */
     close: 'Blank Page will then close this document.',
+    /** On the desktop the window closes and the app ends with it (ADR 0016 §3). */
+    closeWindow: 'Blank Page will then close.',
   },
   downloadNote: 'Your browser can’t save over files, so Blank Page downloads a copy instead.',
   save: 'Save',
