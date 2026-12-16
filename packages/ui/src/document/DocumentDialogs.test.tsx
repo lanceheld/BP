@@ -1,0 +1,255 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PlatformContext } from '../platform/context';
+import { createFakePlatform } from '../testing/fake-platform';
+import { installModalDialog } from '../testing/modal-dialog';
+import { DocumentDialogs } from './DocumentDialogs';
+import { createDocumentRuntime } from './runtime';
+
+let uninstall = () => {};
+beforeEach(() => {
+  uninstall = installModalDialog();
+});
+afterEach(() => {
+  cleanup();
+  uninstall();
+  window.history.replaceState(null, '', '/');
+});
+
+function setup({ os = 'windows', byDownload = false, strict = false } = {}) {
+  window.history.replaceState(null, '', `/?os=${os}`);
+  const platform = createFakePlatform({ savesByDownload: () => byDownload });
+  const runtime = createDocumentRuntime(platform);
+  const wrap = (children: ReactNode) => {
+    const tree = <PlatformContext.Provider value={platform}>{children}</PlatformContext.Provider>;
+    return strict ? <StrictMode>{tree}</StrictMode> : tree;
+  };
+  const page = (
+    <>
+      <main tabIndex={0} />
+      <DocumentDialogs runtime={runtime} />
+    </>
+  );
+  const view = render(wrap(page));
+  const { dialogs } = runtime;
+  const ask = (name = 'Landing.bp', before: 'new' | 'open' | 'close' = 'close') => {
+    let prompt!: ReturnType<typeof dialogs.unsavedChanges>;
+    act(() => {
+      prompt = dialogs.unsavedChanges({ name, before });
+    });
+    return prompt;
+  };
+  const askRevert = () => {
+    let prompt!: Promise<boolean>;
+    act(() => {
+      prompt = dialogs.confirmRevert({ name: 'Landing.bp' });
+    });
+    return prompt;
+  };
+  const showError = () =>
+    act(() => dialogs.showError({ title: 'Can’t open the file', message: 'Message.', workState: 'State.' }));
+  return { ...view, dialogs, ask, askRevert, showError, again: () => view.rerender(wrap(page)), wrap };
+}
+
+const dialog = () => screen.getByRole('alertdialog') as HTMLDialogElement;
+const buttons = () =>
+  within(dialog())
+    .getAllByRole('button')
+    .map((b) => b.dataset.testid);
+const focused = () => (document.activeElement as HTMLElement).dataset.testid;
+const escape = () => {
+  const event = new Event('cancel', { cancelable: true });
+  act(() => void dialog().dispatchEvent(event));
+  return event;
+};
+/** Lets queued `close` events arrive. */
+const tasks = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
+
+describe('unsaved changes', () => {
+  it('asks about the document by name, as an alert dialog with a title and description', () => {
+    const { ask } = setup();
+    void ask('Landing.bp', 'open');
+
+    expect(dialog().dataset.testid).toBe('unsaved-dialog');
+    expect(dialog().open).toBe(true);
+    const text = (attribute: string) => document.getElementById(dialog().getAttribute(attribute) ?? '')?.textContent;
+    expect(text('aria-labelledby')).toBe('Save your changes?');
+    expect(text('aria-describedby')).toBe(
+      '“Landing.bp” has changes that haven’t been saved. If you don’t save them, they will be lost.' +
+        'Blank Page will then open the file you chose.',
+    );
+    expect(dialog().querySelector('bdi')?.textContent).toBe('Landing.bp');
+  });
+
+  it.each([
+    ['new', 'Blank Page will then create a new document.'],
+    ['close', 'Blank Page will then close this document.'],
+  ] as const)('says what follows before %s', (before, line) => {
+    const { ask } = setup();
+    void ask('Landing.bp', before);
+    expect(dialog().textContent).toContain(line);
+  });
+
+  it.each([
+    ['unsaved-save', 'save'],
+    ['unsaved-discard', 'discard'],
+    ['unsaved-cancel', 'cancel'],
+  ])('%s answers %s and closes', async (id, answer) => {
+    const { ask } = setup();
+    const prompt = ask();
+
+    fireEvent.click(screen.getByTestId(id));
+
+    expect(await prompt).toBe(answer);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('orders the buttons by platform and focuses Save', () => {
+    void setup({ os: 'mac' }).ask();
+    expect(buttons()).toEqual(['unsaved-discard', 'unsaved-cancel', 'unsaved-save']);
+    expect(screen.getByTestId('unsaved-discard').dataset.apart).toBe('true');
+    expect(focused()).toBe('unsaved-save');
+    cleanup();
+
+    for (const os of ['windows', 'linux']) {
+      void setup({ os }).ask();
+      expect(buttons()).toEqual(['unsaved-save', 'unsaved-discard', 'unsaved-cancel']);
+      expect(screen.getByTestId('unsaved-discard').dataset.apart).toBeUndefined();
+      expect(focused()).toBe('unsaved-save');
+      cleanup();
+    }
+  });
+
+  it('never says "save" for a download', () => {
+    void setup({ byDownload: true }).ask();
+    expect(screen.getByTestId('unsaved-save').textContent).toBe('Download a copy');
+    expect(dialog().textContent).toContain('Your browser can’t save over files');
+    cleanup();
+
+    void setup().ask();
+    expect(screen.getByTestId('unsaved-save').textContent).toBe('Save');
+    expect(dialog().textContent).not.toContain('Your browser');
+  });
+
+  it('cleans and shortens the name, and shows it as text', () => {
+    const { ask } = setup();
+    void ask(`<b>x</b>${String.fromCodePoint(0x202e)}${'y'.repeat(200)}.bp`);
+    const name = dialog().querySelector('bdi');
+    expect(name?.children).toHaveLength(0);
+    expect(name?.textContent).toMatch(/^<b>x<\/b>y+…y+\.bp$/);
+    expect(name?.textContent).toHaveLength(80);
+  });
+});
+
+describe('revert', () => {
+  it.each([
+    ['revert-confirm', true],
+    ['revert-cancel', false],
+  ])('%s answers %s', async (id, answer) => {
+    const prompt = setup().askRevert();
+    expect(dialog().textContent).toContain('since it was last saved.');
+
+    fireEvent.click(screen.getByTestId(id));
+
+    expect(await prompt).toBe(answer);
+  });
+
+  it('focuses Cancel, wherever it is', () => {
+    void setup({ os: 'mac' }).askRevert();
+    expect(buttons()).toEqual(['revert-cancel', 'revert-confirm']);
+    expect(focused()).toBe('revert-cancel');
+    cleanup();
+
+    void setup().askRevert();
+    expect(buttons()).toEqual(['revert-confirm', 'revert-cancel']);
+    expect(focused()).toBe('revert-cancel');
+  });
+});
+
+describe('error', () => {
+  it('shows the message and the state of the work; OK closes it', () => {
+    const { showError, dialogs } = setup();
+    showError();
+
+    expect(screen.getByTestId('error-dialog')).toBe(dialog());
+    expect(screen.getByTestId('error-dialog-title').textContent).toBe('Can’t open the file');
+    expect(screen.getByTestId('error-dialog-message').textContent).toBe('Message.');
+    expect(screen.getByTestId('error-dialog-state').textContent).toBe('State.');
+    expect(focused()).toBe('error-dialog-ok');
+
+    fireEvent.click(screen.getByTestId('error-dialog-ok'));
+    expect(dialogs.getState()).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+});
+
+describe('closing', () => {
+  it('Escape is Cancel, or OK for an error; the browser does not close the dialog itself', async () => {
+    const { ask, askRevert, showError, dialogs } = setup();
+    const unsaved = ask();
+    expect(escape().defaultPrevented).toBe(true);
+    expect(await unsaved).toBe('cancel');
+
+    const revert = askRevert();
+    escape();
+    expect(await revert).toBe(false);
+
+    showError();
+    escape();
+    expect(dialogs.getState()).toBeNull();
+  });
+
+  it('a close without a cancel event is Cancel', async () => {
+    const prompt = setup().ask();
+
+    dialog().close(); // what Chromium does on a second Escape
+    await tasks();
+
+    expect(await prompt).toBe('cancel');
+  });
+
+  it('gives the focus back, or to the canvas area when what had it is gone', () => {
+    const { ask } = setup();
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    void ask();
+    fireEvent.click(screen.getByTestId('unsaved-cancel'));
+    expect(document.activeElement).toBe(opener);
+
+    void ask();
+    opener.remove();
+    fireEvent.click(screen.getByTestId('unsaved-cancel'));
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+  });
+
+  it('an unmounted prompt stays pending, and shows again', async () => {
+    const { ask, rerender, again, wrap, dialogs } = setup();
+    const prompt = ask();
+    const request = dialogs.getState();
+
+    rerender(wrap(null));
+    await tasks();
+    expect(dialogs.getState()).toBe(request);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    again();
+    expect(dialog().open).toBe(true);
+    fireEvent.click(screen.getByTestId('unsaved-save'));
+    expect(await prompt).toBe('save');
+  });
+
+  it('StrictMode opens it twice, and its late close event answers nothing', async () => {
+    const { ask, dialogs } = setup({ strict: true });
+    const prompt = ask();
+    const request = dialogs.getState();
+
+    await tasks();
+
+    expect(dialogs.getState()).toBe(request);
+    expect(dialog().open).toBe(true);
+    fireEvent.click(screen.getByTestId('unsaved-discard'));
+    expect(await prompt).toBe('discard');
+  });
+});

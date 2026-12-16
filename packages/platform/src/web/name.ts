@@ -4,16 +4,21 @@ const MAX_NAME_BYTES = 255;
 const FALLBACK_NAME = 'Untitled';
 
 /**
- * Control characters, line separators, characters file systems reserve, and invisible characters that can disguise a
- * name: bidi marks, embeddings, overrides and isolates, the zero-width space, the word joiner and U+FEFF. The
- * zero-width joiner and non-joiner (U+200D, U+200C) stay: emoji sequences, Persian and Indic scripts need them.
+ * How much of a name is looked at, from each end. More than the 255 bytes that are kept, so it never changes the
+ * result; it bounds the trimming below, which is quadratic, when a name comes from document content.
  */
-const DROPPED =
-  // oxlint-disable-next-line no-control-regex
-  /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff<>:"/\\|?*]/g;
+const MAX_END_CHARS = 512;
 
-/** Nothing visible: whitespace, dots and joiners only. */
-const BLANK = /^(?:\s|\.|\u200c|\u200d)*$/;
+/**
+ * Control characters, line separators, characters file systems reserve, and invisible characters that can disguise a
+ * name: everything default-ignorable (bidi controls, zero-width characters, fillers, tags) and U+FFF9 to U+FFFB. The
+ * zero-width joiner and non-joiner (U+200D, U+200C) and the emoji variation selectors (U+FE0E, U+FE0F) stay: emoji
+ * sequences, Persian and Indic scripts need them.
+ */
+const DROPPED = /(?!\u200c|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{DI}\u2028\u2029\ufff9-\ufffb<>:"/\\|?*]/gu;
+
+/** Nothing visible: whitespace, the braille blank (U+2800), dots, joiners and variation selectors only. */
+const BLANK = /^(?:\s|\u2800|\.|\u200c|\u200d|\ufe0e|\ufe0f)*$/;
 
 /** Names Windows keeps for devices, whatever follows the first dot (`CON`, `con.v2`). */
 const DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])\s*(?:\.|$)/i;
@@ -34,9 +39,14 @@ function truncate(text: string, maxBytes: number): string {
   return out;
 }
 
-/** A file name safe to suggest in a picker or give to a download (ADR 0014 \u00a75). */
+/** Keeps the start, which becomes the name, and the end, which has the extension. */
+function capLength(name: string): string {
+  return name.length > 2 * MAX_END_CHARS ? name.slice(0, MAX_END_CHARS) + name.slice(-MAX_END_CHARS) : name;
+}
+
+/** A file name safe to suggest in a picker or give to a download (ADR 0014 §5). */
 export function sanitizeName(name: string, accept: readonly FileType[]): string {
-  const clean = name.replace(DROPPED, '').replace(/^\s+|[\s.]+$/g, '');
+  const clean = capLength(name.replace(DROPPED, '').replace(/^[\s\u2800]+/, '')).replace(/[\s\u2800.]+$/, '');
   const extensions = accept.flatMap((type) => type.extensions.map((ext) => `.${ext}`));
   const match = extensions.find((ext) => clean.toLowerCase().endsWith(ext.toLowerCase()));
   // Keep the extension as the user wrote it ("LANDING.BP").

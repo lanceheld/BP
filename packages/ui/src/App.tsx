@@ -1,20 +1,84 @@
 import type { Platform } from '@bp/platform';
-import { CanvasView, type CanvasViewProps } from './canvas/CanvasView';
-import { PlatformContext } from './platform/context';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { DocumentCanvas, type DocumentCanvasProps } from './document/DocumentCanvas';
+import { DocumentDialogs } from './document/DocumentDialogs';
+import { DownloadToast } from './document/DownloadToast';
+import { listenForFileShortcuts } from './document/file-shortcuts';
+import { createDocumentRuntime } from './document/runtime';
+import { windowTitle } from './document/window-title';
+import { PlatformContext, usePlatform } from './platform/context';
+import { currentOs } from './shell/platform';
 import { Workspace } from './shell/Workspace';
 
-export interface AppProps extends CanvasViewProps {
+type CanvasProps = Omit<DocumentCanvasProps, 'runtime'>;
+
+export interface AppProps extends CanvasProps {
   /** Tauri or web services, injected by `apps/desktop` or `apps/web`. */
   platform: Platform;
 }
 
-/** Root of the BP interface: the workspace shell with the canvas in its canvas area. */
+/** Root of the BP interface: the workspace shell with the open document in its canvas area. */
 export function App({ platform, ...canvas }: AppProps) {
   return (
     <PlatformContext.Provider value={platform}>
-      <Workspace>
-        <CanvasView {...canvas} />
-      </Workspace>
+      <DocumentApp {...canvas} />
     </PlatformContext.Provider>
+  );
+}
+
+function DocumentApp(canvas: CanvasProps) {
+  const platform = usePlatform();
+  // One per app, for its whole life: a later `platform` is ignored, and dispose() is final, so StrictMode's effect
+  // cleanups must not call it (ADR 0015 §1).
+  const [runtime] = useState(() => createDocumentRuntime(platform));
+  const [os] = useState(currentOs);
+  const { session } = runtime;
+  const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  const title = windowTitle(state, os);
+
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+
+  useEffect(() => listenForFileShortcuts(window, os, (id) => void runtime.run(id)), [runtime, os]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      const { edited, busy } = session.getState();
+      // Busy too: an interrupted Save As may leave an empty file.
+      if (edited || busy !== null) {
+        event.preventDefault();
+        event.returnValue = true; // older browsers
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [session]);
+
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'e2e') {
+      return undefined;
+    }
+    let unregister: (() => void) | undefined;
+    let cancelled = false;
+    void import('./document/test-hooks').then((hooks) => {
+      if (!cancelled) {
+        unregister = hooks.registerDocumentRuntime(runtime);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unregister?.();
+    };
+  }, [runtime]);
+
+  return (
+    <>
+      <Workspace documentName={state.name} edited={state.edited}>
+        <DocumentCanvas {...canvas} runtime={runtime} />
+      </Workspace>
+      <DownloadToast runtime={runtime} />
+      <DocumentDialogs runtime={runtime} />
+    </>
   );
 }

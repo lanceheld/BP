@@ -109,5 +109,7 @@ export function createTauriFs(invoke: Invoke = coreInvoke): PlatformFs {
       const id = grantOf(handle);
       return toBytes(await call<unknown>('fs_read', { id }));
     },
+
+    savesByDownload: () => false,
   };
 }

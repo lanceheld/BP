@@ -139,15 +139,42 @@ body {
 }
 
 .bp-doc-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Lets a long name give way to the mode tabs and buttons in a narrow window. */
+  min-width: 0;
   max-width: var(--bp-size-doc-title-max-width);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: center;
   font-size: var(--bp-font-size-app-bar);
   line-height: var(--bp-line-height-app-bar);
   font-weight: var(--bp-font-weight-regular);
   color: var(--bp-color-text-primary);
+}
+
+.bp-doc-stem {
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.bp-doc-ext,
+.bp-doc-marker {
+  flex: none;
+  white-space: pre;
+}
+
+.bp-doc-marker {
+  margin-inline-start: var(--bp-space-2);
+  color: var(--bp-color-text-secondary);
+}
+
+.bp-workspace[data-os='mac'] .bp-doc-marker {
+  width: var(--bp-size-edited-dot);
+  height: var(--bp-size-edited-dot);
+  margin-inline-start: var(--bp-space-3);
+  border-radius: var(--bp-radius-round);
+  background: var(--bp-color-text-secondary);
 }
 
 .bp-app-bar-actions {
@@ -405,4 +432,189 @@ body {
   line-height: var(--bp-line-height-body);
   font-weight: var(--bp-font-weight-semibold);
   color: var(--bp-color-text-primary);
+}
+
+/* Document dialogs and the download message. Spec: docs/ui/document-dialogs.md. */
+@keyframes bp-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes bp-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.bp-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bp-dialog {
+  box-sizing: border-box;
+  width: var(--bp-size-dialog-width);
+  max-width: calc(100vw - 2 * var(--bp-space-5));
+  max-height: calc(100vh - 2 * var(--bp-space-6));
+  padding: 0;
+  border: 0;
+  border-radius: var(--bp-radius-lg);
+  background: var(--bp-color-chrome-raised);
+  color: var(--bp-color-text-primary);
+  box-shadow: var(--bp-shadow-dialog);
+  font: var(--bp-font-weight-regular) var(--bp-font-size-body) / var(--bp-line-height-body) var(--bp-font-family);
+}
+
+/* Only when open: a closed dialog must stay hidden. */
+.bp-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: bp-fade-in var(--bp-duration-fade);
+}
+
+.bp-dialog::backdrop {
+  background: var(--bp-color-backdrop);
+  animation: bp-fade-in var(--bp-duration-fade);
+}
+
+.bp-dialog-title {
+  flex: none;
+  margin: 0;
+  padding: var(--bp-space-6) var(--bp-space-6) var(--bp-space-3);
+  font-size: var(--bp-font-size-body);
+  line-height: var(--bp-line-height-body);
+  font-weight: var(--bp-font-weight-semibold);
+}
+
+.bp-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 0 var(--bp-space-6) var(--bp-space-5);
+}
+
+.bp-dialog-body > p {
+  margin: 0;
+}
+
+.bp-dialog-body > p + p {
+  margin-top: var(--bp-space-3);
+}
+
+.bp-dialog-note {
+  font-size: var(--bp-font-size-small);
+  line-height: var(--bp-line-height-small);
+  color: var(--bp-color-text-secondary);
+}
+
+.bp-dialog-footer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--bp-space-3);
+  padding: var(--bp-space-3) var(--bp-space-6) var(--bp-space-6);
+}
+
+.bp-dialog-button {
+  box-sizing: border-box;
+  height: var(--bp-size-dialog-button-height);
+  min-width: var(--bp-size-dialog-button-min-width);
+  padding: 0 var(--bp-space-5);
+  border: 1px solid var(--bp-color-border-control);
+  border-radius: var(--bp-radius-md);
+  background: var(--bp-color-chrome-raised);
+  color: var(--bp-color-text-primary);
+  font: var(--bp-font-weight-semibold) var(--bp-font-size-body) / var(--bp-line-height-body) var(--bp-font-family);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.bp-dialog-button:hover {
+  background: var(--bp-color-chrome-hover);
+}
+
+.bp-dialog-button:active {
+  background: var(--bp-color-chrome-pressed);
+}
+
+.bp-dialog-button[data-apart='true'] {
+  margin-inline-end: auto;
+}
+
+.bp-dialog-button[data-look='danger'] {
+  border-color: var(--bp-color-danger);
+  color: var(--bp-color-danger);
+}
+
+.bp-dialog-button[data-look='primary'] {
+  border-color: transparent;
+  background: var(--bp-color-accent);
+  color: var(--bp-color-text-on-accent);
+}
+
+.bp-dialog-button[data-look='primary']:hover,
+.bp-dialog-button[data-look='primary']:active {
+  background: var(--bp-color-accent-hover);
+}
+
+.bp-dialog-button[data-look='danger-filled'] {
+  border-color: transparent;
+  background: var(--bp-color-danger);
+  color: var(--bp-color-text-on-accent);
+}
+
+.bp-dialog-button[data-look='danger-filled']:hover,
+.bp-dialog-button[data-look='danger-filled']:active {
+  background: var(--bp-color-danger-hover);
+}
+
+/* The browser may not count the focus it sets after a click as keyboard focus; what Enter does must show anyway. */
+.bp-dialog-button:focus-visible,
+.bp-dialog-button[data-initial-focus='true']:focus {
+  outline: var(--bp-focus-ring);
+  outline-offset: var(--bp-focus-ring-offset);
+}
+
+.bp-toast {
+  position: fixed;
+  bottom: var(--bp-space-5);
+  left: var(--bp-space-5);
+  right: var(--bp-space-5);
+  z-index: var(--bp-z-toast);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bp-toast-message {
+  box-sizing: border-box;
+  max-width: min(var(--bp-size-toast-max-width), 100%);
+  padding: var(--bp-space-3) var(--bp-space-5);
+  border-radius: var(--bp-radius-md);
+  background: var(--bp-color-toast);
+  color: var(--bp-color-text-on-toast);
+  box-shadow: var(--bp-shadow-toast);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: default;
+  animation: bp-fade-in var(--bp-duration-fade);
+}
+
+.bp-toast-message[data-leaving='true'] {
+  animation: bp-fade-out var(--bp-duration-fade) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-dialog[open],
+  .bp-dialog::backdrop,
+  .bp-toast-message,
+  .bp-toast-message[data-leaving='true'] {
+    animation: none;
+  }
 }

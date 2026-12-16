@@ -120,6 +120,7 @@ export interface Platform {
       opts: { suggestedName: string; accept: FileType[] },
     ): Promise<FileHandle | null>; // null handle = Save As
     readFile(handle: FileHandle): Promise<Uint8Array>;
+    savesByDownload(handle: FileHandle | null): boolean; // saving there downloads a copy (null = Save As); for wording only (ADR 0015)
     recent(): Promise<FileHandle[]>; // added by #9
     autosave: {
       // added by #9
@@ -154,6 +155,8 @@ export interface Platform {
 
 **Document session.** New, Open, Save, Save As, Revert and Close live in `packages/ui/src/document/session.ts`, a headless module that joins the editor (`commands`), the codec (`io`) and `platform.fs` ([ADR 0014](adr/0014-web-fs-document-session.md)). It owns the file handle, the resource bytes and the unsaved-changes decision. Its prompts are DOM dialogs in `ui`, so `Platform` has no dialogs member; `window.confirm` doesn't work in the desktop webview.
 
+`runtime.ts` next to it creates the editor, the session and the dialog controller once per app, and runs the file commands (`file.new`, `file.open`, …) for shortcuts and, later, menus: it shows failures and reports finished downloads ([ADR 0015](adr/0015-document-ui-wiring.md)). `App` connects it to the window: the document name and edited marker, the tab title, the shortcuts and `beforeunload`. All of these read the session's `edited`, never the editor's `dirty`.
+
 Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
 
 Test builds of the web app may inject a **test platform** that replaces `fs` (in-memory files, scripted open/save results) and `clipboard`, because Playwright cannot drive native or browser file pickers. Real dialogs and disk I/O are covered by the tauri-driver smoke suite.
@@ -164,7 +167,14 @@ Test builds expose a small object so Playwright tests can assert on rendered out
 
 ```ts
 interface BpTestHooks {
-  loadDocument(json: string): void; // deserialize (validate + migrate), then show the first page
+  // The open document, through the real editor and session (ADR 0015, packages/ui/src/document/test-hooks.ts):
+  document: {
+    dispatch(type: string, args: unknown): void; // throws if refused
+    json(): string;
+    state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
+    run(id: FileCommandId): Promise<void>; // 'file.save', …; waits for prompts
+  };
+  loadDocument(json: string): void; // deserialize (validate + migrate), then draw the first page; bypasses the editor
   setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
   whenIdle(): Promise<void>; // resolves once no frame is pending, so screenshot tests need no sleeps
   backendKind(): string; // 'webgl' | 'software', or '' while CanvasKit is loading
@@ -176,7 +186,7 @@ interface BpTestHooks {
 }
 ```
 
-The document, selection, tool, last-command and `docToScreen` members described in earlier drafts arrive with the slices that own that state (#6, #7); they are not shipped yet. The hook reads from the renderer and goes through `deserialize`, so tests cannot bypass validation.
+A spec uses either `document` or `loadDocument`: the next change in the editor draws the editor's document again. The selection, tool, last-command and `docToScreen` members described in earlier drafts arrive with the slices that own that state (#6, #7); they are not shipped yet. `loadDocument` goes through `deserialize` and `document.dispatch` through the command bus, so tests cannot bypass validation.
 
 **It exists only in `--mode e2e` builds** (`import.meta.env.MODE === 'e2e'`, loaded by a dynamic import that production builds drop; Playwright builds the web app with `vite build --mode e2e`).
 

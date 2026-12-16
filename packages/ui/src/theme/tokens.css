@@ -35,6 +35,13 @@
   --bp-color-accent-hover: #0d66d0;
   --bp-color-focus-ring: #1473e6;
 
+  /* Color: danger, dialogs and toasts (docs/ui/document-dialogs.md, section 10) */
+  --bp-color-danger: #b81f27; /* destructive fill and text: 6.4:1 on white, 5.9:1 on chrome */
+  --bp-color-danger-hover: #9e1a21; /* destructive fill hover: white on it is 8.0:1 */
+  --bp-color-backdrop: rgb(0 0 0 / 0.45); /* behind a modal dialog */
+  --bp-color-toast: #2c2c2c; /* status message surface */
+  --bp-color-text-on-toast: #ffffff; /* 14.0:1 on the toast surface */
+
   /* Focus ring */
   --bp-focus-ring-width: 2px;
   --bp-focus-ring-offset: 2px;
@@ -97,11 +104,21 @@
   --bp-size-tab-underline: 2px;
   --bp-size-inspector-empty-width: 200px;
   --bp-size-inspector-empty-top: 48px;
+  --bp-size-dialog-width: 400px;
+  --bp-size-dialog-button-height: 32px;
+  --bp-size-dialog-button-min-width: 80px;
+  --bp-size-toast-max-width: 480px;
+  --bp-size-edited-dot: 6px; /* edited marker on macOS */
   --bp-size-min-window-width: 960px;
   --bp-size-min-window-height: 600px;
 
   /* Shadows */
   --bp-shadow-menu: 0 2px 8px rgb(0 0 0 / 0.2);
+  --bp-shadow-dialog: 0 8px 32px rgb(0 0 0 / 0.28);
+  --bp-shadow-toast: 0 2px 8px rgb(0 0 0 / 0.3);
+
+  /* Motion (dialogs fade in only; no exit animation; none under prefers-reduced-motion) */
+  --bp-duration-fade: 120ms;
 
   /* Z-index layers */
   --bp-z-canvas: 0;

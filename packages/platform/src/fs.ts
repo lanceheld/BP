@@ -50,6 +50,11 @@ export interface PlatformFs {
    */
   saveFile(handle: FileHandle | null, data: SaveData, opts: SaveFileOptions): Promise<FileHandle | null>;
   readFile(handle: FileHandle): Promise<Uint8Array>;
+  /**
+   * True when saving to `handle` (`null`: Save As) downloads a copy instead of writing the file. For wording only
+   * (ADR 0015 §5); never throws, so an unknown handle is `false`.
+   */
+  savesByDownload(handle: FileHandle | null): boolean;
 }
 
 export type PlatformFsErrorCode =

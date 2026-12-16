@@ -181,6 +181,13 @@ describe('createTauriFs', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('never saves by download', async () => {
+    const fs = createTauriFs(mockInvoke(() => GRANT).invoke);
+
+    expect(fs.savesByDownload(null)).toBe(false);
+    expect(fs.savesByDownload(await fs.openFile({ accept: BP }))).toBe(false);
+  });
+
   it('handles are shared by adapters in one module, so a recreated platform keeps them', async () => {
     const first = mockInvoke(() => GRANT);
     const handle = (await createTauriFs(first.invoke).openFile({ accept: BP })) as FileHandle;

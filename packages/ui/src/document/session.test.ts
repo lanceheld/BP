@@ -66,6 +66,7 @@ function scriptedFs() {
       await step('readFile');
       return disk.get(handle) as Uint8Array;
     },
+    savesByDownload: () => false,
   };
   return { fs, script };
 }
@@ -402,6 +403,15 @@ describe('a failed Save As', () => {
     expect(await session.revert()).toEqual({ status: 'done' });
     expect(boardName(editor.getState().document)).toBe('Intact');
     expect(session.getState().edited).toBe(false);
+  });
+
+  it('survives a failed Save to the same file', async () => {
+    const { session, script } = await emptied();
+    script.writeFailure = diskFull();
+
+    expect(await session.save()).toMatchObject({ status: 'failed', during: 'save' });
+
+    expect(session.getState().edited).toBe(true);
   });
 
   it('does not happen on cancel, or when saving to the existing file fails', async () => {

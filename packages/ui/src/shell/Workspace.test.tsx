@@ -70,6 +70,45 @@ describe('Workspace', () => {
     expect(screen.getByTestId('zoom-readout').textContent).toBe('100%');
   });
 
+  describe('document name', () => {
+    const title = () => screen.getByTestId('doc-title');
+    const parts = () => [...title().children].map((child) => `${child.className}:${child.textContent}`);
+
+    it('is a labeled group with the name and its extension apart', () => {
+      render(<Workspace documentName="Landing.BP" />);
+      expect(screen.getByRole('group', { name: 'Document name' })).toBe(title());
+      expect(title().dataset.edited).toBe('false');
+      expect(title().title).toBe('Landing.BP');
+      expect(parts()).toEqual(['bp-doc-stem:Landing', 'bp-doc-ext:.BP']);
+      expect([...title().children].every((child) => child.tagName === 'BDI')).toBe(true);
+    });
+
+    it.each([
+      ['windows', '*'],
+      ['linux', '*'],
+      ['mac', ''], // drawn as a dot
+    ])('marks an edited document on %s', (os, marker) => {
+      withOs(os);
+      render(<Workspace documentName="Landing.bp" edited />);
+      expect(title().dataset.edited).toBe('true');
+      expect(title().title).toBe('Landing.bp (edited)');
+      expect(parts()).toEqual([
+        'bp-doc-stem:Landing',
+        'bp-doc-ext:.bp',
+        `bp-doc-marker:${marker}`,
+        'bp-visually-hidden:, edited',
+      ]);
+      expect(screen.getByTestId('doc-edited-marker').getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('shows a cleaned-up name', () => {
+      const override = String.fromCodePoint(0x202e);
+      render(<Workspace documentName={`x${override}pb.exe`} />);
+      expect(title().textContent).toBe('xpb.exe');
+      expect(title().title).toBe('xpb.exe');
+    });
+  });
+
   it('selects Design by default and switches on click', () => {
     render(<Workspace />);
     expect(selected()).toEqual(['Design']);

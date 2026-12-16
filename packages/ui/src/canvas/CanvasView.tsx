@@ -15,6 +15,13 @@ export const CONTEXT_RESTORE_TIMEOUT_MS = 2000;
 
 type Status = 'loading' | 'ready' | 'error';
 
+/** A renderer that is ready to draw. */
+interface ActiveRenderer {
+  readonly renderer: Renderer;
+  /** Resolves once the chrome font was applied or failed. */
+  readonly fontApplied: Promise<void>;
+}
+
 export interface CanvasViewProps {
   /** Loads CanvasKit. Tests inject one that never resolves or fails; defaults to {@link loadCanvasKit}. */
   readonly load?: () => Promise<CanvasKit>;
@@ -43,6 +50,8 @@ export function CanvasView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
   const [status, setStatus] = useState<Status>('loading');
+  // The effects below depend on this, not on `status`, which can go from ready to ready when the canvas is rebuilt.
+  const [active, setActive] = useState<ActiveRenderer | null>(null);
   // Bumping it remounts the canvas, which is the way out of a context that never came back.
   const [generation, setGeneration] = useState(0);
 
@@ -55,7 +64,6 @@ export function CanvasView({
     let renderer: Renderer | null = null;
     let restoreTimer: ReturnType<typeof setTimeout> | undefined;
     let stopWatching: (() => void) | undefined;
-    let detachHooks: (() => void) | undefined;
     setStatus('loading');
 
     const fail = (error: unknown): void => {
@@ -111,14 +119,7 @@ export function CanvasView({
             created.setChromeFont(bytes);
           }
         });
-        if (import.meta.env.MODE === 'e2e') {
-          void import('./test-hooks').then((hooks) => {
-            if (!cancelled) {
-              hooks.attachTestHooks(created, fontApplied);
-              detachHooks = () => hooks.detachTestHooks(created);
-            }
-          });
-        }
+        setActive({ renderer: created, fontApplied });
       } catch (error) {
         fail(error);
       }
@@ -128,23 +129,45 @@ export function CanvasView({
       cancelled = true;
       clearTimeout(restoreTimer);
       stopWatching?.();
-      detachHooks?.();
       renderer?.dispose();
       rendererRef.current = null;
     };
   }, [generation, load, loadFont, createRenderer]);
 
+  // Two effects, so that an edit doesn't reset the viewport. The ref is checked because `active` may be a renderer that
+  // was just disposed.
   useEffect(() => {
-    const renderer = rendererRef.current;
-    if (status !== 'ready' || renderer === null) {
-      return;
+    if (active !== null && rendererRef.current === active.renderer) {
+      active.renderer.setViewport(viewport ?? DEFAULT_VIEWPORT);
     }
-    renderer.setViewport(viewport ?? DEFAULT_VIEWPORT);
+  }, [active, viewport]);
+
+  useEffect(() => {
     const page = pageId ?? doc?.pages[0]?.id;
-    if (doc !== undefined && page !== undefined) {
-      renderer.setDocument(doc, page);
+    if (active !== null && rendererRef.current === active.renderer && doc !== undefined && page !== undefined) {
+      active.renderer.setDocument(doc, page);
     }
-  }, [status, doc, pageId, viewport]);
+  }, [active, doc, pageId]);
+
+  // After the two above, so that the first document can't replace the one a spec loads (ADR 0015 §1).
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'e2e' || active === null) {
+      return undefined;
+    }
+    const { renderer, fontApplied } = active;
+    let cancelled = false;
+    let detach: (() => void) | undefined;
+    void import('./test-hooks').then((hooks) => {
+      if (!cancelled && rendererRef.current === renderer) {
+        hooks.attachTestHooks(renderer, fontApplied);
+        detach = () => hooks.detachTestHooks(renderer);
+      }
+    });
+    return () => {
+      cancelled = true;
+      detach?.();
+    };
+  }, [active]);
 
   return (
     <div className="bp-canvas-host">

@@ -118,6 +118,13 @@ describe('File System Access: open and read', () => {
     expect([...bytes]).toEqual(ORIGINAL);
   });
 
+  it('saves in place, also to the handles it made', async () => {
+    const { fs } = setup();
+
+    expect(fs.savesByDownload(null)).toBe(false);
+    expect(fs.savesByDownload(await fs.openFile({ accept: BP }))).toBe(false);
+  });
+
   it('a cancelled picker gives null', async () => {
     const { fs, showOpenFilePicker } = setup();
     showOpenFilePicker.mockRejectedValue(dom('AbortError'));
