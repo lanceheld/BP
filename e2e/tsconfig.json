@@ -7,5 +7,6 @@
     "outDir": "../node_modules/.tsc/e2e",
     "noEmit": false
   },
-  "include": ["../playwright.config.ts", "./**/*.ts"]
+  "include": ["../playwright.config.ts", "./**/*.ts"],
+  "references": [{ "path": "../packages/model" }, { "path": "../packages/ui" }]
 }

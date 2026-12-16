@@ -1,125 +1,38 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { samplePng } from './pixels';
-import { WEB_PORT } from './ports';
+import { hooks, type Rect, type TestHandle } from './support/hooks';
+import { artboard, fixtureJson, rect } from './support/doc';
+import { near, open as openPage, pageErrors, probe, select } from './support/page';
 
 // Selection chrome, handles and hover outline (ADR 0008). The overlay is driven through `__bpTest.setOverlayState`
 // until the selection tool (#9) wires it; assertions use the layout the hooks report plus pixel probes.
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-interface Handle {
-  id: string;
-  center: { x: number; y: number };
-  rect: Rect;
-  hit: Rect;
-  cos: number;
-  sin: number;
-}
-interface Selection {
-  ids: string[];
-  box: { x: number; y: number }[];
-  axisAligned: boolean;
-  locked: boolean;
-  outline: Rect | null;
-  items: number;
-}
-type Hooks = {
-  loadDocument(json: string): void;
-  setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
-  whenIdle(): Promise<void>;
-  setOverlayState(state: { selection: string[]; hoverId: string | null }): void;
-  overlayHandles(): Handle[];
-  overlaySelection(): Selection | null;
-  overlayHover(): string | null;
-  hitTestOverlay(x: number, y: number): string | null;
-  backendKind(): string;
-};
+type Handle = TestHandle;
 
-const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
 const BLUE = [0x14, 0x73, 0xe6];
 const PASTEBOARD = [0xe5, 0xe5, 0xe5];
-const TOLERANCE = 3;
 
-// Build a small document from the render fixture's node shapes: one white artboard at (100, 100) with a few rectangles.
-const base = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', import.meta.url), 'utf8')) as {
-  nodes: Record<string, Record<string, unknown>>;
-  pages: { id: string; name: string; children: string[] }[];
-  [k: string]: unknown;
-};
-function rect(id: string, transform: number[], width: number, height: number): Record<string, unknown> {
-  return { ...base.nodes.solid, id, name: id, transform, width, height, fills: [] };
-}
+// One white artboard at (100, 100) with a few rectangles.
 const c30 = Math.cos(Math.PI / 6);
 const s30 = Math.sin(Math.PI / 6);
-const nodes: Record<string, Record<string, unknown>> = {
-  board: {
-    ...base.nodes.board,
-    children: ['a', 'b', 'tiny', 'rot', 'quarter', 'locked'],
-    strokes: [],
-    width: 400,
-    height: 300,
-  },
-  // Screen space (zoom 1, pan 0): a is 200..300 x 200..280.
-  a: rect('a', [1, 0, 0, 1, 100, 100], 100, 80),
-  b: rect('b', [1, 0, 0, 1, 250, 150], 60, 60),
-  tiny: rect('tiny', [1, 0, 0, 1, 20, 20], 10, 10),
-  rot: rect('rot', [c30, s30, -s30, c30, 150, 20], 100, 40),
-  quarter: rect('quarter', [0, 1, -1, 0, 380, 20], 100, 40),
-  locked: { ...rect('locked', [1, 0, 0, 1, 20, 250], 60, 40), locked: true },
-};
-const doc = JSON.stringify({
-  ...base,
-  nodes,
-  pages: [{ id: 'page1', name: 'Page 1', children: ['board'] }],
+const doc = fixtureJson({
+  roots: ['board'],
+  nodes: [
+    artboard('board', 100, 100, 400, 300, ['a', 'b', 'tiny', 'rot', 'quarter', 'locked'], { name: 'Artboard' }),
+    // Screen space (zoom 1, pan 0): a is 200..300 x 200..280.
+    rect('a', 100, 100, 100, 80, { fills: [] }),
+    rect('b', 250, 150, 60, 60, { fills: [] }),
+    rect('tiny', 20, 20, 10, 10, { fills: [] }),
+    rect('rot', 150, 20, 100, 40, { fills: [], transform: [c30, s30, -s30, c30, 150, 20] }),
+    rect('quarter', 380, 20, 100, 40, { fills: [], transform: [0, 1, -1, 0, 380, 20] }),
+    rect('locked', 20, 250, 60, 40, { fills: [], locked: true }),
+  ],
 });
 
-const pageErrors = new WeakMap<Page, string[]>();
+const open = (page: Page, viewport = { zoom: 1, panX: 0, panY: 0 }) => openPage(page, { doc, viewport, settle: false });
 
-async function open(page: Page, viewport = { zoom: 1, panX: 0, panY: 0 }): Promise<void> {
-  const errors: string[] = [];
-  pageErrors.set(page, errors);
-  page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
-  page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto(URL_SOFTWARE);
-  await page.waitForFunction(
-    () => Boolean((window as unknown as { __bpTest?: Hooks }).__bpTest?.backendKind()),
-    undefined,
-    { timeout: 30_000 },
-  );
-  await page.evaluate(
-    ({ json, vp }) => {
-      (window as unknown as { __bpTest: Hooks }).__bpTest.loadDocument(json);
-      (window as unknown as { __bpTest: Hooks }).__bpTest.setViewport(vp);
-    },
-    { json: doc, vp: viewport },
-  );
-}
-
-async function select(page: Page, selection: string[], hoverId: string | null = null): Promise<void> {
-  await page.evaluate((state) => (window as unknown as { __bpTest: Hooks }).__bpTest.setOverlayState(state), {
-    selection,
-    hoverId,
-  });
-  await page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.whenIdle());
-}
-
-async function probe(page: Page, points: { x: number; y: number }[]): Promise<number[][]> {
-  return samplePng(page, await page.getByTestId('canvas').screenshot(), points);
-}
-
-function near(got: number[] | undefined, want: number[]): boolean {
-  return (got ?? []).length === 3 && (got as number[]).every((v, i) => Math.abs(v - (want[i] as number)) <= TOLERANCE);
-}
-
-const sel = (page: Page) => page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlaySelection());
-const handles = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayHandles());
+const sel = (page: Page) => hooks(page, (h) => h.overlaySelection());
+const handles = (page: Page) => hooks(page, (h) => h.overlayHandles());
 const hit = (page: Page, x: number, y: number) =>
-  page.evaluate(([px, py]) => (window as unknown as { __bpTest: Hooks }).__bpTest.hitTestOverlay(px!, py!), [x, y]);
+  page.evaluate(([px, py]) => window.__bpTest?.hitTestOverlay(px!, py!), [x, y]);
 
 for (const dpr of [1, 2]) {
   test.describe(`selection overlay at ${dpr}x`, () => {
@@ -214,10 +127,7 @@ for (const dpr of [1, 2]) {
     test('a handle hit wins over the artboard title it overlaps', async ({ page }) => {
       await open(page);
       // Titles appear only after the chrome font has loaded and a frame drew them: wait for that, not for a delay.
-      const readTitles = () =>
-        page.evaluate(() =>
-          (window as unknown as { __bpTest: { overlayTitles(): { box: Rect }[] } }).__bpTest.overlayTitles(),
-        );
+      const readTitles = () => hooks(page, (h) => h.overlayTitles());
       await expect.poll(async () => (await readTitles()).length, { timeout: 15_000 }).toBeGreaterThan(0);
       const box = (await readTitles())[0]?.box as Rect;
       const tx = box.x + 4;
@@ -238,7 +148,7 @@ for (const dpr of [1, 2]) {
     test('hover outline appears, is blue, and clears', async ({ page }) => {
       await open(page);
       await select(page, [], 'b');
-      expect(await page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayHover())).toBe('b');
+      expect(await hooks(page, (h) => h.overlayHover())).toBe('b');
       // b is 350..410 x 250..310 on screen (artboard 100,100 + 250,150 = 350,250).
       const [edge, interior] = await probe(page, [
         { x: Math.floor(350 * dpr), y: Math.floor(280 * dpr) },
@@ -248,12 +158,12 @@ for (const dpr of [1, 2]) {
       expect(near(interior, [255, 255, 255])).toBe(true);
       expect((await sel(page)) === null).toBe(true);
       await select(page, [], null);
-      expect(await page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayHover())).toBeNull();
+      expect(await hooks(page, (h) => h.overlayHover())).toBeNull();
       const [after] = await probe(page, [{ x: Math.floor(350 * dpr), y: Math.floor(280 * dpr) }]);
       expect(near(after, [255, 255, 255])).toBe(true);
       // A selected node is never also hover-outlined.
       await select(page, ['b'], 'b');
-      expect(await page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayHover())).toBeNull();
+      expect(await hooks(page, (h) => h.overlayHover())).toBeNull();
       expect(pageErrors.get(page)).toEqual([]);
     });
 
@@ -341,9 +251,7 @@ for (const dpr of [1, 2]) {
       expect(await handles(page)).toEqual([]);
       expect((await sel(page))?.ids).toEqual(['tiny']);
       // Zoomed out so b (60 x 60) is 15 px: no handles at all (below 16); a (100 x 80) is 25 x 20: all but n/s... check ids.
-      await page.evaluate(() =>
-        (window as unknown as { __bpTest: Hooks }).__bpTest.setViewport({ zoom: 0.25, panX: 0, panY: 0 }),
-      );
+      await page.evaluate(() => window.__bpTest?.setViewport({ zoom: 0.25, panX: 0, panY: 0 }));
       await select(page, ['b']);
       expect(await handles(page)).toEqual([]);
       await select(page, ['a']);
