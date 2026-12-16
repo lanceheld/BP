@@ -13,7 +13,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { readCommandState, runCommand, type CommandState } from '../commands/app-commands';
+import { readCommandState, runCommand, sameState } from '../commands/app-commands';
 import { ariaKeyshortcuts, formatKeys } from '../commands/shortcuts';
 import type { DocumentRuntime } from '../document/runtime';
 import { MENU_BUTTON_LABEL } from '../document/strings';
@@ -51,10 +51,6 @@ interface PanelModel {
 }
 
 const ROOT = 'root';
-
-function sameState(a: CommandState, b: CommandState): boolean {
-  return (Object.keys(a) as (keyof CommandState)[]).every((key) => a[key] === b[key]);
-}
 
 const boxOf = (element: Element): Box => {
   const { left, top, right, bottom } = element.getBoundingClientRect();

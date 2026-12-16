@@ -7,5 +7,5 @@ export { createWebWindow } from './window';
 
 /** The browser platform. `env` is injectable for tests. */
 export function createWebPlatform(env?: WebFsEnv): Platform {
-  return { kind: 'web', fs: createWebFs(env), window: createWebWindow() };
+  return { kind: 'web', fs: createWebFs(env), window: createWebWindow(), menuBar: null };
 }

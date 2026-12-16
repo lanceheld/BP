@@ -220,6 +220,12 @@ const MIDDLE = [
   '  Show / Hide Plugins Panel (view.panel.plugins)',
 ];
 
+/** On macOS, Cut, Copy and Paste are the system's own items (ADR 0018 §5). */
+const MAC_EDIT = EDIT.map((line) => {
+  const role = /^ {2}(Cut|Copy|Paste) \(edit\.\w+\)$/.exec(line)?.[1];
+  return role === undefined ? line : `  [${role.toLowerCase()}]`;
+});
+
 const MAC = [
   'Blank Page <app>',
   '  About Blank Page (app.about)',
@@ -234,7 +240,7 @@ const MAC = [
   '  -',
   '  [quit]',
   ...FILE,
-  ...EDIT,
+  ...MAC_EDIT,
   ...MIDDLE,
   '  -',
   '  [fullscreen]',

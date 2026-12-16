@@ -134,11 +134,10 @@ export interface Platform {
     onCloseRequested(listener: () => Promise<void>): () => void; // the window stays open; resolve once the user has been asked
     close(): Promise<void>; // without asking
   };
-  menus: {
-    // The menu spec (#11) is data; Tauri builds a native menu bar, the web build renders it in DOM.
-    install(spec: MenuSpec, onCommand: (commandId: string) => void): void;
-    setEnabled(commandId: string, enabled: boolean): void;
-  };
+  // ADR 0018. null on the web. On desktop it is non-null on every OS, but only macOS shows it (Windows and Linux releases refuse `menu_set`); wherever it isn't shown, `ui` renders the spec (#11) as the hamburger menu.
+  menuBar: {
+    show(nodes: readonly MenuNode[], onCommand: (id: string) => void): Promise<void>; // later calls send only changes
+  } | null;
   fonts: {
     list(): Promise<FontFamily[]>; // system fonts (Tauri) or bundled + Local Font Access (web)
     load(face: FontFaceRef): Promise<Uint8Array>; // bytes handed to CanvasKit
@@ -155,7 +154,7 @@ export interface Platform {
 | Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
 | Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                                      |
 | Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)   | `beforeunload`                                                                                    |
-| Menus               | Native menu bar                                                                          | DOM menu bar rendered from the same spec                                                          |
+| Menus               | macOS: native menu bar (ADR 0018). Windows, Linux: hamburger menu in the page            | Hamburger menu, rendered from the same spec (ADR 0017)                                            |
 | Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                           |
 | Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                                       |
 

@@ -105,6 +105,7 @@ export function formatKeys(keys: Keys, os: OsId): string; // 'Mod+Shift+S': "⇧
 
 - **11b (done):** a click calls `runCommand` with no `await` before it, and Undo, Redo and Delete keys work (see above). #12 still owns the general keymap.
 - **11c:** `MenuNode`, `Keys` and `SystemRole` move to `@bp/platform`, which can't import `ui` (ids become `string`), and replace the sketch in ARCHITECTURE.md. Rust maps `Mod` to `Cmd` and doubles `&` in labels, which muda reads as a mnemonic _(source)_. To settle there: **Quit** is our own item, handled in Rust so it works when the page hangs, never the predefined one (ADR 0016 §5); **a shortcut must run once**, though both page and menu may get the key _(unchecked)_, which is harmless for Close but not for Undo; and **text fields** must keep Cut, Copy, Paste and Undo, before #20 or #23 adds one.
+- **11c (built, [ADR 0018](0018-native-menu-bar.md); not run on macOS):** `Key`, `Keys`, `SystemRole` and `MenuNode<Id>` moved to `@bp/platform`, and `ui` re-exports them. `SystemRole` gained `cut`, `copy` and `paste`: on macOS they are roles in the tree and `edit.cut`, `edit.copy` and `edit.paste` are in the tree for the other OSes only. `sameState` moved from `AppMenu.tsx` to `app-commands.ts`.
 - **11d:** more `MenuEntry[]` constants through the same `resolveMenu`. Right-click selects first, so the state needs nothing new.
 
 ## Tests (#62), Vitest

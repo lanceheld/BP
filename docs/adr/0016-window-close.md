@@ -92,6 +92,8 @@ The rows marked "No" are tracked in #154.
 
 On macOS, keep Tauri's default menu but replace its Quit: take `Menu::default(app)`, remove the last item of the first submenu and append `MenuItem::with_id(app, "quit", "Quit Blank Page", true, Some("Cmd+Q"))`. This label is another Rust-side string for #54, like the dialog text in §1; Tauri's other default menu items are in English too. `on_menu_event` for `quit` calls `close()` (not `destroy()`) on the `main` window, which fires `CloseRequested`, or `app.exit(0)` if there is no window. Put only the `.menu(app_menu)` call behind `cfg(target_os = "macos")`, and let `app_menu` compile everywhere, so Linux type-checks it _(ran: compiles; the menu itself unchecked)_. #11 replaces this menu and must keep Quit this way.
 
+_Status (slice 11c, [ADR 0018](0018-native-menu-bar.md) §6): `app_menu` and the `cfg` are gone. `menu.rs` builds the bar from the page's data and keeps this Quit (id `quit`, label and `CmdOrCtrl+Q` in Rust, `close()` on `main`). Nothing here has run on macOS yet._
+
 **Cmd+W:** the default menu has Close Window on Cmd+W twice, in File and Window _(source)_. wry forwards the key to WebKit first _(source)_, and whether the page or the menu then gets it is _(unchecked)_. It doesn't matter: both lead to §3, and if both fired, the second request would be ignored. No change needed.
 
 ### 6. Native title

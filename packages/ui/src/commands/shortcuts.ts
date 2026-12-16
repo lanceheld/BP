@@ -1,63 +1,9 @@
 // Keyboard shortcuts as data (ADR 0017 §4). No React, no DOM. #12 puts its keymap behind `shortcutFor`.
+import type { Key, Keys } from '@bp/platform';
 import type { OsId } from '../shell/platform';
 import type { AppCommandId } from './app-commands';
 
-type Letter =
-  | 'A'
-  | 'B'
-  | 'C'
-  | 'D'
-  | 'E'
-  | 'F'
-  | 'G'
-  | 'H'
-  | 'I'
-  | 'J'
-  | 'K'
-  | 'L'
-  | 'M'
-  | 'N'
-  | 'O'
-  | 'P'
-  | 'Q'
-  | 'R'
-  | 'S'
-  | 'T'
-  | 'U'
-  | 'V'
-  | 'W'
-  | 'X'
-  | 'Y'
-  | 'Z';
-type Digit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
-type FunctionKey = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8' | 'F9' | 'F10' | 'F11' | 'F12';
-/** Named after `KeyboardEvent.code` where there is a name for the key, as muda's accelerators are. */
-export type Key =
-  | Letter
-  | Digit
-  | FunctionKey
-  | 'Comma'
-  | 'Period'
-  | 'Equal'
-  | 'Minus'
-  | 'Quote'
-  | 'Semicolon'
-  | 'BracketLeft'
-  | 'BracketRight'
-  | 'ArrowUp'
-  | 'ArrowDown'
-  | 'ArrowLeft'
-  | 'ArrowRight'
-  | 'Backspace'
-  | 'Delete'
-  | 'Enter'
-  | 'Escape'
-  | 'Space'
-  | 'Tab';
-
-type Opt<M extends string> = '' | `${M}+`;
-/** Modifiers in one fixed order, so equal shortcuts are equal strings. `Mod` is Cmd on macOS, Ctrl elsewhere. */
-export type Keys = `${Opt<'Ctrl'>}${Opt<'Mod'>}${Opt<'Alt'>}${Opt<'Shift'>}${Key}`;
+export type { Key, Keys };
 
 type PerOsKeys = Keys | { readonly mac?: Keys; readonly other?: Keys };
 

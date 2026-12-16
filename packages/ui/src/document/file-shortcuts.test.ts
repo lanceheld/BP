@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { APP_COMMANDS, isPlanned, type AppCommandId } from '../commands/app-commands';
+import { shortcutFor } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
 import {
   isTextEntry,
@@ -245,4 +247,65 @@ describe('listenForShortcuts', () => {
     expect(save.defaultPrevented).toBe(true);
     expect(undo.defaultPrevented).toBe(false);
   });
+});
+
+// ADR 0018 §4: on macOS WebKit sends a key to the menu again only if the page did not prevent it, so a built command
+// whose key is in the menu must be prevented by the page, or it would run twice.
+describe('one key, one run on macOS', () => {
+  const eventFor = (keys: string): KeyboardEvent => {
+    const parts = keys.split('+');
+    const name = parts.pop() as string;
+    const key = name.length === 1 ? name.toLowerCase() : name;
+    return new KeyboardEvent('keydown', {
+      key,
+      code: name.length === 1 ? `Key${name}` : name,
+      metaKey: parts.includes('Mod'),
+      ctrlKey: parts.includes('Ctrl'),
+      altKey: parts.includes('Alt'),
+      shiftKey: parts.includes('Shift'),
+      bubbles: true,
+      cancelable: true,
+    });
+  };
+  const built = (Object.keys(APP_COMMANDS) as AppCommandId[]).filter(
+    (id) => !isPlanned(APP_COMMANDS[id] as never) && shortcutFor(id, 'mac') !== null,
+  );
+
+  it('has built commands with keys to test', () => {
+    expect(built).toEqual(expect.arrayContaining(['file.new', 'file.save', 'edit.undo', 'edit.redo', 'edit.delete']));
+  });
+
+  it.each(built)('prevents the default of %s outside a text field', (id) => {
+    const run = vi.fn<() => void>();
+    const stop = listenForShortcuts(window, 'mac', {
+      file: run,
+      edit: run,
+      menuOpen: () => false,
+      dialogOpen: () => false,
+    });
+    const event = eventFor(shortcutFor(id, 'mac') as string);
+    document.body.dispatchEvent(event);
+    stop();
+    expect(event.defaultPrevented).toBe(true);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it.each(['edit.undo', 'edit.redo', 'edit.delete'] as const)(
+    'leaves %s to the menu in a text field, which runs the browser’s own command',
+    (id) => {
+      const stop = listenForShortcuts(window, 'mac', {
+        file: vi.fn<() => void>(),
+        edit: vi.fn<() => void>(),
+        menuOpen: () => false,
+        dialogOpen: () => false,
+      });
+      const input = document.createElement('input');
+      document.body.append(input);
+      const event = eventFor(shortcutFor(id, 'mac') as string);
+      input.dispatchEvent(event);
+      stop();
+      input.remove();
+      expect(event.defaultPrevented).toBe(false);
+    },
+  );
 });

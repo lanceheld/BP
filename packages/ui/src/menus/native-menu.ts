@@ -1,0 +1,132 @@
+// The macOS menu bar's side in the page (ADR 0018 §3, §5). No React: it subscribes to the editor, the session and the
+// dialogs, keeps the platform's bar in step with `resolveMenu`, and turns a click into `runCommand`.
+import type { MenuNode as PlatformMenuNode, PlatformMenuBar } from '@bp/platform';
+import {
+  APP_COMMANDS,
+  commandLabel,
+  readCommandState,
+  runCommand,
+  sameState,
+  type AppCommandId,
+  type CommandState,
+} from '../commands/app-commands';
+import { isTextEntry } from '../document/file-shortcuts';
+import type { DocumentRuntime } from '../document/runtime';
+import { MENU_BAR, resolveMenu, type MenuNode } from './menu-spec';
+
+/**
+ * The items that a text field takes over while it has the focus: the system can't do them for us (only Cut, Copy and
+ * Paste are system roles), so choosing one runs the browser's own editing command on the field (ADR 0018 §5).
+ */
+const TEXT_COMMANDS = {
+  'edit.undo': 'undo',
+  'edit.redo': 'redo',
+  'edit.delete': 'delete',
+  'edit.selectAll': 'selectAll',
+} as const satisfies Partial<Record<AppCommandId, string>>;
+type TextCommandId = keyof typeof TEXT_COMMANDS;
+
+const isTextCommand = (id: string): id is TextCommandId => Object.hasOwn(TEXT_COMMANDS, id);
+const isAppCommand = (id: string): id is AppCommandId => Object.hasOwn(APP_COMMANDS, id);
+
+/**
+ * Undo, Redo and Delete change the document, so they wait while a file command runs. A native file panel isn't a dialog
+ * of ours, and on macOS it is a sheet that leaves the menu bar live: Cmd+Z there would otherwise undo the document
+ * behind the panel (ADR 0018 §4). Keys on the canvas still reach the page's own listener.
+ */
+const WAITS_FOR_FILE_COMMAND: readonly string[] = ['edit.undo', 'edit.redo', 'edit.delete'];
+
+function forBusy(nodes: MenuNode[]): MenuNode[] {
+  return nodes.map((node) => {
+    if (node.kind === 'submenu') {
+      return { ...node, items: forBusy(node.items) };
+    }
+    return node.kind === 'item' && WAITS_FOR_FILE_COMMAND.includes(node.id) ? { ...node, enabled: false } : node;
+  });
+}
+
+/** In a text field the four items are enabled, with their plain labels, also in a dialog. */
+function forTextField(nodes: MenuNode[], state: CommandState): MenuNode[] {
+  const plain: CommandState = { ...state, undoLabel: null, redoLabel: null };
+  return nodes.map((node) => {
+    if (node.kind === 'submenu') {
+      return { ...node, items: forTextField(node.items, state) };
+    }
+    if (node.kind === 'item' && isTextCommand(node.id)) {
+      return { ...node, label: commandLabel(node.id, plain, 'mac'), enabled: true };
+    }
+    return node;
+  });
+}
+
+/**
+ * Shows the macOS bar through `bar` and keeps it current. `onFailure` is called once if the bar can't be shown, after
+ * which nothing more is sent. Returns a function that stops: it removes every listener.
+ */
+export function connectNativeMenu(
+  runtime: DocumentRuntime,
+  bar: PlatformMenuBar,
+  onFailure: (error: unknown) => void,
+): () => void {
+  let stopped = false;
+  let shown: { state: CommandState; text: boolean } | null = null;
+
+  const onCommand = (id: string): void => {
+    if (stopped) {
+      return;
+    }
+    // The focus is read again: it may have moved since the menu was last updated.
+    if (isTextCommand(id) && isTextEntry(document.activeElement)) {
+      document.execCommand(TEXT_COMMANDS[id]);
+      return;
+    }
+    if (WAITS_FOR_FILE_COMMAND.includes(id) && readCommandState(runtime).busy) {
+      return;
+    }
+    // Anything else from outside is not ours to run (`runCommand` throws on an id it doesn't know).
+    if (isAppCommand(id)) {
+      runCommand(id, runtime);
+    }
+  };
+
+  const update = (text: boolean): void => {
+    if (stopped) {
+      return;
+    }
+    const state = readCommandState(runtime);
+    if (shown !== null && shown.text === text && sameState(shown.state, state)) {
+      return; // a drag notifies on every move: nothing changed that the menu shows
+    }
+    shown = { state, text };
+    const resolved = resolveMenu(MENU_BAR, 'mac', state);
+    const nodes = text ? forTextField(resolved, state) : state.busy ? forBusy(resolved) : resolved;
+    bar.show(nodes as PlatformMenuNode[], onCommand).catch((error: unknown) => {
+      if (!stopped) {
+        stopped = true;
+        stops.forEach((stop) => stop());
+        onFailure(error);
+      }
+    });
+  };
+
+  const onStateChange = (): void => update(isTextEntry(document.activeElement));
+  const onFocusIn = (event: FocusEvent): void => update(isTextEntry(event.target));
+  // During focusout the old element can still be the active one, so the new one is `relatedTarget`.
+  const onFocusOut = (event: FocusEvent): void => update(isTextEntry(event.relatedTarget));
+
+  const stops = [
+    runtime.editor.subscribe(onStateChange),
+    runtime.session.subscribe(onStateChange),
+    runtime.dialogs.subscribe(onStateChange),
+    () => document.removeEventListener('focusin', onFocusIn),
+    () => document.removeEventListener('focusout', onFocusOut),
+  ];
+  document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('focusout', onFocusOut);
+
+  onStateChange();
+  return () => {
+    stopped = true;
+    stops.forEach((stop) => stop());
+  };
+}

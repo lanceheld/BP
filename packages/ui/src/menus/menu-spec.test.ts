@@ -3,6 +3,7 @@ import { APP_COMMANDS, appCommand, isPlanned, type AppCommandId, type CommandSta
 import { SHORTCUTS, shortcutFor, type Keys } from '../commands/shortcuts';
 import type { FileCommandId } from '../document/file-shortcuts';
 import type { OsId } from '../shell/platform';
+import macMenuFixture from './mac-menu.fixture.json';
 import { MENU_BAR, resolveMenu, type MenuEntry, type MenuNode, type SystemRole } from './menu-spec';
 
 const OSES: readonly OsId[] = ['mac', 'windows', 'linux'];
@@ -24,8 +25,17 @@ const CLEAN: CommandState = {
   redoLabel: null,
   selectionCount: 0,
 };
-/** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen. */
-const MAC_SYSTEM_KEYS: readonly Keys[] = ['Mod+Q', 'Mod+H', 'Mod+Alt+H', 'Mod+M', 'Ctrl+Mod+F'];
+/** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen, Cut, Copy, Paste. */
+const MAC_SYSTEM_KEYS: readonly Keys[] = [
+  'Mod+Q',
+  'Mod+H',
+  'Mod+Alt+H',
+  'Mod+M',
+  'Ctrl+Mod+F',
+  'Mod+X',
+  'Mod+C',
+  'Mod+V',
+];
 
 const entriesOf = (entries: readonly MenuEntry[]): MenuEntry[] =>
   entries.flatMap((entry) => (entry.kind === 'submenu' ? [entry, ...entriesOf(entry.items)] : [entry]));
@@ -81,8 +91,12 @@ describe('the menu bar, as specified by #11', () => {
   });
 
   it.each(OSES)('%s: no shortcut twice', (os) => {
+    // On macOS Cut, Copy and Paste are system roles, whose keys are in MAC_SYSTEM_KEYS.
+    const replaced: readonly string[] = os === 'mac' ? ['edit.cut', 'edit.copy', 'edit.paste'] : [];
     const keys: Keys[] = [
-      ...(Object.keys(SHORTCUTS) as AppCommandId[]).flatMap((id) => shortcutFor(id, os) ?? []),
+      ...(Object.keys(SHORTCUTS) as AppCommandId[]).flatMap((id) =>
+        replaced.includes(id) ? [] : (shortcutFor(id, os) ?? []),
+      ),
       ...(os === 'mac' ? MAC_SYSTEM_KEYS : []),
     ];
     expect(keys.length).toBeGreaterThan(50);
@@ -104,10 +118,40 @@ describe('the menu bar, as specified by #11', () => {
         'services',
         'minimize',
         'fullscreen',
+        'cut',
+        'copy',
+        'paste',
       ]),
     );
     expect(roles('windows')).toEqual([]);
     expect(roles('linux')).toEqual([]);
+  });
+
+  it('has a fixture that equals the resolved macOS bar, which `cargo test` feeds to Rust (ADR 0018 §1)', () => {
+    expect(macMenuFixture).toEqual(resolveMenu(MENU_BAR, 'mac', CLEAN));
+  });
+
+  it('has Cut, Copy and Paste as system roles on macOS and as commands elsewhere (ADR 0018 §5)', () => {
+    const ids = (os: OsId) => itemsOf(resolved(os)).flatMap((node) => (node.kind === 'item' ? [node.id] : []));
+    const roles = (os: OsId) => itemsOf(resolved(os)).flatMap((node) => (node.kind === 'system' ? [node.role] : []));
+    for (const [id, role] of [
+      ['edit.cut', 'cut'],
+      ['edit.copy', 'copy'],
+      ['edit.paste', 'paste'],
+    ] as const) {
+      expect(ids('mac')).not.toContain(id);
+      expect(roles('mac')).toContain(role);
+      for (const os of ['windows', 'linux'] as const) {
+        expect(ids(os)).toContain(id);
+        expect(roles(os)).not.toContain(role);
+      }
+    }
+  });
+
+  it('has the submenus window and help, which macOS adds its window list and Search field to (ADR 0018 §2)', () => {
+    expect(resolved('mac').flatMap((n) => (n.kind === 'submenu' ? [n.id] : []))).toEqual(
+      expect.arrayContaining(['window', 'help']),
+    );
   });
 
   it('keeps the PM split: About, Preferences and Exit sit elsewhere per OS', () => {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { PlatformMenuBar } from '@bp/platform';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { Workspace } from './Workspace';
 import { createFakePlatform } from '../testing/fake-platform';
@@ -232,12 +233,47 @@ describe('Workspace', () => {
       expect(screen.getByTestId('app-menu-button')).toBeTruthy();
     });
 
-    it('is not rendered on the desktop app on mac, which has the native menu bar', () => {
-      withOs('mac');
-      render(app('tauri'));
-      expect(screen.getByTestId('workspace').getAttribute('data-os')).toBe('mac');
-      expect(screen.queryByTestId('app-menu-button')).toBeNull();
-      expect(screen.getAllByRole('tab')).toHaveLength(3);
+    describe('with a native menu bar (ADR 0018 §7)', () => {
+      const withBar = (show: PlatformMenuBar['show'], kind: 'web' | 'tauri' = 'tauri') => (
+        <App platform={{ ...createFakePlatform(), kind, menuBar: { show } }} load={() => new Promise(() => {})} />
+      );
+      const shown = () => vi.fn<PlatformMenuBar['show']>(async () => {});
+
+      it('is not rendered on mac, and the bar is shown', () => {
+        withOs('mac');
+        const show = shown();
+        render(withBar(show));
+        expect(screen.getByTestId('workspace').getAttribute('data-os')).toBe('mac');
+        expect(screen.queryByTestId('app-menu-button')).toBeNull();
+        expect(screen.getAllByRole('tab')).toHaveLength(3);
+        expect(show).toHaveBeenCalledOnce();
+      });
+
+      it.each(['windows', 'linux'])('is rendered on %s, which does not use it', (os) => {
+        withOs(os);
+        const show = shown();
+        render(withBar(show));
+        expect(screen.getByTestId('app-menu-button')).toBeTruthy();
+        expect(show).not.toHaveBeenCalled();
+      });
+
+      it('is rendered on mac when there is no bar, as in a browser', () => {
+        withOs('mac');
+        render(app('tauri'));
+        expect(screen.getByTestId('app-menu-button')).toBeTruthy();
+        cleanup();
+        render(app('web'));
+        expect(screen.getByTestId('app-menu-button')).toBeTruthy();
+      });
+
+      it('shows the hamburger and logs when the bar can not be shown', async () => {
+        withOs('mac');
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(withBar(() => Promise.reject(new Error('refused'))));
+        expect(await screen.findByTestId('app-menu-button')).toBeTruthy();
+        expect(log).toHaveBeenCalledOnce();
+        log.mockRestore();
+      });
     });
 
     it('renders no button in a bare Workspace', () => {

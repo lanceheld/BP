@@ -25,4 +25,6 @@ tauri-plugin-dialog = "=2.9.0"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [dev-dependencies]
+# Only to parse every accelerator of the menu fixture as Tauri does (ADR 0018 §2); the version in Cargo.lock.
+muda = { version = "=0.22.2", default-features = false }
 serde_json = "1"

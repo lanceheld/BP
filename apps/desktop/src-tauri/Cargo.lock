@@ -144,6 +144,7 @@ name = "bp-desktop"
 version = "0.0.0"
 dependencies = [
  "bp-fs",
+ "muda",
  "serde",
  "serde_json",
  "tauri",

@@ -5,7 +5,7 @@ import { DESKTOP_PORT } from './ports';
 // `__TAURI_INTERNALS__` records the commands the page invokes; the real window close is not exercised here.
 type Recorded = { commands: string[] };
 
-async function load(page: Page, platform: string): Promise<void> {
+async function load(page: Page, platform: string, startup = ['window_guard_close']): Promise<void> {
   await page.addInitScript((value) => {
     const commands: string[] = [];
     const invoke = async (cmd: string) => void commands.push(cmd);
@@ -15,7 +15,7 @@ async function load(page: Page, platform: string): Promise<void> {
     Object.assign(window, { commands, __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 } });
   }, platform);
   await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
-  await expect.poll(() => commands(page)).toEqual(['window_guard_close']);
+  await expect.poll(async () => [...(await commands(page))].sort()).toEqual(startup);
 }
 
 const commands = (page: Page) => page.evaluate(() => (window as unknown as Recorded).commands);
@@ -44,7 +44,8 @@ for (const [os, platform] of [
 }
 
 test('the macOS desktop app has no in-app menu, so no Exit row (Quit is native)', async ({ page }) => {
-  await load(page, 'MacIntel');
+  // On macOS the page also sends its menu bar (ADR 0018).
+  await load(page, 'MacIntel', ['menu_set', 'window_guard_close']);
   await expect(page.getByTestId('canvas')).toBeVisible();
   await expect(page.getByTestId('app-menu-button')).toHaveCount(0);
 });

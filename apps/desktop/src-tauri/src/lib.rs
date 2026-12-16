@@ -5,6 +5,7 @@
 //! covered by tests until the tauri-driver smoke test lands (#145).
 
 mod close_guard;
+mod menu;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,9 +16,9 @@ use bp_fs::{
     Grants, WriteBody, GRANT_HEADER,
 };
 use close_guard::{CloseAction, CloseGuard};
+use menu::MenuState;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
-use tauri::menu::{Menu, MenuEvent, MenuItem};
 use tauri::{
     AppHandle, CloseRequestApi, Manager, State, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
@@ -284,39 +285,6 @@ fn offer_to_close(window: Window) {
         });
 }
 
-const QUIT_ID: &str = "quit";
-
-/// Tauri's default menu with its own Quit in the app menu (ADR 0016 §5): the system's Quit ends
-/// the process without a close request, so it would drop unsaved changes.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::default(app)?;
-    if let Some(app_submenu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
-        let count = app_submenu.items()?.len();
-        app_submenu.remove_at(count.saturating_sub(1))?;
-        app_submenu.append(&MenuItem::with_id(
-            app,
-            QUIT_ID,
-            "Quit Blank Page",
-            true,
-            Some("Cmd+Q"),
-        )?)?;
-    }
-    Ok(menu)
-}
-
-fn on_menu_event(app: &AppHandle, event: MenuEvent) {
-    if event.id() == QUIT_ID {
-        match app.get_webview_window("main") {
-            // Not destroy(): this one asks first.
-            Some(window) => {
-                let _ = window.close();
-            }
-            None => app.exit(0),
-        }
-    }
-}
-
 /// Creates the windows of `tauri.conf.json`, which have `"create": false` because only the builder
 /// can follow the page's title (ADR 0016 §6).
 fn create_windows(app: &AppHandle) -> tauri::Result<()> {
@@ -335,20 +303,24 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
 
 /// Builds and runs the Tauri application.
 pub fn run() {
-    let builder = tauri::Builder::default();
-    #[cfg(target_os = "macos")]
-    let builder = builder.menu(app_menu);
-    builder
+    tauri::Builder::default()
+        // The default menu has its own Quit and no File commands: `menu` builds the bar (ADR 0018).
+        .enable_macos_default_menu(false)
         .plugin(tauri_plugin_dialog::init())
         .manage(Grants::new())
         .manage(WindowGuard(Mutex::new(CloseGuard::new())))
-        .setup(|app| Ok(create_windows(app.handle())?))
+        .manage(MenuState::default())
+        .setup(|app| {
+            // Before the window and the page exist, so that Quit works from the start.
+            menu::install_small_bar(app.handle())?;
+            Ok(create_windows(app.handle())?)
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 on_close_requested(window, api);
             }
         })
-        .on_menu_event(on_menu_event)
+        .on_menu_event(menu::on_menu_event)
         .invoke_handler(tauri::generate_handler![
             fs_open_dialog,
             fs_save_dialog,
@@ -356,7 +328,9 @@ pub fn run() {
             fs_write,
             window_guard_close,
             window_close_handled,
-            window_close
+            window_close,
+            menu::menu_set,
+            menu::menu_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Blank Page");
@@ -373,7 +347,7 @@ mod tests {
         let windows = &context.config().app.windows;
         assert_eq!(windows.len(), 1);
         assert_eq!(windows[0].title, "Blank Page");
-        assert_eq!(windows[0].label, "main"); // on_menu_event and the capability name it
+        assert_eq!(windows[0].label, "main"); // menu::on_menu_event and the capability name it
         assert!(!windows[0].create);
     }
 
@@ -385,14 +359,15 @@ mod tests {
         assert_eq!(
             capability["permissions"],
             serde_json::json!([
-                "core:default",
                 "allow-fs-open-dialog",
                 "allow-fs-save-dialog",
                 "allow-fs-read",
                 "allow-fs-write",
                 "allow-window-guard-close",
                 "allow-window-close-handled",
-                "allow-window-close"
+                "allow-window-close",
+                "allow-menu-set",
+                "allow-menu-update"
             ])
         );
     }

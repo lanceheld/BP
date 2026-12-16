@@ -9,6 +9,8 @@ fn main() {
             "window_guard_close",
             "window_close_handled",
             "window_close",
+            "menu_set",
+            "menu_update",
         ]),
     ))
     .expect("failed to run tauri-build");
