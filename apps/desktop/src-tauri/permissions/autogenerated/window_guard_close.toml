@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-guard-close"
+description = "Enables the window_guard_close command without any pre-configured scope."
+commands.allow = ["window_guard_close"]
+
+[[permission]]
+identifier = "deny-window-guard-close"
+description = "Denies the window_guard_close command without any pre-configured scope."
+commands.deny = ["window_guard_close"]

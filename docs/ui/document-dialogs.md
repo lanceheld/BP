@@ -52,7 +52,8 @@ Shown when the session calls `prompts.unsavedChanges({ name, before })` with an 
 2. What happens next, by `before`:
    - `new`: `Blank Page will then create a new document.`
    - `open`: `Blank Page will then open the file you chose.`
-   - `close`: `Blank Page will then close this document.`
+   - `close`, on the web: `Blank Page will then close this document.` (the tab stays open and shows a blank document)
+   - `close`, on the desktop (`platform.kind` is `tauri`): `Blank Page will then close.` The window closes and the app ends with it (ADR 0016 section 3).
 3. Download mode only (section 8: when `savesByDownload` is true for the document's handle): a 12/16 secondary line, `Your browser can't save over files, so Blank Page downloads a copy instead.`
 
 An untitled document uses the name `Untitled`: `“Untitled” has changes that haven't been saved...`. Pressing Save on it shows the Save dialog (Save As). The button label depends only on download mode (section 8), not on whether the document has a file.
@@ -111,6 +112,17 @@ Shown after a session result `failed`, for open, save and revert. A cancelled op
   - Paragraph 2: `If you have unsaved changes, they may not have been saved. If you can still see your work, use Save As to keep a copy before you continue.`
 - **Button:** one primary `OK`, initial focus. Enter, Space and Esc all close it. Return focus per section 1.1.
 - No technical details, error codes or stack in the dialog. The code and `detail` are logged (never `cause`, ADR 0014 "Deferred", ADR 0015 section 4).
+
+### 4.1 Native dialog: the window can't ask (desktop)
+
+Closing the desktop window shows the unsaved-changes dialog (section 2, `before: 'close'`). If the page doesn't answer within 5 seconds, because it hangs or a save is stuck, the app shows a dialog of the operating system instead ([ADR 0016](../adr/0016-window-close.md) section 1). Its text lives in Rust (`CLOSE_*` in `apps/desktop/src-tauri/src/lib.rs`), not in `strings.ts`.
+
+- **Title:** `Blank Page isn’t responding`
+- **Message:** `Blank Page is busy or isn’t responding. You can keep waiting, or close it now and lose any changes that haven’t been saved.`
+- **Buttons, in this order:** `Keep waiting` (default), `Close without saving`, `Cancel`. Only `Close without saving` closes the window, and only an exact match on its label counts. `Keep waiting` and `Cancel` are equivalent: both keep the window. Esc and closing the dialog also keep it. The next close attempt asks again.
+- **Why three buttons:** with two, Linux reports a dismissed dialog like the second button, so the destructive action can't be second. A harmless first button (the default: Return on Linux focuses it) and a harmless third (what dismissal maps to) make both Return and Esc safe. The system decides the look.
+
+On macOS, the app menu's Quit item is labeled `Quit Blank Page` (Cmd+Q). It closes the window, so an edited document gets the unsaved-changes dialog first (ADR 0016 section 5). The label is in Rust, like the dialog text above.
 
 ## 5. Error messages
 
@@ -301,7 +313,7 @@ Known weak spot: accent text on the `#e8e8e8` hover fill is 4.48:1 (just under 4
 
 Test ids: `unsaved-dialog`, `unsaved-save`, `unsaved-discard`, `unsaved-cancel`; `revert-dialog`, `revert-confirm`, `revert-cancel`; `error-dialog`, `error-dialog-ok`, `error-dialog-title`, `error-dialog-message`, `error-dialog-state`; `toast` (the live region), `doc-title`, `doc-edited-marker`. The dialogs use the roles above, so tests can also use `getByRole('alertdialog')` and button names.
 
-Strings for the catalog (#54): every quoted string in sections 2 to 5 and 8, the title format in section 9, and `Document name`.
+Strings for the catalog (#54): every quoted string in sections 2 to 5 and 8 (section 4.1's are in Rust), the title format in section 9, `Document name`, and the desktop line `Blank Page will then close.` (`UNSAVED.next.closeWindow`, shown when `platform.kind` is `tauri`; section 2).
 
 ## 14. Needs Lance to check against XD
 
@@ -319,6 +331,7 @@ Strings for the catalog (#54): every quoted string in sections 2 to 5 and 8, the
 - No `fileName` or `target` on results or prompts; the generic wording is final.
 - `PlatformFs.savesByDownload(handle)` is the download flag (needs Security review and an ARCHITECTURE.md update, per ADR 0015).
 - `displayName()` in `ui`, not shared with `sanitizeName`.
+- The native window title is a copy of `document.title` (ADR 0016 section 6).
 - The busy pill waits for #81.
 
 Still for the Engineer: `Workspace` needs an `edited` prop and the doc-title structure in section 9 (the existing unit test that expects `aria-label="Document name"` keeps passing); a `.bp-visually-hidden` utility class in `styles.css` (the UI/UX persona's scope is the theme tokens); check the `::backdrop` token and the 960px long-name layout noted above.

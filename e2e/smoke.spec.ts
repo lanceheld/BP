@@ -17,6 +17,15 @@ for (const { name, url } of entries) {
       });
       page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
+      if (name === 'desktop') {
+        // A browser has no Rust side, so this stands in for what Tauri puts in the page; it records the commands.
+        await page.addInitScript(() => {
+          const commands: string[] = [];
+          const invoke = async (cmd: string) => void commands.push(cmd);
+          Object.assign(window, { commands, __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 } });
+        });
+      }
+
       await page.goto(url);
       await expect(page).toHaveTitle('Blank Page');
 
@@ -35,6 +44,12 @@ for (const { name, url } of entries) {
       expect(box!.width).toBe(area!.width);
       expect(box!.height).toBe(area!.height);
 
+      if (name === 'desktop') {
+        // Without this call, closing the window would not ask about unsaved changes (ADR 0016).
+        expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).toEqual([
+          'window_guard_close',
+        ]);
+      }
       expect(errors).toEqual([]);
     });
   });

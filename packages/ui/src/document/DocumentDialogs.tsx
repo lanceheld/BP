@@ -32,7 +32,7 @@ interface DialogView {
 /** The dialog the runtime is asking for, if any (docs/ui/document-dialogs.md, ADR 0015 §2). */
 export function DocumentDialogs({ runtime }: { runtime: DocumentRuntime }) {
   const { dialogs, session } = runtime;
-  const { fs } = usePlatform();
+  const { fs, kind } = usePlatform();
   const request = useSyncExternalStore(dialogs.subscribe, dialogs.getState, dialogs.getState);
   const [isMac] = useState(() => currentOs() === 'mac');
   if (request === null) {
@@ -41,7 +41,7 @@ export function DocumentDialogs({ runtime }: { runtime: DocumentRuntime }) {
   return (
     <ModalDialog
       key={request.id}
-      view={viewOf(request, isMac, fs, session.getState().handle)}
+      view={viewOf(request, isMac, fs, kind === 'tauri', session.getState().handle)}
       onAnswer={(answer) => dialogs.answer(request.id, answer)}
     />
   );
@@ -51,6 +51,7 @@ function viewOf(
   request: DialogRequest,
   isMac: boolean,
   fs: PlatformFs,
+  closesWindow: boolean,
   handle: Parameters<PlatformFs['savesByDownload']>[0],
 ): DialogView {
   switch (request.kind) {
@@ -84,7 +85,9 @@ function viewOf(
             <p>
               <WithName template={UNSAVED.body} name={shortDisplayName(request.name)} />
             </p>
-            <p>{UNSAVED.next[request.before]}</p>
+            <p>
+              {request.before === 'close' && closesWindow ? UNSAVED.next.closeWindow : UNSAVED.next[request.before]}
+            </p>
             {byDownload && <p className="bp-dialog-note">{UNSAVED.downloadNote}</p>}
           </>
         ),

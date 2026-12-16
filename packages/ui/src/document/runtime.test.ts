@@ -30,12 +30,14 @@ function setup(overrides: Partial<PlatformFs> = {}, kind: PlatformKind = 'web') 
     saveFile: vi.fn<PlatformFs['saveFile']>(async (handle) => handle ?? landing),
     savesByDownload: vi.fn<PlatformFs['savesByDownload']>(() => false),
   };
-  const runtime = createDocumentRuntime({ ...createFakePlatform({ ...fs, ...overrides }), kind });
+  const closeWindow = vi.fn<() => Promise<void>>(async () => {});
+  const platform = createFakePlatform({ ...fs, ...overrides }, { close: closeWindow });
+  const runtime = createDocumentRuntime({ ...platform, kind });
   const edit = () => insertArtboard(runtime.editor);
   const dialog = () => runtime.dialogs.getState();
   const answer = (value: Parameters<typeof runtime.dialogs.answer>[1]) =>
     runtime.dialogs.answer(dialog()?.id as number, value);
-  return { runtime, fs, landing, edit, dialog, answer };
+  return { runtime, fs, closeWindow, landing, edit, dialog, answer };
 }
 
 describe('run', () => {
@@ -215,6 +217,148 @@ describe('run', () => {
       expect(runtime.session.getState().busy).toBeNull();
     },
   );
+});
+
+describe('closing the window', () => {
+  it('follows a clean Close', async () => {
+    const { runtime, closeWindow } = setup();
+    await runtime.run('file.close');
+    expect(closeWindow).toHaveBeenCalledOnce();
+  });
+
+  it.each(['discard', 'save'] as const)('follows Close answered with %s, once the document is safe', async (choice) => {
+    const { runtime, fs, closeWindow, edit, answer } = setup();
+    edit();
+    closeWindow.mockImplementation(async () => {
+      expect(runtime.session.getState()).toMatchObject({ edited: false, busy: null });
+    });
+
+    const closing = runtime.run('file.close');
+    expect(closeWindow).not.toHaveBeenCalled();
+    answer(choice);
+    await closing;
+
+    expect(fs.saveFile).toHaveBeenCalledTimes(choice === 'save' ? 1 : 0);
+    expect(closeWindow).toHaveBeenCalledOnce();
+    expect(runtime.dialogs.getState()).toBeNull();
+  });
+
+  it.each<[string, 'cancel' | 'save', PlatformFs['saveFile']]>([
+    ['Cancel', 'cancel', async () => null],
+    ['a cancelled Save As', 'save', async () => null],
+    ['a failed save', 'save', () => Promise.reject(diskFull())],
+    ['a bug', 'save', () => Promise.reject(new TypeError('boom'))],
+  ])('never follows %s', async (_label, choice, saveFile) => {
+    const { runtime, closeWindow, edit, answer } = setup({ saveFile });
+    edit();
+    const before = runtime.editor.getState().document;
+
+    const closing = runtime.run('file.close');
+    answer(choice);
+    await closing;
+
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(runtime.editor.getState().document).toBe(before);
+    expect(runtime.session.getState().edited).toBe(true);
+  });
+
+  it('never follows another command, or a Close refused while one runs', async () => {
+    let finish: (handle: FileHandle | null) => void = () => {};
+    const { runtime, closeWindow, edit, answer } = setup({
+      openFile: () => new Promise((resolve) => (finish = resolve)),
+    });
+    const opening = runtime.run('file.open');
+    await runtime.run('file.close'); // refused
+    finish(file('Landing.bp'));
+    await opening;
+    edit();
+    const reverting = runtime.run('file.revert');
+    answer('revert');
+    await reverting;
+    for (const id of ['file.save', 'file.saveAs', 'file.new'] as const) {
+      await runtime.run(id);
+    }
+    expect(runtime.session.getState()).toMatchObject({ name: 'Untitled', edited: false });
+    expect(closeWindow).not.toHaveBeenCalled();
+  });
+
+  it('shows the internal error when the window cannot close', async () => {
+    const { runtime, closeWindow, dialog } = setup();
+    closeWindow.mockRejectedValue('no such window');
+    await runtime.run('file.close');
+    expect(dialog()).toMatchObject({ kind: 'error', title: 'Something went wrong' });
+    expect(log).toHaveBeenCalledExactlyOnceWith('Blank Page: file.close failed unexpectedly.', 'no such window');
+  });
+});
+
+describe('closeRequested', () => {
+  /** Whether `promise` has settled, once every other promise that can has. */
+  const settled = async (promise: Promise<void>): Promise<boolean> => {
+    let done = false;
+    void promise.then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve));
+    return done;
+  };
+
+  it('closes a clean, idle window', async () => {
+    const { runtime, closeWindow } = setup();
+    await runtime.closeRequested();
+    await vi.waitFor(() => expect(closeWindow).toHaveBeenCalledOnce());
+    expect(runtime.dialogs.getState()).toBeNull();
+  });
+
+  it('resolves while the prompt shows; another request then adds nothing', async () => {
+    const { runtime, closeWindow, edit, dialog, answer } = setup();
+    edit();
+
+    await runtime.closeRequested();
+    const prompt = dialog();
+    expect(prompt).toMatchObject({ kind: 'unsaved', before: 'close' });
+
+    await runtime.closeRequested();
+    expect(dialog()).toBe(prompt);
+
+    answer('cancel');
+    await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+    expect(dialog()).toBeNull();
+    expect(closeWindow).not.toHaveBeenCalled();
+
+    await runtime.closeRequested(); // asks again
+    answer('discard');
+    await vi.waitFor(() => expect(closeWindow).toHaveBeenCalledOnce());
+  });
+
+  it('is ignored while an error dialog is open', async () => {
+    const { runtime, closeWindow, dialog } = setup({ openFile: () => Promise.reject(diskFull()) });
+    await runtime.run('file.open');
+    const error = dialog();
+
+    await runtime.closeRequested();
+
+    expect(dialog()).toBe(error);
+    expect(closeWindow).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ends', null],
+    ['fails', diskFull()],
+  ])('during a save it stays pending until the save %s, and the window stays', async (_label, failure) => {
+    let end = () => {};
+    const { runtime, closeWindow, edit } = setup({
+      saveFile: (handle) =>
+        new Promise((resolve, reject) => (end = () => (failure ? reject(failure) : resolve(handle ?? file('a.bp'))))),
+    });
+    edit();
+    const saving = runtime.run('file.save');
+
+    const request = runtime.closeRequested();
+    expect(await settled(request)).toBe(false);
+    end();
+    expect(await settled(request)).toBe(true);
+    await saving;
+
+    expect(closeWindow).not.toHaveBeenCalled();
+  });
 });
 
 describe('status', () => {

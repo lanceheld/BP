@@ -129,6 +129,11 @@ export interface Platform {
       read(docId: string): Promise<Uint8Array>;
     };
   };
+  window: {
+    // Final: ADR 0016. On the web both do nothing; `beforeunload` protects the tab.
+    onCloseRequested(listener: () => Promise<void>): () => void; // the window stays open; resolve once the user has been asked
+    close(): Promise<void>; // without asking
+  };
   menus: {
     // The menu spec (#11) is data; Tauri builds a native menu bar, the web build renders it in DOM.
     install(spec: MenuSpec, onCommand: (commandId: string) => void): void;
@@ -149,13 +154,14 @@ export interface Platform {
 | ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
 | Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                                      |
+| Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)   | `beforeunload`                                                                                    |
 | Menus               | Native menu bar                                                                          | DOM menu bar rendered from the same spec                                                          |
 | Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                           |
 | Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                                       |
 
 **Document session.** New, Open, Save, Save As, Revert and Close live in `packages/ui/src/document/session.ts`, a headless module that joins the editor (`commands`), the codec (`io`) and `platform.fs` ([ADR 0014](adr/0014-web-fs-document-session.md)). It owns the file handle, the resource bytes and the unsaved-changes decision. Its prompts are DOM dialogs in `ui`, so `Platform` has no dialogs member; `window.confirm` doesn't work in the desktop webview.
 
-`runtime.ts` next to it creates the editor, the session and the dialog controller once per app, and runs the file commands (`file.new`, `file.open`, …) for shortcuts and, later, menus: it shows failures and reports finished downloads ([ADR 0015](adr/0015-document-ui-wiring.md)). `App` connects it to the window: the document name and edited marker, the tab title, the shortcuts and `beforeunload`. All of these read the session's `edited`, never the editor's `dirty`.
+`runtime.ts` next to it creates the editor, the session and the dialog controller once per app, and runs the file commands (`file.new`, `file.open`, …) for shortcuts and, later, menus: it shows failures and reports finished downloads ([ADR 0015](adr/0015-document-ui-wiring.md)). `App` connects it to the window: the document name and edited marker, the tab title, the shortcuts and `beforeunload`. All of these read the session's `edited`, never the editor's `dirty`. On desktop, closing the window runs `file.close`, and `file.close` closes the window once the document is safe; Rust copies the tab title to the window ([ADR 0016](adr/0016-window-close.md)).
 
 Everything is local; neither implementation talks to a server. Security reviews every change to this package (#63).
 

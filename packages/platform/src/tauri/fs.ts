@@ -1,4 +1,4 @@
-// The only `@tauri-apps/api` import in the repo (enforced by .oxlintrc.json). ADR 0013 §3.
+// Only this folder imports `@tauri-apps/api` (enforced by .oxlintrc.json). ADR 0013 §3.
 import { invoke as coreInvoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core';
 import {
   isPlatformFsErrorCode,
