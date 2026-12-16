@@ -1,45 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { samplePng } from './pixels';
-import { WEB_PORT } from './ports';
+import type { Interaction } from '../packages/model/src/index';
+import { artboard, fixtureJson, rect } from './support/doc';
+import { hooks, type Point } from './support/hooks';
+import { color as colorAt, near, open as openPage, pageErrors, select, setViewport, viewOptions } from './support/page';
 
 // Prototype wires in the overlay (ADR 0010, slice 3e). Assertions use the wires the hook reports plus pixel probes at
 // positions derived from the document. Hook state is read after `whenIdle()` and polled, never read straight after a
 // change (the WebKit race from #121).
-interface Point {
-  x: number;
-  y: number;
-}
-interface Wire {
-  source: string;
-  destination: string;
-  action: 'transition' | 'autoAnimate' | 'overlay' | 'scrollTo';
-  start: Point;
-  end: Point;
-  selected: boolean;
-}
 type Mode = 'off' | 'selection' | 'all';
-type Hooks = {
-  loadDocument(json: string): void;
-  setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
-  whenIdle(): Promise<void>;
-  setOverlayState(state: { selection: string[]; hoverId: string | null }): void;
-  setViewOptions(options: { prototypeWires?: Mode }): void;
-  overlayWires(): Wire[];
-  hitTestOverlay(x: number, y: number): string | null;
-  backendKind(): string;
-};
 
-const URL_DEFAULT = `http://127.0.0.1:${WEB_PORT}/`;
-const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
 const WIRE_COLOR = [0x14, 0x73, 0xe6];
 const PASTEBOARD = [0xe5, 0xe5, 0xe5];
-const TOLERANCE = 3;
-
-const base = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', import.meta.url), 'utf8')) as {
-  nodes: Record<string, Record<string, unknown>>;
-  [k: string]: unknown;
-};
 
 // Artboard `a` at page (100, 100) and `b` at (700, 100), both 400 x 300, side by side with a pasteboard gap between.
 //   `button` in `a` at local (300, 100) 80 x 40: right-edge midpoint (480, 220); transition -> `b`.
@@ -51,117 +22,49 @@ const TIP = { x: 700, y: 140 };
 const MID = { x: 586, y: 180 };
 const INSIDE_ARROW = { x: 697, y: 140 };
 
-function interaction(id: string, action: Record<string, unknown>): Record<string, unknown> {
+function interaction(id: string, action: Interaction['action']): Interaction {
   return { id, trigger: { type: 'tap' }, action };
 }
 
 function makeDoc(): string {
-  const solid = base.nodes.solid as Record<string, unknown>;
-  const board = base.nodes.board as Record<string, unknown>;
-  const shape = (id: string, x: number, y: number, w: number, h: number, extra: Record<string, unknown> = {}) => ({
-    ...solid,
-    id,
-    name: id,
-    transform: [1, 0, 0, 1, x, y],
-    width: w,
-    height: h,
-    ...extra,
-  });
-  const artboard = (id: string, x: number, children: string[]) => ({
-    ...board,
-    id,
-    name: id,
-    children,
-    strokes: [],
-    width: 400,
-    height: 300,
-    transform: [1, 0, 0, 1, x, 100],
-  });
-  const nodes = {
-    a: artboard('a', 100, ['button', 'link2']),
-    b: artboard('b', 700, ['target']),
-    button: shape('button', 300, 100, 80, 40, {
-      interactions: [
-        interaction('i1', {
-          type: 'transition',
-          destinationId: 'b',
-          animation: 'dissolve',
-          easing: 'linear',
-          duration: 0.3,
-        }),
-      ],
-    }),
-    link2: shape('link2', 300, 200, 80, 40, {
-      interactions: [interaction('i2', { type: 'scrollTo', destinationId: 'target' })],
-    }),
-    target: shape('target', 50, 150, 100, 100),
-  };
-  return JSON.stringify({
-    ...base,
-    nodes,
+  return fixtureJson({
+    roots: ['a', 'b'],
     pages: [{ id: 'page1', name: 'Page 1', children: ['a', 'b'], guides: [] }],
+    nodes: [
+      artboard('a', 100, 100, 400, 300, ['button', 'link2'], { name: 'a' }),
+      artboard('b', 700, 100, 400, 300, ['target'], { name: 'b' }),
+      rect('button', 300, 100, 80, 40, {
+        interactions: [
+          interaction('i1', {
+            type: 'transition',
+            destinationId: 'b',
+            animation: 'dissolve',
+            easing: 'linear',
+            duration: 0.3,
+          }),
+        ],
+      }),
+      rect('link2', 300, 200, 80, 40, {
+        interactions: [interaction('i2', { type: 'scrollTo', destinationId: 'target' })],
+      }),
+      rect('target', 50, 150, 100, 100),
+    ],
   });
 }
 
-const pageErrors = new WeakMap<Page, string[]>();
-const hooks = <R>(page: Page, fn: (h: Hooks) => R | Promise<R>) =>
-  page.evaluate(`(${fn.toString()})(window.__bpTest)`) as Promise<R>;
+const open = (page: Page, renderer: 'default' | 'software') => openPage(page, { renderer, doc: makeDoc() });
 
-async function open(page: Page, url: string): Promise<string> {
-  const errors: string[] = [];
-  pageErrors.set(page, errors);
-  page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
-  page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto(url);
-  await page.waitForFunction(
-    () => Boolean((window as unknown as { __bpTest?: Hooks }).__bpTest?.backendKind()),
-    undefined,
-    { timeout: 30_000 },
-  );
-  await page.evaluate(
-    ({ doc }) => {
-      const h = (window as unknown as { __bpTest: Hooks }).__bpTest;
-      h.loadDocument(doc);
-      h.setViewport({ zoom: 1, panX: 0, panY: 0 });
-    },
-    { doc: makeDoc() },
-  );
-  await idle(page);
-  return hooks(page, (h) => h.backendKind());
-}
+const wiresMode = (page: Page, prototypeWires: Mode) => viewOptions(page, { prototypeWires });
 
-const idle = (page: Page) => page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.whenIdle());
-
-async function wiresMode(page: Page, prototypeWires: Mode): Promise<void> {
-  await page.evaluate((o) => (window as unknown as { __bpTest: Hooks }).__bpTest.setViewOptions(o), { prototypeWires });
-  await idle(page);
-}
-
-async function select(page: Page, selection: string[]): Promise<void> {
-  await page.evaluate((state) => (window as unknown as { __bpTest: Hooks }).__bpTest.setOverlayState(state), {
-    selection,
-    hoverId: null,
-  });
-  await idle(page);
-}
-
-const wires = (page: Page) => page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayWires());
-
-function near(got: number[] | undefined, want: number[]): boolean {
-  return (got ?? []).length === 3 && (got as number[]).every((v, i) => Math.abs(v - (want[i] as number)) <= TOLERANCE);
-}
+const wires = (page: Page) => hooks(page, (h) => h.overlayWires());
 
 /** Probes one device pixel at CSS px (x, y), floored to the device grid. */
-async function color(page: Page, dpr: number, p: Point): Promise<number[]> {
-  const png = await page.getByTestId('canvas').screenshot();
-  const [c] = await samplePng(page, png, [{ x: Math.floor(p.x * dpr), y: Math.floor(p.y * dpr) }]);
-  return c as number[];
-}
+const color = (page: Page, dpr: number, p: Point) => colorAt(page, dpr, p.x, p.y);
 
 for (const dpr of [1, 2]) {
-  for (const [label, url] of [
-    ['default backend', URL_DEFAULT],
-    ['forced software renderer', URL_SOFTWARE],
+  for (const [label, renderer] of [
+    ['default backend', 'default'],
+    ['forced software renderer', 'software'],
   ] as const) {
     test.describe(`prototype wires at ${dpr}x (${label})`, () => {
       test.use({ deviceScaleFactor: dpr });
@@ -170,8 +73,8 @@ for (const dpr of [1, 2]) {
         page,
         browserName,
       }) => {
-        const kind = await open(page, url);
-        if (url === URL_SOFTWARE) {
+        const kind = await open(page, renderer);
+        if (renderer === 'software') {
           expect(kind).toBe('software');
         } else if (browserName === 'chromium') {
           expect(kind).toBe('webgl');
@@ -197,7 +100,7 @@ for (const dpr of [1, 2]) {
       test("'selection': the selected button's wire ends on the destination's left edge, with WIRE_COLOR in the arrowhead", async ({
         page,
       }) => {
-        await open(page, url);
+        await open(page, renderer);
         await wiresMode(page, 'selection');
         // Nothing selected: no wires.
         expect(await wires(page)).toEqual([]);
@@ -228,7 +131,7 @@ for (const dpr of [1, 2]) {
       });
 
       test("'all': lists both wires, the selected one in selected style", async ({ page }) => {
-        await open(page, url);
+        await open(page, renderer);
         await wiresMode(page, 'all');
         await expect.poll(async () => (await wires(page)).length).toBe(2);
         const list = await wires(page);
@@ -262,7 +165,7 @@ for (const dpr of [1, 2]) {
       });
 
       test('wires follow the viewport and are never hit by the overlay hit test', async ({ page }) => {
-        await open(page, url);
+        await open(page, renderer);
         await wiresMode(page, 'all');
         await select(page, ['button']);
         await expect.poll(async () => (await wires(page)).length).toBe(2);
@@ -272,10 +175,7 @@ for (const dpr of [1, 2]) {
         expect(await hooks(page, (h) => h.hitTestOverlay(600, 300))).toBeNull();
 
         // Pan by (50, 20): the wire moves with the document.
-        await page.evaluate(() =>
-          (window as unknown as { __bpTest: Hooks }).__bpTest.setViewport({ zoom: 1, panX: 50, panY: 20 }),
-        );
-        await idle(page);
+        await setViewport(page, { zoom: 1, panX: 50, panY: 20 });
         await expect.poll(async () => (await wires(page))[0]?.end).toEqual({ x: TIP.x + 50, y: TIP.y + 20 });
         expect(near(await color(page, dpr, { x: INSIDE_ARROW.x + 50, y: INSIDE_ARROW.y + 20 }), WIRE_COLOR)).toBe(true);
         expect(await hooks(page, (h) => h.hitTestOverlay(636, 200))).toBeNull();
@@ -283,7 +183,7 @@ for (const dpr of [1, 2]) {
       });
 
       test('screenshot of wires', async ({ page }) => {
-        await open(page, url);
+        await open(page, renderer);
         await wiresMode(page, 'all');
         await select(page, ['button']);
         await expect.poll(async () => (await wires(page)).length).toBe(2);

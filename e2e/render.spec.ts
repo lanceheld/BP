@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { samplePng } from './pixels';
-import { WEB_PORT } from './ports';
+import { open, pageErrors } from './support/page';
 
 // Pixel-sampling gate for the CanvasKit renderer (ADR 0005 §7). The fixture and the points to check live in
 // e2e/fixtures; packages/render draws the same fixture on a CPU surface in Vitest.
@@ -12,57 +12,9 @@ const spec = JSON.parse(readFileSync(new URL('./fixtures/render-basic.samples.js
   samples: { name: string; x: number; y: number; rgb: number[] }[];
 };
 
-// Mirrors packages/ui/src/canvas/test-hooks.ts, which only exists in `--mode e2e` builds.
-declare global {
-  interface Window {
-    __bpTest?: {
-      loadDocument(json: string): void;
-      setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
-      whenIdle(): Promise<void>;
-      overlayTitles(): {
-        id: string;
-        text: string;
-        x: number;
-        baseline: number;
-        width: number;
-        box: { x: number; y: number; width: number; height: number };
-      }[];
-      hitTestOverlay(x: number, y: number): string | null;
-      backendKind(): string;
-      backendNote(): string;
-      readPixel(x: number, y: number): number[] | null;
-      renderAndRead(x: number, y: number): number[] | null;
-      loseContext(): Promise<void>;
-    };
-  }
-}
-
-const URL_DEFAULT = `http://127.0.0.1:${WEB_PORT}/`;
-const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
-
-const pageErrors = new WeakMap<Page, string[]>();
-
-async function open(page: Page, url: string): Promise<string> {
-  const errors: string[] = [];
-  pageErrors.set(page, errors);
-  page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
-  page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto(url);
-  // The hooks appear once CanvasKit has loaded and the renderer exists.
-  await page.waitForFunction(() => Boolean(window.__bpTest?.backendKind()), undefined, { timeout: 30_000 });
-  await page.evaluate(
-    ({ json, viewport }) => {
-      window.__bpTest?.loadDocument(json);
-      window.__bpTest?.setViewport(viewport);
-    },
-    { json: fixture, viewport: spec.viewport },
-  );
-  const kind = await page.evaluate(() => window.__bpTest?.backendKind() ?? '');
-  const note = await page.evaluate(() => window.__bpTest?.backendNote() ?? '');
-  test.info().annotations.push({ type: 'backend', description: note === '' ? kind : `${kind} (${note})` });
-  console.log(`backend: ${kind} ${note}`);
-  return kind;
-}
+/** Opens the fixture at its viewport. `renderer` is the backend choice; resolves to the backend kind. */
+const openFixture = (page: Page, renderer: 'default' | 'software') =>
+  open(page, { renderer, doc: fixture, viewport: spec.viewport, settle: false });
 
 async function expectSamples(page: Page, dpr: number): Promise<void> {
   await page.evaluate(() => window.__bpTest?.whenIdle());
@@ -142,7 +94,7 @@ for (const dpr of [1, 2]) {
     test.use({ deviceScaleFactor: dpr });
 
     test('draws the fixture (default backend)', async ({ page, browserName }) => {
-      const kind = await open(page, URL_DEFAULT);
+      const kind = await openFixture(page, 'default');
       if (browserName === 'chromium') {
         expect(kind).toBe('webgl');
       }
@@ -150,22 +102,22 @@ for (const dpr of [1, 2]) {
     });
 
     test('draws the fixture (forced software renderer)', async ({ page }) => {
-      expect(await open(page, URL_SOFTWARE)).toBe('software');
+      expect(await openFixture(page, 'software')).toBe('software');
       await expectSamples(page, dpr);
     });
 
     test('draws the artboard title (default backend)', async ({ page }) => {
-      await open(page, URL_DEFAULT);
+      await openFixture(page, 'default');
       await expectTitle(page, dpr);
     });
 
     test('draws the artboard title (forced software renderer)', async ({ page }) => {
-      expect(await open(page, URL_SOFTWARE)).toBe('software');
+      expect(await openFixture(page, 'software')).toBe('software');
       await expectTitle(page, dpr);
     });
 
     test('sizes the canvas buffer to the CSS size times the pixel ratio', async ({ page }) => {
-      await open(page, URL_DEFAULT);
+      await openFixture(page, 'default');
       const sizes = async () =>
         page.getByTestId('canvas').evaluate((el: HTMLCanvasElement) => ({
           css: [el.clientWidth, el.clientHeight],
@@ -182,7 +134,7 @@ for (const dpr of [1, 2]) {
     });
 
     test('recovers from a lost WebGL context', async ({ page }) => {
-      const kind = await open(page, URL_DEFAULT);
+      const kind = await openFixture(page, 'default');
       test.skip(kind !== 'webgl', 'no WebGL context to lose');
       await expectSamples(page, dpr);
       await page.evaluate(() => window.__bpTest?.loseContext());

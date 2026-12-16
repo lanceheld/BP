@@ -93,4 +93,5 @@ Don't guess. Label the issue or PR `needs-human`, explain the question in a comm
 - **Commands** (available once the monorepo scaffold, #3, lands):
   - `pnpm lint && pnpm typecheck && pnpm test` before every PR
   - `pnpm e2e` for the Playwright tests, run against the web and desktop builds in Chromium, WebKit and Firefox. A fresh checkout needs `pnpm exec playwright install` once first (add `--with-deps` on Linux if system packages are missing)
+- **E2E helpers:** specs share `e2e/support/`: `open` (loads the web build, waits for the hooks, loads a fixture document and viewport, collects page errors), `hooks` (typed from the real `BpTestHooks`, so a hook change fails `pnpm typecheck`), `probe` / `near` / `color` (pixel checks), `docToPage` / `drag` (document coordinates to real mouse events) and `fixtureJson` with `artboard` / `rect` (documents built over the `@bp/model` factories). Use them instead of redeclaring the hook types or hand-building JSON in a spec; `e2e/support.spec.ts` tests them.
 - **Secrets:** never commit secrets, credentials or signing keys.

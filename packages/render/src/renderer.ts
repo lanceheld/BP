@@ -175,6 +175,11 @@ export class Renderer {
     return this.view;
   }
 
+  /** The current pan and zoom. */
+  get currentViewport(): Viewport {
+    return this.viewport;
+  }
+
   setViewport(viewport: Viewport): void {
     const v = this.viewport;
     if (v.zoom === viewport.zoom && v.panX === viewport.panX && v.panY === viewport.panY) {
