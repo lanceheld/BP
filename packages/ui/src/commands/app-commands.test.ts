@@ -1,6 +1,6 @@
 import { writeBp } from '@bp/io';
 import { createDocument } from '@bp/model';
-import type { FileHandle, PlatformFs } from '@bp/platform';
+import type { FileHandle, PlatformFs, PlatformWindow } from '@bp/platform';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileCommandId } from '../document/file-shortcuts';
 import { createDocumentRuntime } from '../document/runtime';
@@ -30,10 +30,11 @@ function setup(overrides: Partial<PlatformFs> = {}) {
     saveFile: vi.fn<PlatformFs['saveFile']>(async (handle) => handle ?? landing),
     savesByDownload: vi.fn<PlatformFs['savesByDownload']>(() => false),
   };
-  const runtime = createDocumentRuntime(createFakePlatform({ ...fs, ...overrides }));
+  const close = vi.fn<PlatformWindow['close']>(async () => {});
+  const runtime = createDocumentRuntime(createFakePlatform({ ...fs, ...overrides }, { close }));
   const edit = () => insertArtboard(runtime.editor);
   const move = () => runtime.editor.dispatch('node.move', { ids: ['a'], dx: 1, dy: 0 });
-  return { runtime, fs, edit, move };
+  return { runtime, fs, close, edit, move };
 }
 
 const CLEAN: CommandState = {
@@ -53,13 +54,14 @@ const BUILT: readonly AppCommandId[] = [
   'file.saveAs',
   'file.revert',
   'file.close',
+  'app.exit',
   'edit.undo',
   'edit.redo',
   'edit.delete',
 ];
 
 describe('APP_COMMANDS', () => {
-  it('builds exactly the file, undo, redo and delete commands; the rest are planned with an issue', () => {
+  it('builds exactly the file, Exit, undo, redo and delete commands; the rest are planned with an issue', () => {
     const ids = Object.keys(APP_COMMANDS) as AppCommandId[];
     const wrong = ids.filter((id) => {
       const command = appCommand(id);
@@ -78,8 +80,7 @@ describe('APP_COMMANDS', () => {
     expect(resolveLabel('Save', CLEAN, 'other')).toBe('Save');
   });
 
-  it('plans Exit, the panel toggles and Design Mode for #11 (Exit waits for the window close of #153)', () => {
-    expect(appCommand('app.exit')).toMatchObject({ planned: 11 });
+  it('plans the panel toggles and Design Mode for #11', () => {
     expect(appCommand('view.panel.layers')).toMatchObject({ planned: 11 });
     expect(appCommand('view.mode.design')).toMatchObject({ planned: 11 });
   });
@@ -88,17 +89,21 @@ describe('APP_COMMANDS', () => {
 describe('isEnabled', () => {
   // [name, state, enabled commands among the built ones]
   it.each<[string, Partial<CommandState>, AppCommandId[]]>([
-    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close']],
+    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit']],
     [
       'edited, with a file',
       { canRevert: true, canUndo: true },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.revert', 'file.close', 'edit.undo'],
+      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.revert', 'file.close', 'app.exit', 'edit.undo'],
     ],
-    ['with redo', { canRedo: true }, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'edit.redo']],
+    [
+      'with redo',
+      { canRedo: true },
+      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.redo'],
+    ],
     [
       'with a selection',
       { selectionCount: 2 },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'edit.delete'],
+      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.delete'],
     ],
     [
       'busy: file commands off, editing not',
@@ -213,6 +218,42 @@ describe('runCommand on a real runtime', () => {
     }
   });
 
+  it('Exit on a clean document closes the window, without a prompt', async () => {
+    const { runtime, close } = setup();
+
+    expect(runCommand('app.exit', runtime)).toBe(true);
+
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(runtime.dialogs.getState()).toBeNull();
+  });
+
+  it('Exit on an edited document asks first: Cancel keeps the window, Discard closes it', async () => {
+    const { runtime, close, edit } = setup();
+    edit();
+
+    expect(runCommand('app.exit', runtime)).toBe(true);
+    expect(runtime.dialogs.getState()).toMatchObject({ kind: 'unsaved', before: 'close' });
+    runtime.dialogs.answer(runtime.dialogs.getState()?.id as number, 'cancel');
+    await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+    expect(close).not.toHaveBeenCalled();
+    expect(runtime.session.getState().edited).toBe(true);
+
+    expect(runCommand('app.exit', runtime)).toBe(true);
+    runtime.dialogs.answer(runtime.dialogs.getState()?.id as number, 'discard');
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+  });
+
+  it('Exit does nothing while a file command runs', async () => {
+    let finish: (handle: FileHandle | null) => void = () => {};
+    const { runtime, close } = setup({ openFile: () => new Promise((resolve) => (finish = resolve)) });
+    runCommand('file.open', runtime);
+
+    expect(runCommand('app.exit', runtime)).toBe(false);
+    finish(null);
+    await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it('Undo and Redo go through the editor', () => {
     const { runtime, edit, move } = setup();
     edit();
@@ -280,7 +321,7 @@ describe('runCommand on a real runtime', () => {
     runtime.editor.setSelection({ ids: [] });
 
     expect(runCommand('edit.copy', runtime)).toBe(false);
-    expect(runCommand('app.exit', runtime)).toBe(false);
+    expect(runCommand('view.panel.layers', runtime)).toBe(false);
     expect(fs.openFile).not.toHaveBeenCalled();
   });
 

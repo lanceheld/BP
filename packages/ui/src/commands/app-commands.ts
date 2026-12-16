@@ -47,13 +47,16 @@ const fileCommand = (
 });
 
 export const APP_COMMANDS = {
-  // Built in slice 11a.
+  // Built in slice 11a (Exit is slice 11b, #160).
   'file.new': fileCommand('file.new', 'New'),
   'file.open': fileCommand('file.open', 'Open…'),
   'file.save': fileCommand('file.save', 'Save'),
   'file.saveAs': fileCommand('file.saveAs', 'Save As…'),
   'file.revert': fileCommand('file.revert', 'Revert to Saved', (s) => !s.busy && s.canRevert),
   'file.close': fileCommand('file.close', 'Close'),
+  // Exit is Close under another name: the same prompt for unsaved changes, then `Platform.window.close` (ADR 0016). The menu
+  // lists it on desktop Windows and Linux only; on the web `file.close` just clears the document. Alt+F4 is a hint only.
+  'app.exit': fileCommand('file.close', 'Exit'),
   'edit.undo': {
     label: (s) => (s.undoLabel === null ? 'Undo' : `Undo ${s.undoLabel}`),
     enabled: (s) => s.canUndo,
@@ -82,8 +85,6 @@ export const APP_COMMANDS = {
   // Planned. Labels are the PM's; "A / B" labels follow the state once built.
   'app.about': todo('About Blank Page', 61),
   'app.preferences': todo('Preferences…', 41),
-  // Runs `file.close` on desktop once PR #153 (Platform.window.close) is in; kept open for that.
-  'app.exit': todo('Exit', 11),
 
   'file.clearRecent': todo('Clear Recent', 9),
   'file.import': todo('Import…', 27),

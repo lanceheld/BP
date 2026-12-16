@@ -1,0 +1,50 @@
+import { expect, test, type Page } from '@playwright/test';
+import { DESKTOP_PORT } from './ports';
+
+// Exit in the desktop build (issue #160; docs/ui/app-menu.md section 11). A browser has no Rust side, so a stand-in for
+// `__TAURI_INTERNALS__` records the commands the page invokes; the real window close is not exercised here.
+type Recorded = { commands: string[] };
+
+async function load(page: Page, platform: string): Promise<void> {
+  await page.addInitScript((value) => {
+    const commands: string[] = [];
+    const invoke = async (cmd: string) => void commands.push(cmd);
+    // Detection reads userAgentData first (Chromium), then platform, so hide the first to pick the OS under test.
+    Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
+    Object.defineProperty(navigator, 'platform', { get: () => value });
+    Object.assign(window, { commands, __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 } });
+  }, platform);
+  await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
+  await expect.poll(() => commands(page)).toEqual(['window_guard_close']);
+}
+
+const commands = (page: Page) => page.evaluate(() => (window as unknown as Recorded).commands);
+
+for (const [os, platform] of [
+  ['Windows', 'Win32'],
+  ['Linux', 'Linux x86_64'],
+] as const) {
+  test(`Exit in the ${os} desktop menu closes the window`, async ({ page }) => {
+    await load(page, platform);
+    await page.getByTestId('app-menu-button').click();
+    await page.getByTestId('app-menu-item-file').click();
+    const exit = page.getByTestId('app-menu-item-app.exit');
+    await expect(exit).toBeVisible();
+    await expect(exit).toHaveText(/Exit/);
+    await expect(exit).toHaveText(/Alt\+F4/);
+    await expect(exit).not.toHaveAttribute('aria-disabled', 'true');
+
+    await exit.click();
+
+    // A clean document: no prompt, straight to the window close.
+    await expect.poll(() => commands(page)).toEqual(['window_guard_close', 'window_close']);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('app-menu-panel-root')).toHaveCount(0);
+  });
+}
+
+test('the macOS desktop app has no in-app menu, so no Exit row (Quit is native)', async ({ page }) => {
+  await load(page, 'MacIntel');
+  await expect(page.getByTestId('canvas')).toBeVisible();
+  await expect(page.getByTestId('app-menu-button')).toHaveCount(0);
+});
