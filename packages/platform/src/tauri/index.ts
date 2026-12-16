@@ -7,5 +7,5 @@ export { createTauriWindow, type CreateChannel } from './window';
 
 /** The desktop platform. `invoke` is injectable for tests. */
 export function createTauriPlatform(invoke?: Invoke): Platform {
-  return { kind: 'tauri', fs: createTauriFs(invoke), window: createTauriWindow(invoke) };
+  return { kind: 'tauri', fs: createTauriFs(invoke), window: createTauriWindow(invoke), menuBar: null };
 }

@@ -9,12 +9,9 @@ import {
   type CommandState,
   type PerOs,
 } from '../commands/app-commands';
-import { shortcutFor, type Keys } from '../commands/shortcuts';
+import type { MenuNode as PlatformMenuNode, SystemRole } from '@bp/platform';
+import { shortcutFor } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
-
-/** Items that the macOS shell supplies, with their labels and keys. */
-export type SystemRole =
-  'services' | 'hide' | 'hideOthers' | 'showAll' | 'quit' | 'minimize' | 'zoom' | 'fullscreen' | 'bringAllToFront';
 
 /** `host: 'desktop'` is for an entry the web build omits (Exit): a difference by host, not by state. */
 export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
@@ -24,11 +21,8 @@ export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
   | { kind: 'system'; role: SystemRole }
 );
 
-export type MenuNode =
-  | { kind: 'item'; id: AppCommandId; label: string; keys: Keys | null; enabled: boolean; checked: boolean | null }
-  | { kind: 'submenu'; id: string; label: string; items: MenuNode[] }
-  | { kind: 'separator' }
-  | { kind: 'system'; role: SystemRole };
+export type MenuNode = PlatformMenuNode<AppCommandId>;
+export type { SystemRole };
 
 const cmd = (id: AppCommandId, os?: 'mac' | 'other', host?: 'desktop'): MenuEntry => ({
   kind: 'command',
@@ -91,9 +85,13 @@ export const MENU_BAR: readonly MenuEntry[] = [
     cmd('edit.undo'),
     cmd('edit.redo'),
     sep,
-    cmd('edit.cut'),
-    cmd('edit.copy'),
-    cmd('edit.paste'),
+    // On macOS these are the system's own actions, so that a text field keeps them (ADR 0018 §5).
+    cmd('edit.cut', 'other'),
+    cmd('edit.copy', 'other'),
+    cmd('edit.paste', 'other'),
+    sys('cut'),
+    sys('copy'),
+    sys('paste'),
     cmd('edit.pasteAppearance'),
     cmd('edit.duplicate'),
     cmd('edit.delete'),

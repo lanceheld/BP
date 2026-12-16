@@ -9,5 +9,6 @@ export {
   type SaveData,
   type SaveFileOptions,
 } from './fs';
+export type { Key, Keys, MenuNode, PlatformMenuBar, SystemRole } from './menu';
 export { isPlatformKind, type Platform, type PlatformKind } from './platform';
 export type { PlatformWindow } from './window';
