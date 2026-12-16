@@ -29,6 +29,22 @@ type TextCommandId = keyof typeof TEXT_COMMANDS;
 const isTextCommand = (id: string): id is TextCommandId => Object.hasOwn(TEXT_COMMANDS, id);
 const isAppCommand = (id: string): id is AppCommandId => Object.hasOwn(APP_COMMANDS, id);
 
+/**
+ * Undo, Redo and Delete change the document, so they wait while a file command runs. A native file panel isn't a dialog
+ * of ours, and on macOS it is a sheet that leaves the menu bar live: Cmd+Z there would otherwise undo the document
+ * behind the panel (ADR 0018 §4). Keys on the canvas still reach the page's own listener.
+ */
+const WAITS_FOR_FILE_COMMAND: readonly string[] = ['edit.undo', 'edit.redo', 'edit.delete'];
+
+function forBusy(nodes: MenuNode[]): MenuNode[] {
+  return nodes.map((node) => {
+    if (node.kind === 'submenu') {
+      return { ...node, items: forBusy(node.items) };
+    }
+    return node.kind === 'item' && WAITS_FOR_FILE_COMMAND.includes(node.id) ? { ...node, enabled: false } : node;
+  });
+}
+
 /** In a text field the four items are enabled, with their plain labels, also in a dialog. */
 function forTextField(nodes: MenuNode[], state: CommandState): MenuNode[] {
   const plain: CommandState = { ...state, undoLabel: null, redoLabel: null };
@@ -64,6 +80,9 @@ export function connectNativeMenu(
       document.execCommand(TEXT_COMMANDS[id]);
       return;
     }
+    if (WAITS_FOR_FILE_COMMAND.includes(id) && readCommandState(runtime).busy) {
+      return;
+    }
     // Anything else from outside is not ours to run (`runCommand` throws on an id it doesn't know).
     if (isAppCommand(id)) {
       runCommand(id, runtime);
@@ -79,8 +98,9 @@ export function connectNativeMenu(
       return; // a drag notifies on every move: nothing changed that the menu shows
     }
     shown = { state, text };
-    const nodes = resolveMenu(MENU_BAR, 'mac', state);
-    bar.show((text ? forTextField(nodes, state) : nodes) as PlatformMenuNode[], onCommand).catch((error: unknown) => {
+    const resolved = resolveMenu(MENU_BAR, 'mac', state);
+    const nodes = text ? forTextField(resolved, state) : state.busy ? forBusy(resolved) : resolved;
+    bar.show(nodes as PlatformMenuNode[], onCommand).catch((error: unknown) => {
       if (!stopped) {
         stopped = true;
         stops.forEach((stop) => stop());

@@ -8,12 +8,12 @@ import { createFakePlatform } from '../testing/fake-platform';
 import { insertArtboard } from '../testing/insert-artboard';
 import { connectNativeMenu } from './native-menu';
 
-function setup(overrides: { show?: PlatformMenuBar['show'] } = {}) {
+function setup(overrides: { show?: PlatformMenuBar['show']; save?: () => Promise<{ name: string }> } = {}) {
   const shows: { nodes: readonly PlatformMenuNode[]; onCommand: (id: string) => void }[] = [];
   const bar: PlatformMenuBar = {
     show: overrides.show ?? (async (nodes, onCommand) => void shows.push({ nodes, onCommand })),
   };
-  const save = vi.fn<() => Promise<{ name: string }>>(async () => ({ name: 'A.bp' }));
+  const save = vi.fn<() => Promise<{ name: string }>>(overrides.save ?? (async () => ({ name: 'A.bp' })));
   const runtime = createDocumentRuntime(createFakePlatform({ saveFile: save as never }));
   const onFailure = vi.fn<(error: unknown) => void>();
   const stop = connectNativeMenu(runtime, bar, onFailure);
@@ -127,6 +127,55 @@ describe('connectNativeMenu', () => {
     expect(execCommand).not.toHaveBeenCalled();
   });
 
+  describe('while a file command is running (ADR 0018 §4)', () => {
+    /** A Save As whose panel is still open: `busy` is set, and nothing of ours is showing. */
+    function saving() {
+      let finish: (file: { name: string }) => void = () => {};
+      const ctx = setup({ save: () => new Promise((resolve) => (finish = resolve)) });
+      insertArtboard(ctx.runtime.editor);
+      ctx.runtime.editor.undo();
+      ctx.runtime.editor.redo();
+      insertArtboard(ctx.runtime.editor, 'c');
+      void ctx.runtime.run('file.saveAs');
+      return { ...ctx, finish: (file = { name: 'A.bp' }) => finish(file) };
+    }
+
+    it('disables Undo, Redo and Delete in the bar, and leaves the other items alone', () => {
+      const { runtime, find } = saving();
+      expect(runtime.session.getState().busy).not.toBeNull();
+      expect(runtime.editor.getState().canUndo).toBe(true);
+      for (const id of ['edit.undo', 'edit.redo', 'edit.delete']) {
+        expect(find(id).enabled, id).toBe(false);
+      }
+      expect(find('edit.undo').label).toMatch(/^Undo \S/);
+      expect(find('file.save').enabled).toBe(false); // busy already
+    });
+
+    it('refuses a click on Undo, also one that arrives late, and enables it again afterwards', async () => {
+      const { runtime, click, find, finish } = saving();
+      const document = () => JSON.stringify(runtime.editor.getState().document);
+      const before = document();
+      click('edit.undo');
+      click('edit.delete');
+      expect(document()).toBe(before);
+      expect(runtime.editor.getState().canRedo).toBe(false);
+      finish();
+      await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+      expect(find('edit.undo').enabled).toBe(true);
+      click('edit.undo');
+      expect(runtime.editor.getState().canRedo).toBe(true);
+    });
+
+    it('keeps the four items for a focused text field, which they edit and not the document', () => {
+      const { runtime, find, click } = saving();
+      focus();
+      expect(find('edit.undo')).toMatchObject({ label: 'Undo', enabled: true });
+      click('edit.undo');
+      expect(execCommand).toHaveBeenCalledExactlyOnceWith('undo');
+      expect(runtime.editor.getState().canUndo).toBe(true);
+    });
+  });
+
   describe('with a text field focused', () => {
     const FOUR: readonly [AppCommandId, string][] = [
       ['edit.undo', 'Undo'],
@@ -220,6 +269,18 @@ describe('connectNativeMenu', () => {
     expect(add).not.toHaveBeenCalled();
     add.mockRestore();
     remove.mockRestore();
+  });
+
+  it('ignores a rejection that arrives after stop: no onFailure, no log', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let reject: (error: Error) => void = () => {};
+    const { stop, onFailure } = setup({ show: () => new Promise<void>((_, fail) => (reject = fail)) });
+    stop();
+    reject(new Error('late'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it('calls onFailure once, and stops, when the bar can not be shown', async () => {
