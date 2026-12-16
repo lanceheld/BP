@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { shortDisplayName } from './display-name';
-import type { DocumentRuntime, DownloadStatus } from './runtime';
+import type { DocumentRuntime, StatusNotice } from './runtime';
 import { TOAST } from './strings';
 import { WithName } from './WithName';
 
@@ -8,24 +8,33 @@ export const TOAST_MS = 5000;
 /** The first one has a second sentence to read. */
 export const FIRST_TOAST_MS = 8000;
 
-/** Says that a save was handed to the browser as a download (docs/ui/document-dialogs.md §8.1). */
+/**
+ * Says that a save was handed to the browser as a download (docs/ui/document-dialogs.md §8.1), or a command's message
+ * (docs/ui/app-menu.md §10). One slot.
+ */
 export function DownloadToast({ runtime }: { runtime: DocumentRuntime }) {
   const { status, dialogs } = runtime;
-  const download = useSyncExternalStore(status.subscribe, status.getState, status.getState);
+  const notice = useSyncExternalStore(status.subscribe, status.getState, status.getState);
   const dialogOpen = useSyncExternalStore(dialogs.subscribe, dialogs.getState, dialogs.getState) !== null;
   // The live region is always there, so that the first message is announced.
   return (
     <div role="status" aria-live="polite" aria-atomic="true" className="bp-toast" data-testid="toast">
-      {download !== null && <ToastMessage key={download.id} download={download} covered={dialogOpen} />}
+      {notice !== null && (
+        <ToastMessage
+          key={'message' in notice ? `m${notice.id}` : `d${notice.id}`}
+          notice={notice}
+          covered={dialogOpen}
+        />
+      )}
     </div>
   );
 }
 
-function ToastMessage({ download, covered }: { download: DownloadStatus; covered: boolean }) {
+function ToastMessage({ notice, covered }: { notice: StatusNotice; covered: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState(false);
   const [phase, setPhase] = useState<'shown' | 'leaving' | 'gone'>('shown');
-  const isFirst = download.id === 1;
+  const isFirst = 'downloaded' in notice && notice.id === 1;
   const paused = hovered || covered;
 
   // Leaving the pointer, or closing the dialog, gives the full time again.
@@ -62,10 +71,14 @@ function ToastMessage({ download, covered }: { download: DownloadStatus; covered
       onPointerLeave={() => setHovered(false)}
       onClick={() => setPhase('leaving')}
     >
-      <WithName
-        template={isFirst ? TOAST.downloadedFirst : TOAST.downloaded}
-        name={shortDisplayName(download.downloaded)}
-      />
+      {'message' in notice ? (
+        notice.message
+      ) : (
+        <WithName
+          template={isFirst ? TOAST.downloadedFirst : TOAST.downloaded}
+          name={shortDisplayName(notice.downloaded)}
+        />
+      )}
     </div>
   );
 }

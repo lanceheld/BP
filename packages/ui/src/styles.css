@@ -90,6 +90,11 @@ body {
   background: var(--bp-color-chrome-hover);
 }
 
+.bp-app-menu-button[aria-expanded='true'] {
+  color: var(--bp-color-text-primary);
+  background: var(--bp-color-chrome-pressed);
+}
+
 .bp-app-menu-button:focus-visible {
   outline: var(--bp-focus-ring);
   outline-offset: var(--bp-focus-ring-offset-inset);
@@ -617,4 +622,99 @@ body {
   .bp-toast-message[data-leaving='true'] {
     animation: none;
   }
+}
+
+/* In-app menu (docs/ui/app-menu.md). Panels are fixed and rendered at the end of <body>. */
+.bp-menu-panel {
+  position: fixed;
+  z-index: var(--bp-z-popover);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto var(--bp-size-icon-sm);
+  align-content: start;
+  width: max-content;
+  min-width: min(var(--bp-size-menu-min-width), calc(100vw - 2 * var(--bp-space-3)));
+  max-width: min(var(--bp-size-menu-max-width), calc(100vw - 2 * var(--bp-space-3)));
+  padding: var(--bp-space-2) 0;
+  overflow-y: auto;
+  border: 1px solid var(--bp-color-separator);
+  border-radius: var(--bp-radius-md);
+  background: var(--bp-color-chrome-raised);
+  color: var(--bp-color-text-primary);
+  box-shadow: var(--bp-shadow-menu);
+  font: var(--bp-font-weight-regular) var(--bp-font-size-body) / var(--bp-line-height-body) var(--bp-font-family);
+  outline: none;
+}
+
+.bp-menu-panel[data-checkable='true'] {
+  grid-template-columns: var(--bp-size-menu-check-column) minmax(0, 1fr) auto var(--bp-size-icon-sm);
+}
+
+.bp-menu-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--bp-size-menu-row-height);
+  padding: 0 var(--bp-size-menu-side-padding);
+  cursor: default;
+  outline: none;
+}
+
+.bp-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bp-menu-shortcut {
+  padding-left: var(--bp-size-menu-shortcut-gap);
+  color: var(--bp-color-text-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bp-menu-arrow {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--bp-color-text-secondary);
+}
+
+.bp-menu-check {
+  display: flex;
+}
+
+.bp-menu-row[data-active='true'],
+.bp-menu-row[data-open='true'] {
+  background: var(--bp-color-chrome-hover);
+}
+
+.bp-menu-row[data-leaf='true']:active {
+  background: var(--bp-color-chrome-pressed);
+}
+
+/* The fill is only 1.2:1 against the surface, so the keyboard-focused row also gets the ring. */
+.bp-menu-row:focus-visible {
+  outline: var(--bp-focus-ring);
+  outline-offset: var(--bp-focus-ring-offset-inset);
+}
+
+.bp-menu-row[aria-disabled='true'],
+.bp-menu-row[aria-disabled='true'] .bp-menu-shortcut,
+.bp-menu-row[aria-disabled='true'] .bp-menu-arrow {
+  color: var(--bp-color-text-disabled);
+}
+
+/* No fill under the pointer; keyboard focus still shows where the user is. */
+.bp-menu-row[aria-disabled='true'][data-active='true']:not(:focus-visible):not([data-open='true']),
+.bp-menu-row[aria-disabled='true'][data-leaf='true']:active {
+  background: none;
+}
+
+.bp-menu-separator {
+  grid-column: 1 / -1;
+  height: 1px;
+  margin: var(--bp-space-2) 0;
+  background: var(--bp-color-separator);
 }

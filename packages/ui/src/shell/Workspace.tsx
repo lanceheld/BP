@@ -22,6 +22,8 @@ export interface WorkspaceProps {
   documentName?: string;
   /** The document has unsaved changes. */
   edited?: boolean;
+  /** The app-bar menu button (the in-app menu), before the mode tabs. Absent on the macOS desktop app. */
+  menu?: ReactNode;
 }
 
 const PANEL_ICONS: Record<PanelId, IconId> = {
@@ -31,7 +33,7 @@ const PANEL_ICONS: Record<PanelId, IconId> = {
 };
 
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
-export function Workspace({ children, documentName = UNTITLED, edited = false }: WorkspaceProps) {
+export function Workspace({ children, documentName = UNTITLED, edited = false, menu }: WorkspaceProps) {
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
   const panel = useLeftPanel();
@@ -70,20 +72,7 @@ export function Workspace({ children, documentName = UNTITLED, edited = false }:
     <div className="bp-workspace" data-testid="workspace" data-os={os}>
       <header role="banner" className="bp-app-bar" data-testid="app-bar">
         <div className="bp-app-bar-left">
-          {os !== 'mac' && (
-            <button
-              type="button"
-              aria-label="Menu"
-              aria-haspopup="menu"
-              aria-expanded="false"
-              aria-disabled="true"
-              title="Menu"
-              className="bp-app-menu-button"
-              data-testid="app-menu-button"
-            >
-              <Icon id="cmd-menu" />
-            </button>
-          )}
+          {menu}
           <div role="tablist" aria-label="Mode" className="bp-mode-tabs" data-testid="mode-tabs">
             {MODES.map((m, i) => (
               <button

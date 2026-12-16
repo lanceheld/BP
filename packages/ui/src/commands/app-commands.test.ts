@@ -4,7 +4,8 @@ import type { FileHandle, PlatformFs } from '@bp/platform';
 import { describe, expect, it, vi } from 'vitest';
 import type { FileCommandId } from '../document/file-shortcuts';
 import { createDocumentRuntime } from '../document/runtime';
-import { INTERNAL_ERROR } from '../document/strings';
+import { DELETE_REFUSED, INTERNAL_ERROR } from '../document/strings';
+import { CommandError } from '@bp/commands';
 import { createFakePlatform } from '../testing/fake-platform';
 import { insertArtboard } from '../testing/insert-artboard';
 import {
@@ -77,8 +78,8 @@ describe('APP_COMMANDS', () => {
     expect(resolveLabel('Save', CLEAN, 'other')).toBe('Save');
   });
 
-  it('plans Exit for #151 and the panel toggles and Design Mode for #11', () => {
-    expect(appCommand('app.exit')).toMatchObject({ planned: 151 });
+  it('plans Exit, the panel toggles and Design Mode for #11 (Exit waits for the window close of #153)', () => {
+    expect(appCommand('app.exit')).toMatchObject({ planned: 11 });
     expect(appCommand('view.panel.layers')).toMatchObject({ planned: 11 });
     expect(appCommand('view.mode.design')).toMatchObject({ planned: 11 });
   });
@@ -235,6 +236,34 @@ describe('runCommand on a real runtime', () => {
     expect(runCommand('edit.delete', runtime)).toBe(false); // nothing selected now
   });
 
+  it.each([
+    ['inside_instance', DELETE_REFUSED.inside_instance],
+    ['master_in_use', DELETE_REFUSED.master_in_use],
+    ['not_found', DELETE_REFUSED.other],
+    ['anything_else', DELETE_REFUSED.other],
+  ])('Delete refused with %s shows its message and changes nothing', (code, message) => {
+    const { runtime, edit } = setup();
+    edit();
+    const before = runtime.editor.getState().document;
+    vi.spyOn(runtime.editor, 'dispatch').mockReturnValue({ ok: false, error: new CommandError(code, 'refused') });
+
+    expect(runCommand('edit.delete', runtime)).toBe(true);
+
+    expect(runtime.status.getState()).toEqual({ id: 1, message });
+    expect(runtime.editor.getState().document).toBe(before);
+    expect(runtime.editor.getState().selection.ids).toEqual(['a']);
+  });
+
+  it('a refusal replaces the download message in the one toast slot, and the newer message the older', () => {
+    const { runtime, edit } = setup();
+    edit();
+    runtime.showMessage('first');
+    vi.spyOn(runtime.editor, 'dispatch').mockReturnValue({ ok: false, error: new CommandError('x', 'refused') });
+    runCommand('edit.delete', runtime);
+    runCommand('edit.delete', runtime);
+    expect(runtime.status.getState()).toEqual({ id: 3, message: DELETE_REFUSED.other });
+  });
+
   it('does nothing when the command is disabled', () => {
     const { runtime, fs } = setup();
 
@@ -275,5 +304,32 @@ describe('runCommand on a real runtime', () => {
     expect(fs.saveFile).not.toHaveBeenCalled();
     finish(null);
     await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+  });
+});
+
+describe('two-state labels', () => {
+  const STATES: Partial<CommandState>[] = [
+    {},
+    { busy: true },
+    { dialogOpen: true },
+    { selectionCount: 1 },
+    { selectionCount: 3, canUndo: true, undoLabel: 'Move', canRedo: true, redoLabel: 'Move', canRevert: true },
+  ];
+
+  it('no enabled item shows an "A / B" label: a built one names only the verb it will perform', () => {
+    const slashed = (Object.keys(APP_COMMANDS) as AppCommandId[]).flatMap((id) =>
+      STATES.flatMap((partial) => {
+        const state = { ...CLEAN, ...partial };
+        return isEnabled(id, state) && commandLabel(id, state, 'other').includes('/')
+          ? [`${id}: ${JSON.stringify(partial)}`]
+          : [];
+      }),
+    );
+    expect(slashed).toEqual([]);
+  });
+
+  it('a planned item may, and is disabled', () => {
+    expect(commandLabel('object.lock', CLEAN, 'other')).toBe('Lock / Unlock');
+    expect(isEnabled('object.lock', { ...CLEAN, selectionCount: 1 })).toBe(false);
   });
 });

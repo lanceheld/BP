@@ -266,3 +266,34 @@ describe('closing', () => {
     expect(await prompt).toBe('discard');
   });
 });
+
+describe('a key that was held when the dialog opened', () => {
+  const save = () => screen.getByTestId('unsaved-save');
+
+  it.each(['Enter', ' '])('%s repeating on a button is consumed', (key) => {
+    void setup().ask();
+    expect(fireEvent.keyDown(save(), { key, repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(screen.getByTestId('unsaved-discard'), { key, repeat: true })).toBe(false);
+  });
+
+  it('Space released in the dialog does not press the button, unless it was pressed there', () => {
+    void setup().ask();
+    fireEvent.keyDown(save(), { key: ' ', repeat: true });
+    expect(fireEvent.keyUp(save(), { key: ' ' })).toBe(false);
+
+    expect(fireEvent.keyDown(save(), { key: ' ' })).toBe(true);
+    expect(fireEvent.keyUp(save(), { key: ' ' })).toBe(true);
+    expect(fireEvent.keyUp(save(), { key: ' ' })).toBe(false);
+  });
+
+  it('a fresh Enter, and other keys that repeat, are left to the browser', () => {
+    void setup().ask();
+    expect(fireEvent.keyDown(save(), { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(save(), { key: 'Tab', repeat: true })).toBe(true);
+  });
+
+  it('covers the error dialog that follows a failed Save', () => {
+    setup().showError();
+    expect(fireEvent.keyDown(screen.getByTestId('error-dialog-ok'), { key: 'Enter', repeat: true })).toBe(false);
+  });
+});

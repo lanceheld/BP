@@ -109,6 +109,12 @@
   --bp-size-dialog-button-min-width: 80px;
   --bp-size-toast-max-width: 480px;
   --bp-size-edited-dot: 6px; /* edited marker on macOS */
+  --bp-size-menu-min-width: 220px; /* menu panels (docs/ui/app-menu.md section 2) */
+  --bp-size-menu-max-width: 360px;
+  --bp-size-menu-row-height: 28px;
+  --bp-size-menu-side-padding: 12px;
+  --bp-size-menu-check-column: 20px;
+  --bp-size-menu-shortcut-gap: 24px; /* label to shortcut */
   --bp-size-min-window-width: 960px;
   --bp-size-min-window-height: 600px;
 
@@ -119,6 +125,7 @@
 
   /* Motion (dialogs fade in only; no exit animation; none under prefers-reduced-motion) */
   --bp-duration-fade: 120ms;
+  --bp-duration-menu-open-delay: 150ms; /* hover to submenu open; the menu reads this one by script */
 
   /* Z-index layers */
   --bp-z-canvas: 0;

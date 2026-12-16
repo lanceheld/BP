@@ -113,3 +113,25 @@ describe('DownloadToast', () => {
     expect(message().querySelector('bdi')?.textContent).toMatch(/^xy{49}…y{26}\.bp$/);
   });
 });
+
+describe('messages', () => {
+  it('shows a command message for 5 seconds, and a newer message replaces the older', () => {
+    const { runtime } = setup();
+    act(() => runtime.showMessage('One.'));
+    expect(text()).toBe('One.');
+    wait(2000);
+    act(() => runtime.showMessage('Two.'));
+    expect(text()).toBe('Two.');
+    wait(TOAST_MS - 1);
+    expect(text()).toBe('Two.');
+    wait(1);
+    expect(text()).toBe('');
+  });
+
+  it('a message does not use up the long first download text, and a download replaces a message', async () => {
+    const { runtime, save } = setup();
+    act(() => runtime.showMessage('One.'));
+    await save();
+    expect(text()).toBe(FIRST);
+  });
+});
