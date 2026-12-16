@@ -6,6 +6,7 @@ import { DownloadToast } from './document/DownloadToast';
 import { runCommand } from './commands/app-commands';
 import { listenForShortcuts } from './document/file-shortcuts';
 import { AppMenu } from './menus/AppMenu';
+import { connectNativeMenu } from './menus/native-menu';
 import { createDocumentRuntime } from './document/runtime';
 import { windowTitle } from './document/window-title';
 import { PlatformContext, usePlatform } from './platform/context';
@@ -43,9 +44,23 @@ function DocumentApp(canvas: CanvasProps) {
     document.title = title;
   }, [title]);
 
-  // The menu is the desktop app on macOS's native menu bar (11c), so only there is it not rendered.
+  // On macOS the platform's menu bar is the menu (ADR 0018). If it can't be shown, so that the app stays usable, the
+  // hamburger menu takes over.
   const desktop = platform.kind === 'tauri';
-  const showMenu = !(desktop && os === 'mac');
+  const { menuBar } = platform;
+  const [barFailed, setBarFailed] = useState(false);
+  const nativeBar = os === 'mac' && menuBar !== null && !barFailed;
+  const showMenu = !nativeBar;
+
+  useEffect(() => {
+    if (!nativeBar) {
+      return undefined;
+    }
+    return connectNativeMenu(runtime, menuBar, (error) => {
+      console.error('Blank Page: the menu bar could not be shown.', error instanceof Error ? error.message : error);
+      setBarFailed(true);
+    });
+  }, [nativeBar, menuBar, runtime]);
   const menuOpen = useRef(false);
   const onMenuOpenChange = useCallback((open: boolean) => {
     menuOpen.current = open;

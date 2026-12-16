@@ -200,6 +200,11 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
   };
 }
 
+/** Field by field, which is all that `CommandState` holds: primitives. */
+export function sameState(a: CommandState, b: CommandState): boolean {
+  return (Object.keys(a) as (keyof CommandState)[]).every((key) => a[key] === b[key]);
+}
+
 /** Pure: a built command, no dialog open, and its own rule. */
 export function isEnabled(id: AppCommandId, state: CommandState): boolean {
   const command = appCommand(id);
