@@ -3,6 +3,7 @@ import { APP_COMMANDS, appCommand, isPlanned, type AppCommandId, type CommandSta
 import { SHORTCUTS, shortcutFor, type Keys } from '../commands/shortcuts';
 import type { FileCommandId } from '../document/file-shortcuts';
 import type { OsId } from '../shell/platform';
+import macMenuFixture from './mac-menu.fixture.json';
 import { MENU_BAR, resolveMenu, type MenuEntry, type MenuNode, type SystemRole } from './menu-spec';
 
 const OSES: readonly OsId[] = ['mac', 'windows', 'linux'];
@@ -124,6 +125,10 @@ describe('the menu bar, as specified by #11', () => {
     );
     expect(roles('windows')).toEqual([]);
     expect(roles('linux')).toEqual([]);
+  });
+
+  it('has a fixture that equals the resolved macOS bar, which `cargo test` feeds to Rust (ADR 0018 §1)', () => {
+    expect(macMenuFixture).toEqual(resolveMenu(MENU_BAR, 'mac', CLEAN));
   });
 
   it('has Cut, Copy and Paste as system roles on macOS and as commands elsewhere (ADR 0018 §5)', () => {

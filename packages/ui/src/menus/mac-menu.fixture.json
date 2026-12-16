@@ -1,0 +1,915 @@
+[
+  {
+    "kind": "submenu",
+    "id": "app",
+    "label": "Blank Page",
+    "items": [
+      {
+        "kind": "item",
+        "id": "app.about",
+        "label": "About Blank Page",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "app.preferences",
+        "label": "Preferences…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "services"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "hide"
+      },
+      {
+        "kind": "system",
+        "role": "hideOthers"
+      },
+      {
+        "kind": "system",
+        "role": "showAll"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "quit"
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "file",
+    "label": "File",
+    "items": [
+      {
+        "kind": "item",
+        "id": "file.new",
+        "label": "New",
+        "keys": "Mod+N",
+        "enabled": true,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "file.open",
+        "label": "Open…",
+        "keys": "Mod+O",
+        "enabled": true,
+        "checked": null
+      },
+      {
+        "kind": "submenu",
+        "id": "file.openRecent",
+        "label": "Open Recent",
+        "items": [
+          {
+            "kind": "item",
+            "id": "file.clearRecent",
+            "label": "Clear Recent",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "file.close",
+        "label": "Close",
+        "keys": "Mod+W",
+        "enabled": true,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "file.save",
+        "label": "Save",
+        "keys": "Mod+S",
+        "enabled": true,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "file.saveAs",
+        "label": "Save As…",
+        "keys": "Mod+Shift+S",
+        "enabled": true,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "file.revert",
+        "label": "Revert to Saved",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "file.import",
+        "label": "Import…",
+        "keys": "Mod+Shift+I",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "submenu",
+        "id": "file.export",
+        "label": "Export",
+        "items": [
+          {
+            "kind": "item",
+            "id": "file.export.selected",
+            "label": "Selected…",
+            "keys": "Mod+E",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "file.export.batch",
+            "label": "Batch…",
+            "keys": "Mod+Shift+E",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "file.export.allArtboards",
+            "label": "All Artboards…",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "item",
+        "id": "file.export.prototype",
+        "label": "Export HTML Prototype…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "file.export.specs",
+        "label": "Export Design Specs…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "edit",
+    "label": "Edit",
+    "items": [
+      {
+        "kind": "item",
+        "id": "edit.undo",
+        "label": "Undo",
+        "keys": "Mod+Z",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "edit.redo",
+        "label": "Redo",
+        "keys": "Mod+Shift+Z",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "cut"
+      },
+      {
+        "kind": "system",
+        "role": "copy"
+      },
+      {
+        "kind": "system",
+        "role": "paste"
+      },
+      {
+        "kind": "item",
+        "id": "edit.pasteAppearance",
+        "label": "Paste Appearance",
+        "keys": "Mod+Alt+V",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "edit.duplicate",
+        "label": "Duplicate",
+        "keys": "Mod+D",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "edit.delete",
+        "label": "Delete",
+        "keys": "Backspace",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "edit.selectAll",
+        "label": "Select All",
+        "keys": "Mod+A",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "edit.deselectAll",
+        "label": "Deselect All",
+        "keys": "Mod+Shift+A",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "edit.copySvg",
+        "label": "Copy as SVG",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "edit.copyCss",
+        "label": "Copy CSS Properties",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "object",
+    "label": "Object",
+    "items": [
+      {
+        "kind": "item",
+        "id": "object.group",
+        "label": "Group",
+        "keys": "Mod+G",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.ungroup",
+        "label": "Ungroup",
+        "keys": "Mod+Shift+G",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.maskWithShape",
+        "label": "Mask with Shape",
+        "keys": "Mod+Shift+M",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "submenu",
+        "id": "object.path",
+        "label": "Path",
+        "items": [
+          {
+            "kind": "item",
+            "id": "object.path.add",
+            "label": "Add",
+            "keys": "Mod+Alt+U",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.path.subtract",
+            "label": "Subtract",
+            "keys": "Mod+Alt+S",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.path.intersect",
+            "label": "Intersect",
+            "keys": "Mod+Alt+I",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.path.excludeOverlap",
+            "label": "Exclude Overlap",
+            "keys": "Mod+Alt+X",
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "item",
+        "id": "object.convertToPath",
+        "label": "Convert to Path",
+        "keys": "Mod+8",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "submenu",
+        "id": "object.arrange",
+        "label": "Arrange",
+        "items": [
+          {
+            "kind": "item",
+            "id": "object.arrange.bringToFront",
+            "label": "Bring to Front",
+            "keys": "Mod+Shift+BracketRight",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.arrange.bringForward",
+            "label": "Bring Forward",
+            "keys": "Mod+BracketRight",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.arrange.sendBackward",
+            "label": "Send Backward",
+            "keys": "Mod+BracketLeft",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.arrange.sendToBack",
+            "label": "Send to Back",
+            "keys": "Mod+Shift+BracketLeft",
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "submenu",
+        "id": "object.align",
+        "label": "Align",
+        "items": [
+          {
+            "kind": "item",
+            "id": "object.align.left",
+            "label": "Left",
+            "keys": "Ctrl+Mod+ArrowLeft",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.align.centerH",
+            "label": "Center",
+            "keys": "Ctrl+Mod+C",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.align.right",
+            "label": "Right",
+            "keys": "Ctrl+Mod+ArrowRight",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.align.top",
+            "label": "Top",
+            "keys": "Ctrl+Mod+ArrowUp",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.align.middleV",
+            "label": "Middle",
+            "keys": "Ctrl+Mod+M",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.align.bottom",
+            "label": "Bottom",
+            "keys": "Ctrl+Mod+ArrowDown",
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "submenu",
+        "id": "object.distribute",
+        "label": "Distribute",
+        "items": [
+          {
+            "kind": "item",
+            "id": "object.distribute.horizontal",
+            "label": "Horizontally",
+            "keys": "Ctrl+Mod+H",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.distribute.vertical",
+            "label": "Vertically",
+            "keys": "Ctrl+Mod+V",
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "object.component.make",
+        "label": "Make Component",
+        "keys": "Mod+K",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.component.editMain",
+        "label": "Edit Main Component",
+        "keys": "Mod+Shift+K",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.component.backToInstance",
+        "label": "Back to Previous Instance",
+        "keys": "Alt+Shift+K",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.repeatGrid.make",
+        "label": "Make Repeat Grid",
+        "keys": "Mod+R",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "submenu",
+        "id": "object.scroll",
+        "label": "Scroll Group",
+        "items": [
+          {
+            "kind": "item",
+            "id": "object.scroll.horizontal",
+            "label": "Horizontal",
+            "keys": "Mod+Shift+H",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.scroll.vertical",
+            "label": "Vertical",
+            "keys": "Mod+Shift+V",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "object.scroll.both",
+            "label": "Both",
+            "keys": "Mod+Shift+D",
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "object.lock",
+        "label": "Lock / Unlock",
+        "keys": "Mod+L",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.hide",
+        "label": "Hide / Show",
+        "keys": "Mod+Comma",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.rename",
+        "label": "Rename",
+        "keys": "Mod+Alt+R",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "object.addColorToAssets",
+        "label": "Add Color to Assets",
+        "keys": "Mod+Shift+C",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "object.addCharacterStyle",
+        "label": "Add Character Style to Assets",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "plugins",
+    "label": "Plugins",
+    "items": [
+      {
+        "kind": "item",
+        "id": "plugins.manage",
+        "label": "Manage Plugins…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "plugins.installFromFile",
+        "label": "Install Plugin from File…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "submenu",
+        "id": "plugins.dev",
+        "label": "Development",
+        "items": [
+          {
+            "kind": "item",
+            "id": "plugins.dev.showFolder",
+            "label": "Show Develop Folder",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "plugins.dev.reload",
+            "label": "Reload Plugins",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "view",
+    "label": "View",
+    "items": [
+      {
+        "kind": "item",
+        "id": "view.mode.design",
+        "label": "Design Mode",
+        "keys": "Alt+1",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.mode.prototype",
+        "label": "Prototype Mode",
+        "keys": "Alt+2",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.mode.share",
+        "label": "Share Mode",
+        "keys": "Alt+3",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "view.zoomIn",
+        "label": "Zoom In",
+        "keys": "Mod+Equal",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.zoomOut",
+        "label": "Zoom Out",
+        "keys": "Mod+Minus",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.zoomFit",
+        "label": "Zoom to Fit",
+        "keys": "Mod+0",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.zoomSelection",
+        "label": "Zoom to Selection",
+        "keys": "Mod+3",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.zoom100",
+        "label": "100%",
+        "keys": "Mod+1",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.zoom200",
+        "label": "200%",
+        "keys": "Mod+2",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "view.layoutGrid",
+        "label": "Show / Hide Layout Grid",
+        "keys": "Mod+Shift+Quote",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.squareGrid",
+        "label": "Show / Hide Square Grid",
+        "keys": "Mod+Quote",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "submenu",
+        "id": "view.guides",
+        "label": "Guides",
+        "items": [
+          {
+            "kind": "item",
+            "id": "view.guides.toggle",
+            "label": "Hide / Show All Guides",
+            "keys": "Mod+Semicolon",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "view.guides.lock",
+            "label": "Lock / Unlock All Guides",
+            "keys": "Mod+Shift+Semicolon",
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "view.guides.copy",
+            "label": "Copy Guides",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "view.guides.paste",
+            "label": "Paste Guides",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "item",
+            "id": "view.guides.clear",
+            "label": "Clear Guides",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          }
+        ]
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "view.panel.layers",
+        "label": "Show / Hide Layers Panel",
+        "keys": "Mod+Y",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.panel.assets",
+        "label": "Show / Hide Assets Panel",
+        "keys": "Mod+Shift+Y",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "view.panel.plugins",
+        "label": "Show / Hide Plugins Panel",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "fullscreen"
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "window",
+    "label": "Window",
+    "items": [
+      {
+        "kind": "item",
+        "id": "window.preview",
+        "label": "Preview",
+        "keys": "Mod+Enter",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "window.previewDevice",
+        "label": "Preview on Device…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "window.recordPreview",
+        "label": "Start / Stop Recording",
+        "keys": "Ctrl+Mod+R",
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "minimize"
+      },
+      {
+        "kind": "system",
+        "role": "zoom"
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "system",
+        "role": "bringAllToFront"
+      }
+    ]
+  },
+  {
+    "kind": "submenu",
+    "id": "help",
+    "label": "Help",
+    "items": [
+      {
+        "kind": "item",
+        "id": "help.docs",
+        "label": "Blank Page Help",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "item",
+        "id": "help.shortcuts",
+        "label": "Keyboard Shortcuts…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      },
+      {
+        "kind": "separator"
+      },
+      {
+        "kind": "item",
+        "id": "help.checkUpdates",
+        "label": "Check for Updates…",
+        "keys": null,
+        "enabled": false,
+        "checked": null
+      }
+    ]
+  }
+]

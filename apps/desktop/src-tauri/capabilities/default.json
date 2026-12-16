@@ -1,16 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege capability for the main window. File access is only through the app's own fs_* commands, whose paths come from native dialogs shown in Rust (ADR 0013). Closing goes through the window_* commands, which reach only the calling window (ADR 0016). No fs:*, dialog:* or core:window:allow-* permissions.",
+  "description": "Least-privilege capability for the main window. File access is only through the app's own fs_* commands, whose paths come from native dialogs shown in Rust (ADR 0013). Closing goes through the window_* commands, which reach only the calling window (ADR 0016). The menu bar is built by Rust from the page's data (menu_set, menu_update; ADR 0018). No core:default (it lets the page build menus itself, #156), and no fs:*, dialog:* or core:window:allow-* permissions.",
   "windows": ["main"],
   "permissions": [
-    "core:default",
     "allow-fs-open-dialog",
     "allow-fs-save-dialog",
     "allow-fs-read",
     "allow-fs-write",
     "allow-window-guard-close",
     "allow-window-close-handled",
-    "allow-window-close"
+    "allow-window-close",
+    "allow-menu-set",
+    "allow-menu-update"
   ]
 }
