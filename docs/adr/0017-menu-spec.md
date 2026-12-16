@@ -65,7 +65,7 @@ export interface MenuHost {
 ```
 
 - `SystemRole` is for macOS items that the desktop shell supplies, with their labels: `services`, `hide`, `hideOthers`, `showAll`, `quit`, `minimize`, `zoom`, `fullscreen`, `bringAllToFront`. The PM's ids for these (`app.hide`, `window.minimize`, …) become roles, not commands.
-- An item that sits elsewhere per OS is one command with two entries: Preferences, and About (the PM's `app.about` and `help.about` become `app.about`). Exit (`app.exit`, `other` only, desktop only) is a command that runs `file.close` (see 11b below).
+- An item that sits elsewhere per OS is one command with two entries: Preferences, and About (the PM's `app.about` and `help.about` become `app.about`). Exit (`app.exit`: desktop Windows and Linux only) is a command that runs `file.close` (see 11b below).
 - `resolveMenu` is pure: it picks the OS's entries and labels, and drops separators left at an end or next to another. Its result is plain JSON, and renderers use nothing else. **State changes `label`, `enabled` and `checked`, never the structure,** and a command appears at most once in the menu bar per OS. So 11c can build the menu once and update items by id.
 - Lists that depend on data (recent files #9, plugins #53) get their own `kind` in those issues; until then, a planned command stands in.
 

@@ -47,7 +47,7 @@ const fileCommand = (
 });
 
 export const APP_COMMANDS = {
-  // Built in slice 11a.
+  // Built in slice 11a (Exit is slice 11b, #160).
   'file.new': fileCommand('file.new', 'New'),
   'file.open': fileCommand('file.open', 'Open…'),
   'file.save': fileCommand('file.save', 'Save'),
