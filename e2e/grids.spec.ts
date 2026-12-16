@@ -1,63 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { samplePng } from './pixels';
-import { WEB_PORT } from './ports';
+import { artboard, fixtureJson, rect } from './support/doc';
+import { hooks, type Rect, type TestGrid, type TestGuide } from './support/hooks';
+import { color, near, open as openPage, pageErrors, probe, select, setViewport, viewOptions } from './support/page';
 
 // Layout grids, square grids and ruler guides in the overlay (ADR 0009, slice 3d). Assertions use the layout the
 // hooks report plus pixel probes at positions derived from the document. Hook state is read after `whenIdle()` and
 // polled, never read straight after a change (the WebKit race from #121).
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-interface Grid {
-  id: string;
-  kind: 'layout' | 'square';
-  count: number;
-  step: number;
-  axisAligned: boolean;
-  color: number[];
-  rects: Rect[];
-}
-interface Guide {
-  scope: string;
-  index: number;
-  orientation: 'vertical' | 'horizontal';
-  at: number | null;
-  rect: Rect | null;
-  points: number[];
-}
-interface Selection {
-  outline: Rect | null;
-}
-type Hooks = {
-  loadDocument(json: string): void;
-  setViewport(viewport: { zoom: number; panX: number; panY: number }): void;
-  whenIdle(): Promise<void>;
-  setOverlayState(state: { selection: string[]; hoverId: string | null }): void;
-  setViewOptions(options: { showGuides?: boolean; showLayoutGrids?: boolean; showSquareGrids?: boolean }): void;
-  overlayGuides(): Guide[];
-  overlayGrids(): Grid[];
-  overlaySelection(): Selection | null;
-  hitTestOverlay(x: number, y: number): string | null;
-  backendKind(): string;
-};
+type Grid = TestGrid;
+type Guide = TestGuide;
 
-const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
 const TEAL = [0x00, 0xb8, 0xc8];
 const BLUE = [0x14, 0x73, 0xe6]; // selection chrome
 const WHITE = [255, 255, 255];
 const PASTEBOARD = [0xe5, 0xe5, 0xe5];
 const GRID_BLUE = [0, 0, 255]; // the square grid's model color, opaque
 const COLUMN = [255, 127, 127]; // #ff000080 over white
-const TOLERANCE = 3;
-
-const base = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', import.meta.url), 'utf8')) as {
-  nodes: Record<string, Record<string, unknown>>;
-  [k: string]: unknown;
-};
 
 // The artboard sits at page (100, 100), 400 x 300, so local (x, y) is screen (100 + x, 100 + y) at zoom 1, pan 0.
 //   layout grid: 4 columns, gutter 20, margins 40 / 20: column width 65 -> local x 40..105, 125..190, 210..275, 295..360
@@ -74,46 +31,7 @@ interface Options {
 }
 function makeDoc(o: Options = {}): string {
   const { layoutVisible = true, squareVisible = true, squareSize = 60, layout = true, guides = true } = o;
-  const grid: Record<string, unknown> = {
-    square: { visible: squareVisible, size: squareSize, color: '#0000ffff' },
-  };
-  if (layout) {
-    grid.layout = {
-      visible: layoutVisible,
-      columns: 4,
-      gutter: 20,
-      margins: { top: 20, right: 40, bottom: 20, left: 40 },
-      color: '#ff000080',
-    };
-  }
-  const nodes = {
-    board: {
-      ...base.nodes.board,
-      children: ['sel'],
-      strokes: [],
-      width: 400,
-      height: 300,
-      grid,
-      guides: guides
-        ? [
-            { orientation: 'vertical', position: 200 },
-            { orientation: 'horizontal', position: 250 },
-          ]
-        : [],
-    },
-    sel: {
-      ...base.nodes.solid,
-      id: 'sel',
-      name: 'sel',
-      transform: [1, 0, 0, 1, 180, 230],
-      width: 100,
-      height: 50,
-      fills: [],
-    },
-  };
-  return JSON.stringify({
-    ...base,
-    nodes,
+  return fixtureJson({
     pages: [
       {
         id: 'page1',
@@ -127,66 +45,40 @@ function makeDoc(o: Options = {}): string {
           : [],
       },
     ],
+    nodes: [
+      artboard('board', 100, 100, 400, 300, ['sel'], {
+        name: 'Artboard',
+        grid: {
+          square: { visible: squareVisible, size: squareSize, color: '#0000ffff' },
+          ...(layout
+            ? {
+                layout: {
+                  visible: layoutVisible,
+                  columns: 4,
+                  gutter: 20,
+                  margins: { top: 20, right: 40, bottom: 20, left: 40 },
+                  color: '#ff000080',
+                },
+              }
+            : {}),
+        },
+        guides: guides
+          ? [
+              { orientation: 'vertical', position: 200 },
+              { orientation: 'horizontal', position: 250 },
+            ]
+          : [],
+      }),
+      rect('sel', 180, 230, 100, 50, { fills: [] }),
+    ],
   });
 }
 
-const pageErrors = new WeakMap<Page, string[]>();
-const hooks = <R>(page: Page, fn: (h: Hooks) => R | Promise<R>) =>
-  page.evaluate(`(${fn.toString()})(window.__bpTest)`) as Promise<R>;
+const open = (page: Page, json = makeDoc(), viewport = { zoom: 1, panX: 0, panY: 0 }) =>
+  openPage(page, { doc: json, viewport });
 
-async function open(page: Page, json = makeDoc(), viewport = { zoom: 1, panX: 0, panY: 0 }): Promise<void> {
-  const errors: string[] = [];
-  pageErrors.set(page, errors);
-  page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
-  page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto(URL_SOFTWARE);
-  await page.waitForFunction(
-    () => Boolean((window as unknown as { __bpTest?: Hooks }).__bpTest?.backendKind()),
-    undefined,
-    { timeout: 30_000 },
-  );
-  await page.evaluate(
-    ({ doc, vp }) => {
-      const h = (window as unknown as { __bpTest: Hooks }).__bpTest;
-      h.loadDocument(doc);
-      h.setViewport(vp);
-    },
-    { doc: json, vp: viewport },
-  );
-  await idle(page);
-}
-
-const idle = (page: Page) => page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.whenIdle());
-
-async function viewOptions(page: Page, options: Parameters<Hooks['setViewOptions']>[0]): Promise<void> {
-  await page.evaluate((o) => (window as unknown as { __bpTest: Hooks }).__bpTest.setViewOptions(o), options);
-  await idle(page);
-}
-
-async function select(page: Page, selection: string[]): Promise<void> {
-  await page.evaluate((state) => (window as unknown as { __bpTest: Hooks }).__bpTest.setOverlayState(state), {
-    selection,
-    hoverId: null,
-  });
-  await idle(page);
-}
-
-const guides = (page: Page) => page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayGuides());
-const grids = (page: Page) => page.evaluate(() => (window as unknown as { __bpTest: Hooks }).__bpTest.overlayGrids());
-
-async function probe(page: Page, points: { x: number; y: number }[]): Promise<number[][]> {
-  return samplePng(page, await page.getByTestId('canvas').screenshot(), points);
-}
-
-function near(got: number[] | undefined, want: number[]): boolean {
-  return (got ?? []).length === 3 && (got as number[]).every((v, i) => Math.abs(v - (want[i] as number)) <= TOLERANCE);
-}
-
-/** Probes one device pixel at CSS px (x, y), floored to the device grid. */
-async function color(page: Page, dpr: number, x: number, y: number): Promise<number[]> {
-  const [c] = await probe(page, [{ x: Math.floor(x * dpr), y: Math.floor(y * dpr) }]);
-  return c as number[];
-}
+const guides = (page: Page) => hooks(page, (h) => h.overlayGuides());
+const grids = (page: Page) => hooks(page, (h) => h.overlayGrids());
 
 const findGuide = (list: Guide[], scope: string, orientation: string): Guide => {
   const g = list.find((x) => x.scope === scope && x.orientation === orientation);
@@ -439,12 +331,7 @@ for (const dpr of [1, 2]) {
         [0.5, 2],
         [0.25, 4],
       ] as const) {
-        await page.evaluate((vp) => (window as unknown as { __bpTest: Hooks }).__bpTest.setViewport(vp), {
-          zoom,
-          panX: 0,
-          panY: 0,
-        });
-        await idle(page);
+        await setViewport(page, { zoom, panX: 0, panY: 0 });
         await expect.poll(async () => (await grids(page))[0]?.step).toBe(step);
         const g = (await grids(page))[0] as Grid;
         expect(g.step).toBeGreaterThan(previous.step);
@@ -454,12 +341,7 @@ for (const dpr of [1, 2]) {
 
       // At zoom 0.5 (step 2) the artboard origin is at screen 50: the line at local 10 (screen 55) is gone, and the
       // line at local 20 (screen 60) is drawn.
-      await page.evaluate((vp) => (window as unknown as { __bpTest: Hooks }).__bpTest.setViewport(vp), {
-        zoom: 0.5,
-        panX: 0,
-        panY: 0,
-      });
-      await idle(page);
+      await setViewport(page, { zoom: 0.5, panX: 0, panY: 0 });
       await expect.poll(async () => (await grids(page))[0]?.step).toBe(2);
       const g = (await grids(page))[0] as Grid;
       const vertical = g.rects.filter((r) => r.height > r.width);
@@ -480,12 +362,7 @@ for (const dpr of [1, 2]) {
       expect((drawn as number[])[2]).toBeGreaterThan((drawn as number[])[0] as number);
 
       // Zoomed far out the grid is hidden altogether.
-      await page.evaluate((vp) => (window as unknown as { __bpTest: Hooks }).__bpTest.setViewport(vp), {
-        zoom: 0.01,
-        panX: 0,
-        panY: 0,
-      });
-      await idle(page);
+      await setViewport(page, { zoom: 0.01, panX: 0, panY: 0 });
       await expect.poll(async () => (await grids(page)).length).toBe(0);
       expect(pageErrors.get(page)).toEqual([]);
     });

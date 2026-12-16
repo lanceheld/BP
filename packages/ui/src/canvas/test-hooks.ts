@@ -107,6 +107,8 @@ export interface BpTestHooks {
   overlayGrids(): TestGrid[];
   /** The prototype wires the last frame drew, in page order; empty unless `prototypeWires` is on. */
   overlayWires(): TestWire[];
+  /** The viewport the renderer is using now (read-only; `setViewport` changes it), in CSS px. */
+  viewport(): Viewport;
   /** `webgl`, `software`, or `''` while CanvasKit is still loading. */
   backendKind(): string;
   /** Why the software renderer is in use, or `''`. */
@@ -225,6 +227,7 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
         end: { ...w.end },
         selected: w.selected,
       })),
+    viewport: () => ({ ...require_().currentViewport }),
     backendKind: () => current?.backendKind ?? '',
     backendNote: () => current?.backendNote ?? '',
     readPixel: (x, y) => require_().readPixel(x, y),

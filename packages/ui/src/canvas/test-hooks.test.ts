@@ -9,6 +9,7 @@ function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas
     backendKind: 'webgl',
     element: canvas,
     setDocument: vi.fn(),
+    currentViewport: { zoom: 1.5, panX: -20, panY: 7 },
     setViewport: vi.fn(),
     whenIdle: vi.fn(() => Promise.resolve()),
     overlayLayout: {
@@ -186,6 +187,14 @@ describe('window.__bpTest', () => {
       },
       { scope: 'rot', index: 1, orientation: 'horizontal', at: null, rect: null, points: [1, 2, 3, 4] },
     ]);
+  });
+
+  it('reports a copy of the renderer viewport', () => {
+    const r = fakeRenderer();
+    attachTestHooks(r as unknown as Renderer);
+    const v = window.__bpTest?.viewport();
+    expect(v).toEqual({ zoom: 1.5, panX: -20, panY: 7 });
+    expect(v).not.toBe(r.currentViewport);
   });
 
   it('reports the prototype wires the last frame drew', () => {

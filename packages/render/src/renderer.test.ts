@@ -86,7 +86,9 @@ describe('Renderer', () => {
     renderer.setViewport({ zoom: 1, panX: 0, panY: 0 });
     await renderer.whenIdle();
     expect(draw).not.toHaveBeenCalled();
+    expect(renderer.currentViewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
     renderer.setViewport({ zoom: 2, panX: 0, panY: 0 });
+    expect(renderer.currentViewport).toEqual({ zoom: 2, panX: 0, panY: 0 });
     await renderer.whenIdle();
     // The change, plus one trailing settle frame on WebGL.
     expect(draw).toHaveBeenCalledTimes(2);

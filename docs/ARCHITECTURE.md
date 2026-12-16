@@ -180,6 +180,8 @@ The document, selection, tool, last-command and `docToScreen` members described 
 
 **It exists only in `--mode e2e` builds** (`import.meta.env.MODE === 'e2e'`, loaded by a dynamic import that production builds drop; Playwright builds the web app with `vite build --mode e2e`).
 
+Playwright specs get the hook's types, `open`, pixel probes, document-to-screen mapping, `drag` and fixture documents from `e2e/support/` (see CONTRIBUTING.md). `viewport()` is a read-only hook so the mapping uses the live pan and zoom.
+
 **Release bundles must not contain the hook**; the release build (#4, #57) should fail if the string `__bpTest` appears in its output.
 
 ## Related issues
