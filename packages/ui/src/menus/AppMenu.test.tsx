@@ -22,9 +22,11 @@ const key = (element: Element, k: string, init: KeyboardEventInit = {}) =>
 
 let runtime: DocumentRuntime;
 let onOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>;
+let closeWindow: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
 function mount(os: OsId = 'windows', desktop = true) {
-  runtime = createDocumentRuntime(createFakePlatform());
+  closeWindow = vi.fn<() => Promise<void>>(async () => {});
+  runtime = createDocumentRuntime(createFakePlatform({}, { close: closeWindow }));
   onOpenChange = vi.fn<(open: boolean) => void>();
   const view = render(
     <>
@@ -322,8 +324,30 @@ describe('rows', () => {
     expect(row('file.saveAs').querySelector('.bp-menu-shortcut')?.getAttribute('aria-hidden')).toBe('true');
     expect(row('app.exit').querySelector('.bp-menu-shortcut')?.textContent).toBe('Alt+F4');
     expect(row('app.exit').hasAttribute('aria-keyshortcuts')).toBe(false);
-    expect(row('app.exit').getAttribute('aria-disabled')).toBe('true'); // planned
+    expect(row('app.exit').hasAttribute('aria-disabled')).toBe(false); // built
     expect(row('file.openRecent').querySelector('.bp-menu-shortcut')?.textContent).toBe('');
+  });
+
+  it('Exit on a clean document closes the window from the menu row', async () => {
+    mount('windows', true);
+    clickOpen();
+    fireEvent.click(row('file'));
+    fireEvent.click(row('app.exit'));
+    await vi.waitFor(() => expect(closeWindow).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(runtime.dialogs.getState()).toBeNull();
+  });
+
+  it('Exit on an edited document asks first, and Cancel keeps the window', async () => {
+    mount('linux', true);
+    insertArtboard(runtime.editor);
+    clickOpen();
+    fireEvent.click(row('file'));
+    fireEvent.click(row('app.exit'));
+    expect(runtime.dialogs.getState()).toMatchObject({ kind: 'unsaved', before: 'close' });
+    runtime.dialogs.answer(runtime.dialogs.getState()?.id as number, 'cancel');
+    await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+    expect(closeWindow).not.toHaveBeenCalled();
   });
 
   it('the Alt+F4 hint is display only: not in SHORTCUTS', () => {
