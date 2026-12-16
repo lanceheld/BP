@@ -1,4 +1,5 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 const PACKAGE_FLOOR = { lines: 90, statements: 90, functions: 90, branches: 90 };
@@ -14,16 +15,19 @@ const packageFloors: Record<string, typeof PACKAGE_FLOOR> = {
 };
 
 // Guard: Vitest ignores a threshold glob that matches no files, so a renamed or new
-// package would silently lose its gate. Every dir in packages/ needs a floor and vice versa.
-const dirs = readdirSync('packages', { withFileTypes: true })
-  .filter((d) => d.isDirectory())
+// package would silently lose its gate. Every package (a dir in packages/ with a package.json) needs a floor and vice versa.
+const packagesDir = path.join(import.meta.dirname, 'packages');
+const dirs = readdirSync(packagesDir, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(path.join(packagesDir, d.name, 'package.json')))
   .map((d) => d.name);
 const missing = dirs.filter((d) => !(d in packageFloors));
 const stale = Object.keys(packageFloors).filter((p) => !dirs.includes(p));
 if (missing.length || stale.length) {
   throw new Error(
     `Coverage floors out of sync with packages/ (vitest.config.ts): ` +
-      `missing floor for [${missing.join(', ')}], floor without package [${stale.join(', ')}]`,
+      `missing floor for [${missing.join(', ')}], floor without package [${stale.join(', ')}]. ` +
+      `Fix: in packageFloors in vitest.config.ts, add an entry (start at PACKAGE_FLOOR) for each ` +
+      `missing package, or remove the entry for a package that no longer exists.`,
   );
 }
 
