@@ -38,9 +38,7 @@ export default defineConfig({
       reportsDirectory: 'coverage',
       thresholds: {
         ...PACKAGE_FLOOR,
-        ...Object.fromEntries(
-          Object.entries(packageFloors).map(([p, f]) => [`packages/${p}/src/**`, f]),
-        ),
+        ...Object.fromEntries(Object.entries(packageFloors).map(([p, f]) => [`packages/${p}/src/**`, f])),
       },
     },
   },

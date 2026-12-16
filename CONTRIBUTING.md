@@ -84,6 +84,7 @@ Don't guess. Label the issue or PR `needs-human`, explain the question in a comm
   - **Cases are deterministic:** no text and no image resources (fonts and decoders vary), fixed size, zoom 1, DPR 1, fixed ids.
   - **Size budget:** at most 12 KB per file and 400 KB for the whole folder; the test enforces it.
   - **A missing golden fails** (nothing is created silently), and so does a PNG that no case uses (a stale file).
+- **Coverage floors:** `pnpm test:coverage` (run by CI) fails when a package drops below its floor in `vitest.config.ts`: 90% lines, statements, functions and branches for `commands`, `io`, `model`, `platform` and `render`, and 90% / 90% / 90% / 85% for `ui`; there is also a 90% global floor. Run it locally to see the per-file table; the HTML report is in `coverage/index.html`. Floors may go up, never down to get green: add a test instead. Every directory in `packages/` needs a floor, and the config throws on startup if one is missing or stale (Vitest silently ignores a threshold glob that matches no files).
 - **Commands** (available once the monorepo scaffold, #3, lands):
   - `pnpm lint && pnpm typecheck && pnpm test` before every PR
   - `pnpm e2e` for the Playwright tests, run against the web and desktop builds in Chromium, WebKit and Firefox. A fresh checkout needs `pnpm exec playwright install` once first (add `--with-deps` on Linux if system packages are missing)
