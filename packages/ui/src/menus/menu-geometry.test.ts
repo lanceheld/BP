@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inCone, placeRoot, placeSubmenu, typeaheadMatch } from './menu-geometry';
+import { inCone, placeAtPoint, placeRoot, placeSubmenu, typeaheadMatch } from './menu-geometry';
 
 const viewport = { width: 1440, height: 900 };
 
@@ -81,5 +81,52 @@ describe('typeaheadMatch', () => {
 
   it('is -1 for no match', () => {
     expect(typeaheadMatch(labels, 0, 'z', false)).toBe(-1);
+  });
+});
+
+describe('placeAtPoint', () => {
+  const size = { width: 240, height: 300 };
+
+  it('puts the top-left corner at the point when it fits', () => {
+    expect(placeAtPoint({ x: 100, y: 200 }, size, viewport)).toEqual({ left: 100, top: 200, maxHeight: 692 });
+  });
+
+  it('flips left at the right edge: its right edge at the point', () => {
+    expect(placeAtPoint({ x: 1300, y: 200 }, size, viewport)).toEqual({ left: 1060, top: 200, maxHeight: 692 });
+  });
+
+  it('flips up at the bottom edge: its bottom edge at the point', () => {
+    expect(placeAtPoint({ x: 100, y: 800 }, size, viewport)).toEqual({ left: 100, top: 500, maxHeight: 392 });
+  });
+
+  it('flips both in the bottom-right corner, and stays inside the window', () => {
+    const placed = placeAtPoint({ x: 1439, y: 899 }, size, viewport);
+    expect(placed).toEqual({ left: 1192, top: 592, maxHeight: 300 });
+    expect(placed.left + size.width).toBeLessThanOrEqual(viewport.width);
+    expect(placed.top + size.height).toBeLessThanOrEqual(viewport.height);
+  });
+
+  it('exactly at the edge does not flip', () => {
+    expect(placeAtPoint({ x: 1200, y: 600 }, size, viewport)).toEqual({ left: 1192, top: 592, maxHeight: 300 });
+  });
+
+  it('clamps inside the gap at the top and left edges', () => {
+    expect(placeAtPoint({ x: 2, y: 3 }, size, viewport)).toEqual({ left: 8, top: 8, maxHeight: 884 });
+  });
+
+  it('flipped past the top or left edge is clamped back in (a small window)', () => {
+    expect(placeAtPoint({ x: 150, y: 250 }, size, { width: 300, height: 400 })).toEqual({
+      left: 8,
+      top: 8,
+      maxHeight: 384,
+    });
+  });
+
+  it('taller than the window: top at the gap, and it scrolls', () => {
+    expect(placeAtPoint({ x: 100, y: 300 }, { width: 240, height: 1000 }, viewport)).toEqual({
+      left: 100,
+      top: 8,
+      maxHeight: 884,
+    });
   });
 });

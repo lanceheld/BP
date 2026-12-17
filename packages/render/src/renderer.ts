@@ -15,8 +15,9 @@ import { drawScene } from './draw/draw-scene';
 import { buildParentIndex, type ParentIndex } from './geometry/bounds';
 import { DEFAULT_VIEW_OPTIONS, type PrototypeWires, type ViewOptions } from './draw/grids';
 import { drawOverlay, hitTestOverlay, type OverlayHit, type OverlayLayout } from './draw/overlay';
+import { hitTest, type HitResult } from './hit-test';
 import { FrameScheduler } from './scheduler';
-import { DEFAULT_VIEWPORT, type Point, type Viewport } from './viewport';
+import { DEFAULT_VIEWPORT, screenToDocument, type Point, type Viewport } from './viewport';
 
 export interface RendererOptions {
   /** `auto` (default) tries WebGL2 and falls back to software. */
@@ -248,6 +249,18 @@ export class Renderer {
    */
   hitTestOverlay(point: Point): OverlayHit | null {
     return hitTestOverlay(this.layout, point);
+  }
+
+  /**
+   * The topmost node under a point (CSS px on the canvas) in the document, page and viewport this renderer draws, or
+   * `null`; also `null` without a document. Callers test {@link hitTestOverlay} first (ADR 0019 §4).
+   */
+  hitTestDocument(point: Point): HitResult | null {
+    if (this.doc === null) {
+      return null;
+    }
+    const { viewport } = this;
+    return hitTest(this.doc, this.pageId, screenToDocument(viewport, point), { zoom: viewport.zoom });
   }
 
   /** What the last frame drew in the overlay, in CSS px (test hooks and cursors). */

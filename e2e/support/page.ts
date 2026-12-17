@@ -20,6 +20,8 @@ export interface OpenOptions {
   viewport?: Viewport;
   /** Wait for `whenIdle()` once the document and viewport are set (default true). */
   settle?: boolean;
+  /** `?os=`: the OS whose keys and look the app uses. Omit to let the app detect it. */
+  os?: 'windows' | 'mac' | 'linux';
 }
 
 /**
@@ -27,12 +29,16 @@ export interface OpenOptions {
  * the backend kind (`webgl` or `software`).
  */
 export async function open(page: Page, options: OpenOptions = {}): Promise<string> {
-  const { renderer = 'software', doc, viewport = { zoom: 1, panX: 0, panY: 0 }, settle = true } = options;
+  const { renderer = 'software', doc, viewport = { zoom: 1, panX: 0, panY: 0 }, settle = true, os } = options;
   const errors: string[] = [];
   pageErrors.set(page, errors);
   page.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   page.on('pageerror', (err) => errors.push(err.message));
-  await page.goto(renderer === 'software' ? URL_SOFTWARE : URL_DEFAULT);
+  const url = new URL(renderer === 'software' ? URL_SOFTWARE : URL_DEFAULT);
+  if (os !== undefined) {
+    url.searchParams.set('os', os);
+  }
+  await page.goto(url.href);
   // The hooks appear once CanvasKit has loaded and the renderer exists.
   await page.waitForFunction(() => Boolean(window.__bpTest?.backendKind()), undefined, { timeout: 30_000 });
   await page.evaluate(

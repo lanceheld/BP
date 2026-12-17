@@ -5,7 +5,9 @@ import { DocumentDialogs } from './document/DocumentDialogs';
 import { DownloadToast } from './document/DownloadToast';
 import { runCommand } from './commands/app-commands';
 import { listenForShortcuts } from './document/file-shortcuts';
+import type { CanvasHandle } from './canvas/CanvasView';
 import { AppMenu } from './menus/AppMenu';
+import { CanvasContextMenu } from './menus/CanvasContextMenu';
 import { connectNativeMenu } from './menus/native-menu';
 import { createDocumentRuntime } from './document/runtime';
 import { windowTitle } from './document/window-title';
@@ -13,7 +15,7 @@ import { PlatformContext, usePlatform } from './platform/context';
 import { currentOs } from './shell/platform';
 import { Workspace } from './shell/Workspace';
 
-type CanvasProps = Omit<DocumentCanvasProps, 'runtime'>;
+type CanvasProps = Omit<DocumentCanvasProps, 'runtime' | 'handleRef'>;
 
 export interface AppProps extends CanvasProps {
   /** Tauri or web services, injected by `apps/desktop` or `apps/web`. */
@@ -61,20 +63,27 @@ function DocumentApp(canvas: CanvasProps) {
       setBarFailed(true);
     });
   }, [nativeBar, menuBar, runtime]);
-  const menuOpen = useRef(false);
+  // One ref per menu: a shared boolean would depend on the order of the two menus' callbacks (ADR 0019 §7).
+  const appMenuOpen = useRef(false);
+  const contextMenuOpen = useRef(false);
   const onMenuOpenChange = useCallback((open: boolean) => {
-    menuOpen.current = open;
+    appMenuOpen.current = open;
   }, []);
+  const onContextMenuOpenChange = useCallback((open: boolean) => {
+    contextMenuOpen.current = open;
+  }, []);
+  const isMenuOpen = useCallback(() => appMenuOpen.current || contextMenuOpen.current, []);
+  const canvasHandle = useRef<CanvasHandle>(null);
 
   useEffect(
     () =>
       listenForShortcuts(window, os, {
         file: (id) => void runtime.run(id),
         edit: (id) => void runCommand(id, runtime),
-        menuOpen: () => menuOpen.current,
+        menuOpen: isMenuOpen,
         dialogOpen: () => runtime.dialogs.getState() !== null,
       }),
-    [runtime, os],
+    [runtime, os, isMenuOpen],
   );
 
   useEffect(() => platform.window.onCloseRequested(() => runtime.closeRequested()), [platform, runtime]);
@@ -116,7 +125,15 @@ function DocumentApp(canvas: CanvasProps) {
         edited={state.edited}
         menu={showMenu && <AppMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onMenuOpenChange} />}
       >
-        <DocumentCanvas {...canvas} runtime={runtime} />
+        <DocumentCanvas {...canvas} runtime={runtime} handleRef={canvasHandle} />
+        <CanvasContextMenu
+          runtime={runtime}
+          os={os}
+          desktop={desktop}
+          canvas={canvasHandle}
+          isMenuOpen={isMenuOpen}
+          onOpenChange={onContextMenuOpenChange}
+        />
       </Workspace>
       <DownloadToast runtime={runtime} />
       <DocumentDialogs runtime={runtime} />

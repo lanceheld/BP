@@ -55,6 +55,7 @@ describe('Workspace', () => {
     expect(screen.getAllByRole('banner')).toHaveLength(1);
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByRole('main').getAttribute('aria-label')).toBe('Canvas');
+    expect(screen.getByRole('main').getAttribute('aria-keyshortcuts')).toBe('Shift+F10 ContextMenu');
     expect(screen.getByRole('toolbar', { name: 'Tools' }).getAttribute('aria-orientation')).toBe('vertical');
     expect(screen.getByRole('complementary', { name: 'Properties' })).toBe(screen.getByTestId('inspector'));
     const left = screen.getByTestId('left-panel');

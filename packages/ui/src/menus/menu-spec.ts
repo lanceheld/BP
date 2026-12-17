@@ -13,9 +13,12 @@ import type { MenuNode as PlatformMenuNode, SystemRole } from '@bp/platform';
 import { shortcutFor } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
 
-/** `host: 'desktop'` is for an entry the web build omits (Exit): a difference by host, not by state. */
+/**
+ * `host: 'desktop'` is for an entry the web build omits (Exit): a difference by host, not by state. A command's `label`
+ * replaces the command's own, only where that depends on the parent menu ("Selected…" outside Export ▸; ADR 0019 §1).
+ */
 export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
-  | { kind: 'command'; id: AppCommandId }
+  | { kind: 'command'; id: AppCommandId; label?: PerOs<string> }
   | { kind: 'submenu'; id: string; label: PerOs<string>; items: readonly MenuEntry[] }
   | { kind: 'separator' }
   | { kind: 'system'; role: SystemRole }
@@ -39,6 +42,29 @@ const sub = (id: string, label: PerOs<string>, items: readonly MenuEntry[], os?:
   items,
   ...(os && { os }),
 });
+
+const labelled = (id: AppCommandId, label: PerOs<string>): MenuEntry => ({ kind: 'command', id, label });
+
+// Submenus that the menu bar and the context menus share.
+const PATH_SUBMENU = sub('object.path', 'Path', [
+  cmd('object.path.add'),
+  cmd('object.path.subtract'),
+  cmd('object.path.intersect'),
+  cmd('object.path.excludeOverlap'),
+]);
+const ARRANGE_SUBMENU = sub('object.arrange', 'Arrange', [
+  cmd('object.arrange.bringToFront'),
+  cmd('object.arrange.bringForward'),
+  cmd('object.arrange.sendBackward'),
+  cmd('object.arrange.sendToBack'),
+]);
+const GUIDES_SUBMENU = sub('view.guides', 'Guides', [
+  cmd('view.guides.toggle'),
+  cmd('view.guides.lock'),
+  cmd('view.guides.copy'),
+  cmd('view.guides.paste'),
+  cmd('view.guides.clear'),
+]);
 
 /** Submenus. Order and separators are the PM's (#11), to be checked in #56. */
 export const MENU_BAR: readonly MenuEntry[] = [
@@ -109,20 +135,10 @@ export const MENU_BAR: readonly MenuEntry[] = [
     cmd('object.ungroup'),
     cmd('object.maskWithShape'),
     sep,
-    sub('object.path', 'Path', [
-      cmd('object.path.add'),
-      cmd('object.path.subtract'),
-      cmd('object.path.intersect'),
-      cmd('object.path.excludeOverlap'),
-    ]),
+    PATH_SUBMENU,
     cmd('object.convertToPath'),
     sep,
-    sub('object.arrange', 'Arrange', [
-      cmd('object.arrange.bringToFront'),
-      cmd('object.arrange.bringForward'),
-      cmd('object.arrange.sendBackward'),
-      cmd('object.arrange.sendToBack'),
-    ]),
+    ARRANGE_SUBMENU,
     sub('object.align', 'Align', [
       cmd('object.align.left'),
       cmd('object.align.centerH'),
@@ -170,13 +186,7 @@ export const MENU_BAR: readonly MenuEntry[] = [
     sep,
     cmd('view.layoutGrid'),
     cmd('view.squareGrid'),
-    sub('view.guides', 'Guides', [
-      cmd('view.guides.toggle'),
-      cmd('view.guides.lock'),
-      cmd('view.guides.copy'),
-      cmd('view.guides.paste'),
-      cmd('view.guides.clear'),
-    ]),
+    GUIDES_SUBMENU,
     sep,
     cmd('view.panel.layers'),
     cmd('view.panel.assets'),
@@ -201,6 +211,55 @@ export const MENU_BAR: readonly MenuEntry[] = [
     cmd('help.checkUpdates'),
     sep,
     cmd('app.about', 'other'),
+  ]),
+];
+
+/**
+ * The canvas context menu with something selected (docs/ui/context-menus.md section 2). Command ids without an `os`:
+ * Cut, Copy and Paste are our commands here also on macOS, since the panel is ours on every OS.
+ */
+export const CANVAS_SELECTION_MENU: readonly MenuEntry[] = [
+  cmd('edit.cut'),
+  cmd('edit.copy'),
+  cmd('edit.paste'),
+  cmd('edit.pasteAppearance'),
+  cmd('edit.duplicate'),
+  cmd('edit.delete'),
+  sep,
+  cmd('object.group'),
+  cmd('object.ungroup'),
+  cmd('object.maskWithShape'),
+  PATH_SUBMENU,
+  sep,
+  ARRANGE_SUBMENU,
+  sep,
+  cmd('object.component.make'),
+  cmd('object.repeatGrid.make'),
+  sep,
+  cmd('object.lock'),
+  cmd('object.hide'),
+  sep,
+  cmd('edit.copySvg'),
+  cmd('edit.copyCss'),
+  sep,
+  labelled('file.export.selected', 'Export Selected…'),
+];
+
+/** The canvas context menu with nothing selected. Every item is planned, so in slice 11d all of it is disabled. */
+export const CANVAS_EMPTY_MENU: readonly MenuEntry[] = [
+  cmd('edit.paste'),
+  cmd('edit.selectAll'),
+  sep,
+  cmd('view.layoutGrid'),
+  cmd('view.squareGrid'),
+  GUIDES_SUBMENU,
+  sep,
+  sub('view.zoom', 'Zoom', [
+    cmd('view.zoomIn'),
+    cmd('view.zoomOut'),
+    cmd('view.zoomFit'),
+    cmd('view.zoom100'),
+    cmd('view.zoom200'),
   ]),
 ];
 
@@ -252,7 +311,12 @@ export function resolveMenu(
         nodes.push({
           kind: 'item',
           id: entry.id,
-          label: commandLabel(entry.id, state, group),
+          label:
+            entry.label === undefined
+              ? commandLabel(entry.id, state, group)
+              : typeof entry.label === 'string'
+                ? entry.label
+                : entry.label[group],
           keys: shortcutFor(entry.id, os),
           enabled: isEnabled(entry.id, state),
           checked: !isPlanned(command) && command.checked ? command.checked(state) : null,

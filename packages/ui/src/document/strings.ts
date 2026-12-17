@@ -86,3 +86,8 @@ export const DELETE_REFUSED = {
   master_in_use: 'Can’t delete this main component because instances of it still exist.',
   other: 'Couldn’t delete the selection.',
 } as const;
+
+/** The canvas context menu's `aria-label`, the same for both trees (docs/ui/context-menus.md section 9). */
+export const CONTEXT_MENU_LABEL = 'Canvas';
+/** The keys that open it from the canvas area, announced on `main` (space-separated alternatives). */
+export const CONTEXT_MENU_KEYS = 'Shift+F10 ContextMenu';

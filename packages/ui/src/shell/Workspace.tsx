@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { UNTITLED } from '../document/strings';
+import { CONTEXT_MENU_KEYS, UNTITLED } from '../document/strings';
 import { DocumentTitle } from './DocumentTitle';
 import { LeftPanel } from './LeftPanel';
 import { useLeftPanel } from './useLeftPanel';
@@ -160,7 +160,13 @@ export function Workspace({ children, documentName = UNTITLED, edited = false, m
         onPreviewWidth={panel.previewWidth}
         onCommitWidth={panel.setWidth}
       />
-      <main aria-label="Canvas" tabIndex={0} className="bp-canvas-area" data-testid="canvas-area">
+      <main
+        aria-label="Canvas"
+        aria-keyshortcuts={CONTEXT_MENU_KEYS}
+        tabIndex={0}
+        className="bp-canvas-area"
+        data-testid="canvas-area"
+      >
         {children}
       </main>
       <aside aria-label="Properties" className="bp-inspector" data-testid="inspector">

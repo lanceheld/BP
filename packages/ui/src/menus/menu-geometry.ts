@@ -43,6 +43,21 @@ export function placeRoot(button: Box, size: Size, viewport: Size): Placement {
   };
 }
 
+/**
+ * A context menu at a point (docs/ui/context-menus.md section 5): its top-left corner there; its right edge there when
+ * it would pass the right edge, its bottom edge there when it would pass the bottom; then kept `EDGE` inside the
+ * window. Taller than the window, it starts at `EDGE` and scrolls.
+ */
+export function placeAtPoint(point: Point, size: Size, viewport: Size): Placement {
+  const left = point.x + size.width > viewport.width ? point.x - size.width : point.x;
+  const top = point.y + size.height > viewport.height ? point.y - size.height : point.y;
+  const placed = {
+    left: clamp(left, EDGE, Math.max(EDGE, viewport.width - EDGE - size.width)),
+    top: clamp(top, EDGE, Math.max(EDGE, viewport.height - EDGE - size.height)),
+  };
+  return { ...placed, maxHeight: Math.max(0, viewport.height - placed.top - EDGE) };
+}
+
 /** Right of the parent, else left of it, else inset into it (a narrow window); then kept inside the window. */
 export function placeSubmenu(parent: Box, rowTop: number, size: Size, viewport: Size): Placement {
   let left = parent.right - OVERLAP;
