@@ -1,19 +1,46 @@
-import type { BpDocument, Id } from '@bp/model';
+import type { BpDocument, Id, NodeId } from '@bp/model';
 import {
   DEFAULT_VIEWPORT,
   loadCanvasKit,
   loadChromeFont,
   Renderer,
   type CanvasKit,
+  type HitResult,
+  type OverlayHit,
   type RendererOptions,
   type Viewport,
 } from '@bp/render';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 
 /** How long a lost WebGL context may take to come back before the canvas is rebuilt. */
 export const CONTEXT_RESTORE_TIMEOUT_MS = 2000;
 
 type Status = 'loading' | 'ready' | 'error';
+
+/** A point or box in client (viewport) CSS px, as pointer events give them. */
+export interface ClientPoint {
+  readonly x: number;
+  readonly y: number;
+}
+export interface ClientBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** What is under a point: the overlay's chrome (a handle, an artboard title), else a document node (ADR 0019 §4). */
+export type CanvasHit = OverlayHit | { readonly kind: 'node'; readonly hit: HitResult };
+
+/** What the canvas tells its owner, without knowing about the editor (ADR 0019 §4). */
+export interface CanvasHandle {
+  /** A renderer exists. */
+  isReady(): boolean;
+  /** Overlay first, then the document, in what the renderer draws; `null` for nothing or before it is ready. */
+  hitAt(client: ClientPoint): CanvasHit | null;
+  /** The selection's bounding box from the last frame, in client px (the context menu's keyboard anchor). */
+  selectionBox(): ClientBox | null;
+}
 
 /** A renderer that is ready to draw. */
 interface ActiveRenderer {
@@ -32,6 +59,10 @@ export interface CanvasViewProps {
   readonly doc?: BpDocument;
   readonly pageId?: Id;
   readonly viewport?: Viewport;
+  /** The ids the overlay draws as selected. Left undefined, the overlay is not set (the test hooks may set it). */
+  readonly selection?: readonly NodeId[];
+  /** Hit testing and the selection box for the owner (the canvas context menu). */
+  readonly handleRef?: Ref<CanvasHandle>;
 }
 
 function defaultCreate(ck: CanvasKit, canvas: HTMLCanvasElement, options: RendererOptions): Renderer {
@@ -46,6 +77,8 @@ export function CanvasView({
   doc,
   pageId,
   viewport,
+  selection,
+  handleRef,
 }: CanvasViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
@@ -149,7 +182,54 @@ export function CanvasView({
     }
   }, [active, doc, pageId]);
 
-  // After the two above, so that the first document can't replace the one a spec loads (ADR 0015 §1).
+  // After the document, so that the ids are looked up in it, and before the test hooks, so that a spec's
+  // `setOverlayState` isn't replaced while the editor's selection stays the same (ADR 0019 §6).
+  useEffect(() => {
+    if (selection !== undefined && active !== null && rendererRef.current === active.renderer) {
+      active.renderer.setOverlayState({ selection, hoverId: null });
+    }
+  }, [active, selection]);
+
+  useImperativeHandle(
+    handleRef,
+    (): CanvasHandle => ({
+      isReady: () => rendererRef.current !== null,
+      hitAt(client) {
+        const renderer = rendererRef.current;
+        const canvas = canvasRef.current;
+        if (renderer === null || canvas === null) {
+          return null;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const point = { x: client.x - rect.left, y: client.y - rect.top };
+        const overlay = renderer.hitTestOverlay(point);
+        if (overlay !== null) {
+          return overlay;
+        }
+        const hit = renderer.hitTestDocument(point);
+        return hit === null ? null : { kind: 'node', hit };
+      },
+      selectionBox() {
+        const corners = rendererRef.current?.overlayLayout.selection?.box;
+        const canvas = canvasRef.current;
+        if (corners === undefined || canvas === null) {
+          return null;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const xs = corners.map((p) => p.x);
+        const ys = corners.map((p) => p.y);
+        return {
+          left: rect.left + Math.min(...xs),
+          top: rect.top + Math.min(...ys),
+          right: rect.left + Math.max(...xs),
+          bottom: rect.top + Math.max(...ys),
+        };
+      },
+    }),
+    [],
+  );
+
+  // After the ones above, so that the first document can't replace the one a spec loads (ADR 0015 §1).
   useEffect(() => {
     if (import.meta.env.MODE !== 'e2e' || active === null) {
       return undefined;

@@ -2,8 +2,9 @@
 import { createDocument, type BpDocument } from '@bp/model';
 import type { CanvasKit, Renderer, RendererOptions } from '@bp/render';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CanvasView, CONTEXT_RESTORE_TIMEOUT_MS } from './CanvasView';
+import { CanvasView, CONTEXT_RESTORE_TIMEOUT_MS, type CanvasHandle } from './CanvasView';
 
 // The real font loader fetches a bundled asset; tests that care pass their own `loadFont`.
 vi.mock('@bp/render', async (original) => ({
@@ -22,6 +23,10 @@ function fakeRenderer() {
     resize: vi.fn(),
     setChromeFont: vi.fn(),
     dispose: vi.fn(),
+    setOverlayState: vi.fn(),
+    hitTestOverlay: vi.fn<(point: { x: number; y: number }) => unknown>(() => null),
+    hitTestDocument: vi.fn<(point: { x: number; y: number }) => unknown>(() => null),
+    overlayLayout: { selection: null as { box: { x: number; y: number }[] } | null },
     backendKind: 'software',
   };
 }
@@ -192,6 +197,122 @@ describe('CanvasView states', () => {
       await vi.advanceTimersByTimeAsync(CONTEXT_RESTORE_TIMEOUT_MS * 2);
     });
     expect(created).toHaveLength(1);
+  });
+});
+
+describe('CanvasView selection and handle', () => {
+  const load = () => Promise.resolve(KIT);
+  const A: readonly string[] = ['a'];
+  const AB: readonly string[] = ['a', 'b'];
+
+  it('sets the overlay on a new selection, not on a new document', async () => {
+    const { created, createRenderer } = harness();
+    const first = createDocument();
+    const second = createDocument();
+    const view = (doc: BpDocument, selection: readonly string[]) => (
+      <CanvasView load={load} createRenderer={createRenderer} doc={doc} selection={selection} />
+    );
+    const { rerender } = render(view(first, A));
+    await settle();
+    const renderer = created[0]?.renderer as FakeRenderer;
+    expect(renderer.setOverlayState).toHaveBeenCalledExactlyOnceWith({ selection: A, hoverId: null });
+    // After the document, so the renderer looks the ids up in it.
+    expect(renderer.setDocument.mock.invocationCallOrder[0]).toBeLessThan(
+      renderer.setOverlayState.mock.invocationCallOrder[0] as number,
+    );
+    renderer.setOverlayState.mockClear();
+    rerender(view(second, A));
+    expect(renderer.setOverlayState).not.toHaveBeenCalled();
+    rerender(view(second, AB));
+    expect(renderer.setOverlayState).toHaveBeenCalledExactlyOnceWith({ selection: AB, hoverId: null });
+  });
+
+  it('never sets the overlay without the prop', async () => {
+    const { created, createRenderer } = harness();
+    const { rerender } = render(<CanvasView load={load} createRenderer={createRenderer} doc={createDocument()} />);
+    await settle();
+    rerender(<CanvasView load={load} createRenderer={createRenderer} doc={createDocument()} />);
+    expect(created[0]?.renderer.setOverlayState).not.toHaveBeenCalled();
+  });
+
+  it('a rebuilt canvas gets the selection again', async () => {
+    const { created, createRenderer } = harness();
+    const loaded = Promise.resolve(KIT);
+    render(<CanvasView load={() => loaded} createRenderer={createRenderer} doc={createDocument()} selection={A} />);
+    await settle();
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false; // as in 'a rebuilt canvas gets the document and viewport again'
+    try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      created[0]?.options.onContextLost?.();
+      vi.advanceTimersByTime(CONTEXT_RESTORE_TIMEOUT_MS);
+      vi.useRealTimers();
+      await vi.waitFor(() =>
+        expect(created[1]?.renderer.setOverlayState).toHaveBeenCalledWith({ selection: A, hoverId: null }),
+      );
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+
+  it('the handle is not ready, and hits nothing, until a renderer exists', async () => {
+    const { createRenderer } = harness();
+    const handle = createRef<CanvasHandle>();
+    let resolve: (ck: CanvasKit) => void = () => {};
+    render(
+      <CanvasView load={() => new Promise((r) => (resolve = r))} createRenderer={createRenderer} handleRef={handle} />,
+    );
+    expect(handle.current?.isReady()).toBe(false);
+    expect(handle.current?.hitAt({ x: 1, y: 1 })).toBeNull();
+    expect(handle.current?.selectionBox()).toBeNull();
+    resolve(KIT);
+    await settle();
+    expect(handle.current?.isReady()).toBe(true);
+  });
+
+  it('hitAt takes off the canvas offset and asks the overlay before the document', async () => {
+    const { created, createRenderer } = harness();
+    const handle = createRef<CanvasHandle>();
+    render(<CanvasView load={load} createRenderer={createRenderer} handleRef={handle} />);
+    await settle();
+    vi.spyOn(screen.getByTestId('canvas'), 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 100, y: 40, width: 500, height: 300 }),
+    );
+    const renderer = created[0]?.renderer as FakeRenderer;
+    const node = { id: 'r', path: ['r'], part: 'fill' };
+    renderer.hitTestDocument.mockReturnValue(node);
+    expect(handle.current?.hitAt({ x: 130, y: 50 })).toEqual({ kind: 'node', hit: node });
+    expect(renderer.hitTestOverlay).toHaveBeenLastCalledWith({ x: 30, y: 10 });
+    expect(renderer.hitTestDocument).toHaveBeenLastCalledWith({ x: 30, y: 10 });
+    renderer.hitTestDocument.mockClear();
+    renderer.hitTestOverlay.mockReturnValue({ kind: 'artboardTitle', id: 'ab' });
+    expect(handle.current?.hitAt({ x: 130, y: 50 })).toEqual({ kind: 'artboardTitle', id: 'ab' });
+    expect(renderer.hitTestDocument).not.toHaveBeenCalled();
+    renderer.hitTestOverlay.mockReturnValue(null);
+    renderer.hitTestDocument.mockReturnValue(null);
+    expect(handle.current?.hitAt({ x: 130, y: 50 })).toBeNull();
+  });
+
+  it('selectionBox is the last frame’s selection box in client px', async () => {
+    const { created, createRenderer } = harness();
+    const handle = createRef<CanvasHandle>();
+    render(<CanvasView load={load} createRenderer={createRenderer} handleRef={handle} />);
+    await settle();
+    vi.spyOn(screen.getByTestId('canvas'), 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 100, y: 40, width: 500, height: 300 }),
+    );
+    const renderer = created[0]?.renderer as FakeRenderer;
+    expect(handle.current?.selectionBox()).toBeNull();
+    // A rotated box: the corners' bounds.
+    renderer.overlayLayout.selection = {
+      box: [
+        { x: 20, y: 0 },
+        { x: 40, y: 20 },
+        { x: 20, y: 40 },
+        { x: 0, y: 20 },
+      ],
+    };
+    expect(handle.current?.selectionBox()).toEqual({ left: 100, top: 40, right: 140, bottom: 80 });
   });
 });
 

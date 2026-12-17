@@ -186,6 +186,30 @@ describe('Renderer', () => {
     await expect(renderer.whenIdle()).resolves.toBeUndefined();
   });
 
+  describe('hitTestDocument', () => {
+    it('is null without a document', () => {
+      const { renderer } = setup();
+      renderer.resize(100, 100, 1);
+      expect(renderer.hitTestDocument({ x: 15, y: 15 })).toBeNull();
+    });
+
+    it('maps the point through its own viewport, panned and zoomed', () => {
+      // The rectangle covers 10..30 in document units.
+      const { renderer, doc } = setup();
+      renderer.resize(200, 200, 2);
+      renderer.setDocument(doc.doc, PAGE);
+      expect(renderer.hitTestDocument({ x: 15, y: 15 })).toEqual({ id: 'r', path: ['r'], part: 'fill' });
+      expect(renderer.hitTestDocument({ x: 40, y: 40 })).toBeNull();
+      // Zoom 2, pan (50, 20): document 10..30 is screen 70..110 by 40..80.
+      renderer.setViewport({ zoom: 2, panX: 50, panY: 20 });
+      expect(renderer.hitTestDocument({ x: 15, y: 15 })).toBeNull();
+      expect(renderer.hitTestDocument({ x: 105, y: 75 })?.id).toBe('r');
+      expect(renderer.hitTestDocument({ x: 70 - 4, y: 60 })).toBeNull(); // past the 3px tolerance
+      // The tolerance is 3 screen px whatever the zoom: 1.5 document units at zoom 2.
+      expect(renderer.hitTestDocument({ x: 70 - 2, y: 60 })?.id).toBe('r');
+    });
+  });
+
   describe('artboard titles', () => {
     function titled() {
       const kit = fakeKit(real, true);
