@@ -2,6 +2,8 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { WEB_PORT } from './ports';
+import { docToPage } from './support/canvas';
+import { artboard, rect } from './support/doc';
 
 // Opt-in capture of BP shell baseline screenshots (issue #10, slice 10d; docs/ui/shell-layout.md section 12.4).
 // Run: pnpm baselines
@@ -101,6 +103,44 @@ test.describe('shell baselines', () => {
         height: Math.max(a.y + a.height, b.y + b.height) + 8,
       };
       await page.screenshot({ path: `${OUT}menu-${id}-windows.png`, clip, animations: 'disabled', caret: 'hide' });
+    });
+  }
+
+  // docs/ui/context-menus.md section 10: the canvas context menu, light theme, clipped to the panel.
+  for (const [name, at] of [
+    ['context-menu-object-windows', { x: 200, y: 180 }],
+    ['context-menu-empty-windows', { x: 700, y: 500 }],
+  ] as const) {
+    test(name, async ({ page }) => {
+      await open(page, 'windows');
+      await page.waitForFunction(() => {
+        try {
+          return window.__bpTest?.document.state() !== undefined;
+        } catch {
+          return false;
+        }
+      });
+      const nodes = {
+        board: artboard('board', 100, 100, 400, 300, [], { name: 'Board' }),
+        a: rect('a', 50, 40, 100, 80),
+      };
+      await page.evaluate(async (n) => {
+        const hooks = window.__bpTest!;
+        hooks.setViewport({ zoom: 1, panX: 0, panY: 0 });
+        const pageId = (JSON.parse(hooks.document.json()) as { pages: { id: string }[] }).pages[0]!.id;
+        hooks.document.dispatch('node.insert', { parentId: pageId, node: n.board });
+        hooks.document.dispatch('node.insert', { parentId: 'board', node: n.a });
+        hooks.document.setSelection([]);
+        await hooks.whenIdle();
+      }, nodes);
+      const point = await docToPage(page, at);
+      await page.mouse.click(point.x, point.y, { button: 'right' });
+      const panel = page.getByTestId('context-menu-panel-root');
+      await expect(panel).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.mouse.move(point.x - 40, point.y - 40); // no row highlighted by the pointer
+      const box = (await panel.boundingBox())!;
+      await page.screenshot({ path: `${OUT}${name}.png`, clip: box, animations: 'disabled', caret: 'hide' });
     });
   }
 });
