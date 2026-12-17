@@ -4,7 +4,15 @@ import { SHORTCUTS, shortcutFor, type Keys } from '../commands/shortcuts';
 import type { FileCommandId } from '../document/file-shortcuts';
 import type { OsId } from '../shell/platform';
 import macMenuFixture from './mac-menu.fixture.json';
-import { MENU_BAR, resolveMenu, type MenuEntry, type MenuNode, type SystemRole } from './menu-spec';
+import {
+  CANVAS_EMPTY_MENU,
+  CANVAS_SELECTION_MENU,
+  MENU_BAR,
+  resolveMenu,
+  type MenuEntry,
+  type MenuNode,
+  type SystemRole,
+} from './menu-spec';
 
 const OSES: readonly OsId[] = ['mac', 'windows', 'linux'];
 const FILE_IDS: readonly FileCommandId[] = [
@@ -312,5 +320,120 @@ describe('resolveMenu for a host', () => {
 
   it('defaults to the desktop app of the OS', () => {
     expect(ids(resolveMenu(MENU_BAR, 'linux', CLEAN))).toContain('app.exit');
+  });
+});
+
+describe('the canvas context menus (docs/ui/context-menus.md section 2)', () => {
+  const SELECTED = { ...CLEAN, selectionCount: 1 };
+  /** Ids with submenus as `[id, children]` and separators as `-`. */
+  const ids = (nodes: readonly MenuNode[]): unknown[] =>
+    nodes.map((node) =>
+      node.kind === 'submenu' ? [node.id, ids(node.items)] : node.kind === 'item' ? node.id : node.kind,
+    );
+  const TREES = [
+    ['selection', CANVAS_SELECTION_MENU],
+    ['empty', CANVAS_EMPTY_MENU],
+  ] as const;
+
+  it.each(OSES)('%s: with something selected, these ids in this order', (os) => {
+    expect(ids(resolveMenu(CANVAS_SELECTION_MENU, os, SELECTED))).toEqual([
+      'edit.cut',
+      'edit.copy',
+      'edit.paste',
+      'edit.pasteAppearance',
+      'edit.duplicate',
+      'edit.delete',
+      'separator',
+      'object.group',
+      'object.ungroup',
+      'object.maskWithShape',
+      [
+        'object.path',
+        ['object.path.add', 'object.path.subtract', 'object.path.intersect', 'object.path.excludeOverlap'],
+      ],
+      'separator',
+      [
+        'object.arrange',
+        [
+          'object.arrange.bringToFront',
+          'object.arrange.bringForward',
+          'object.arrange.sendBackward',
+          'object.arrange.sendToBack',
+        ],
+      ],
+      'separator',
+      'object.component.make',
+      'object.repeatGrid.make',
+      'separator',
+      'object.lock',
+      'object.hide',
+      'separator',
+      'edit.copySvg',
+      'edit.copyCss',
+      'separator',
+      'file.export.selected',
+    ]);
+  });
+
+  it.each(OSES)('%s: with nothing selected, these ids in this order', (os) => {
+    expect(ids(resolveMenu(CANVAS_EMPTY_MENU, os, CLEAN))).toEqual([
+      'edit.paste',
+      'edit.selectAll',
+      'separator',
+      'view.layoutGrid',
+      'view.squareGrid',
+      [
+        'view.guides',
+        ['view.guides.toggle', 'view.guides.lock', 'view.guides.copy', 'view.guides.paste', 'view.guides.clear'],
+      ],
+      'separator',
+      ['view.zoom', ['view.zoomIn', 'view.zoomOut', 'view.zoomFit', 'view.zoom100', 'view.zoom200']],
+    ]);
+  });
+
+  it.each(TREES)('%s: no command or submenu id twice, no system items and no OS- or host-only entries', (_n, tree) => {
+    const all = entriesOf(tree);
+    const keys = all.flatMap((e) => (e.kind === 'command' || e.kind === 'submenu' ? [e.id] : []));
+    expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([]);
+    expect(all.filter((e) => e.kind === 'system')).toEqual([]);
+    expect(all.filter((e) => e.os !== undefined || e.host !== undefined)).toEqual([]);
+  });
+
+  it.each(TREES)('%s: every id is a command in the table', (_n, tree) => {
+    const commands = entriesOf(tree).flatMap((e) => (e.kind === 'command' ? [e.id] : []));
+    expect(commands.filter((id) => !(id in APP_COMMANDS))).toEqual([]);
+  });
+
+  it('shares Path, Arrange and Guides with the menu bar', () => {
+    const subOf = (tree: readonly MenuEntry[], id: string) =>
+      entriesOf(tree).find((e) => e.kind === 'submenu' && e.id === id);
+    expect(subOf(CANVAS_SELECTION_MENU, 'object.path')).toBe(subOf(MENU_BAR, 'object.path'));
+    expect(subOf(CANVAS_SELECTION_MENU, 'object.arrange')).toBe(subOf(MENU_BAR, 'object.arrange'));
+    expect(subOf(CANVAS_EMPTY_MENU, 'view.guides')).toBe(subOf(MENU_BAR, 'view.guides'));
+  });
+
+  it('says "Export Selected…" here, and "Selected…" inside the bar’s Export', () => {
+    const label = (nodes: readonly MenuNode[], id: string) =>
+      itemsOf(nodes).find((n): n is Extract<MenuNode, { kind: 'item' }> => n.kind === 'item' && n.id === id)?.label;
+    for (const os of OSES) {
+      expect(label(resolveMenu(CANVAS_SELECTION_MENU, os, SELECTED), 'file.export.selected')).toBe('Export Selected…');
+      expect(label(resolveMenu(MENU_BAR, os, SELECTED), 'file.export.selected')).toBe('Selected…');
+    }
+  });
+
+  it('a label override may differ per OS', () => {
+    const tree: MenuEntry[] = [{ kind: 'command', id: 'edit.delete', label: { mac: 'M', other: 'O' } }];
+    expect(itemsOf(resolveMenu(tree, 'mac', SELECTED))[0]).toMatchObject({ label: 'M', enabled: true });
+    expect(itemsOf(resolveMenu(tree, 'windows', SELECTED))[0]).toMatchObject({ label: 'O', enabled: true });
+  });
+
+  it('Cut, Copy and Paste are commands on macOS too, and only Delete is enabled today', () => {
+    const selected = itemsOf(resolveMenu(CANVAS_SELECTION_MENU, 'mac', SELECTED));
+    expect(selected.filter((n) => n.kind === 'item' && n.enabled).map((n) => n.kind === 'item' && n.id)).toEqual([
+      'edit.delete',
+    ]);
+    expect(selected.find((n) => n.kind === 'item' && n.id === 'edit.cut')).toMatchObject({ keys: 'Mod+X' });
+    const empty = itemsOf(resolveMenu(CANVAS_EMPTY_MENU, 'windows', CLEAN));
+    expect(empty.filter((n) => n.kind === 'item' && n.enabled)).toEqual([]);
   });
 });
