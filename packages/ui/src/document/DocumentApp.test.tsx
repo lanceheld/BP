@@ -317,3 +317,58 @@ describe('App and the document', () => {
     });
   });
 });
+
+describe('the canvas context menu in the app', () => {
+  function mountWithRenderer() {
+    window.history.replaceState(null, '', '/?os=windows');
+    const renderer = {
+      setDocument: vi.fn<(...args: unknown[]) => void>(),
+      setViewport: vi.fn<(...args: unknown[]) => void>(),
+      resize: vi.fn<(...args: unknown[]) => void>(),
+      setChromeFont: vi.fn<(...args: unknown[]) => void>(),
+      dispose: vi.fn<(...args: unknown[]) => void>(),
+      setOverlayState: vi.fn<(...args: unknown[]) => void>(),
+      hitTestOverlay: vi.fn<() => null>(() => null),
+      hitTestDocument: vi.fn<() => null>(() => null),
+      overlayLayout: { selection: null },
+    };
+    render(
+      <StrictMode>
+        <App
+          platform={createFakePlatform({ saveFile: async (handle) => handle ?? LANDING })}
+          load={() => Promise.resolve({} as CanvasKit)}
+          loadFont={() => new Promise<ArrayBuffer>(() => {})}
+          createRenderer={() => renderer as unknown as Renderer}
+        />
+      </StrictMode>,
+    );
+    return renderer;
+  }
+
+  it('a right-button press, drag and release leaves the viewport, the selection and the editor alone', async () => {
+    const renderer = mountWithRenderer();
+    await act(async () => {});
+    act(() => runtimes.forEach((r) => insertArtboard(r.editor)));
+    const canvas = screen.getByTestId('canvas');
+    const viewportCalls = renderer.setViewport.mock.calls.length;
+    const before = runtimes.map((r) => r.editor.getState().selection);
+    const at = (x: number, y: number, buttons: number) => ({ clientX: x, clientY: y, buttons, pointerType: 'mouse' });
+    fireEvent.pointerDown(canvas, { button: 2, ...at(300, 200, 2) });
+    fireEvent.pointerMove(canvas, { button: -1, ...at(360, 260, 2) });
+    fireEvent.pointerMove(canvas, { button: -1, ...at(420, 320, 2) });
+    fireEvent.pointerUp(canvas, { button: 2, ...at(420, 320, 0) });
+    await act(async () => {});
+    expect(renderer.setViewport.mock.calls.length).toBe(viewportCalls);
+    expect(renderer.hitTestDocument).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('context-menu-panel-root')).toBeNull();
+    runtimes.forEach(({ editor }, i) => {
+      expect(editor.getState().inGesture).toBe(false);
+      expect(editor.getState().selection).toBe(before[i]);
+    });
+    // The `contextmenu` that a right-click ends with is what hit tests and opens it.
+    fireEvent.contextMenu(canvas, { button: 2, clientX: 420, clientY: 320 });
+    expect(renderer.hitTestDocument).toHaveBeenCalled();
+    expect(screen.getByTestId('context-menu-panel-root')).toBeTruthy();
+    expect(renderer.setViewport.mock.calls.length).toBe(viewportCalls);
+  });
+});

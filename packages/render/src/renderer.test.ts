@@ -208,6 +208,41 @@ describe('Renderer', () => {
       // The tolerance is 3 screen px whatever the zoom: 1.5 document units at zoom 2.
       expect(renderer.hitTestDocument({ x: 70 - 2, y: 60 })?.id).toBe('r');
     });
+
+    // The right-click path: a locked object is passed through (ADR 0004, UI spec §4), so only the default of `hitTest`,
+    // without `includeLocked`, is right here.
+    it('passes through a locked object to the one below, and is null with nothing below', () => {
+      const { renderer, doc } = setup();
+      doc.add('rectangle', 'locked', {
+        width: 40,
+        height: 40,
+        fills: fill(),
+        strokes: [],
+        transform: translateM(0, 0),
+        locked: true,
+      });
+      renderer.resize(100, 100, 1);
+      renderer.setDocument(doc.doc, PAGE);
+      // `r` (10..30) is below `locked` (0..40).
+      expect(renderer.hitTestDocument({ x: 15, y: 15 })).toEqual({ id: 'r', path: ['r'], part: 'fill' });
+      expect(renderer.hitTestDocument({ x: 35, y: 35 })).toBeNull();
+    });
+
+    it('cannot hit a hidden object: the point falls through to the one below', () => {
+      const { renderer, doc } = setup();
+      doc.add('rectangle', 'hidden', {
+        width: 40,
+        height: 40,
+        fills: fill(),
+        strokes: [],
+        transform: translateM(0, 0),
+        visible: false,
+      });
+      renderer.resize(100, 100, 1);
+      renderer.setDocument(doc.doc, PAGE);
+      expect(renderer.hitTestDocument({ x: 15, y: 15 })).toEqual({ id: 'r', path: ['r'], part: 'fill' });
+      expect(renderer.hitTestDocument({ x: 35, y: 35 })).toBeNull();
+    });
   });
 
   describe('artboard titles', () => {

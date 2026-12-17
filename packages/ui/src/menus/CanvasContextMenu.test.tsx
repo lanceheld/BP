@@ -199,14 +199,22 @@ describe('opening with the pointer', () => {
     expect((root() as HTMLElement).style.top).toBe(`${200 + TOUCH_OFFSET}px`);
   });
 
-  it('a press that is not a right-click starts nothing: no selection, no menu', () => {
+  it('a right-button press, drag and release without contextmenu starts nothing: no selection, menu or gesture', () => {
     mount();
     hitting(node('a', 'r'));
-    fireEvent.pointerDown(main(), { button: 2, pointerType: 'mouse' });
-    fireEvent.pointerUp(main(), { button: 2, pointerType: 'mouse' });
+    const run = vi.spyOn(runtime.editor, 'dispatch');
+    const begin = vi.spyOn(runtime.editor, 'beginGesture');
+    fireEvent.pointerDown(main(), { button: 2, buttons: 2, pointerType: 'mouse', clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(main(), { button: -1, buttons: 2, pointerType: 'mouse', clientX: 360, clientY: 260 });
+    expect(runtime.editor.getState().inGesture).toBe(false);
+    fireEvent.pointerUp(main(), { button: 2, buttons: 0, pointerType: 'mouse', clientX: 360, clientY: 260 });
     expect(selection()).toEqual([]);
     expect(root()).toBeNull();
+    expect(handle.hitAt).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
     expect(runtime.editor.getState().inGesture).toBe(false);
+    // The viewport (pan and zoom) lives in the renderer: DocumentApp.test.tsx checks that a right-drag leaves it alone.
   });
 
   it('does not switch the tree while open; rows follow the state in place', () => {
@@ -291,6 +299,36 @@ describe('when it does not open', () => {
     hitting(node('a', 'r'));
     rightClick();
     expect(root()).not.toBeNull();
+  });
+
+  it('a modifier auto-repeat after the press does not undo it: the contextmenu after the release opens nothing', () => {
+    mount();
+    act(() => runtime.editor.setSelection({ ids: ['b'] }));
+    fireEvent.click(id('app-menu-button'), { detail: 1 });
+    hitting(node('a', 'r'));
+    // Windows: Shift held through a right press that closes the hamburger repeats its keydown before the release,
+    // and `contextmenu` comes after the release.
+    fireEvent.pointerDown(main(), { button: 2, pointerType: 'mouse', shiftKey: true });
+    expect(query('app-menu-panel-root')).toBeNull();
+    key(main(), 'Shift', { shiftKey: true, repeat: true });
+    key(main(), 'Shift', { shiftKey: true, repeat: true });
+    fireEvent.pointerUp(main(), { button: 2, pointerType: 'mouse', shiftKey: true });
+    expect(fireEvent.contextMenu(main(), { button: 2, shiftKey: true, clientX: 300, clientY: 200 })).toBe(false);
+    expect(root()).toBeNull();
+    expect(selection()).toEqual(['b']);
+    expect(handle.hitAt).not.toHaveBeenCalled();
+  });
+
+  it('a new key (not a repeat) after a press that closed a menu ends that press', () => {
+    mount();
+    fireEvent.click(id('app-menu-button'), { detail: 1 });
+    hitting(node('a', 'r'));
+    fireEvent.pointerDown(main(), { button: 2, pointerType: 'mouse' }); // closes the hamburger, no contextmenu
+    expect(query('app-menu-panel-root')).toBeNull();
+    key(main(), 'Shift', { shiftKey: true });
+    fireEvent.contextMenu(main(), { button: 2, shiftKey: true, clientX: 300, clientY: 200 });
+    expect(root()).not.toBeNull();
+    expect(selection()).toEqual(['r']);
   });
 
   it('a right-click on its own rows neither runs them nor shows the browser menu', () => {
@@ -470,6 +508,36 @@ describe('closing and running', () => {
     key(document.activeElement as Element, 'Enter');
     expect(runtime.editor.getState().document.nodes['b']).toBeUndefined();
     expect(document.activeElement).toBe(main());
+  });
+
+  it('the primary press that closes it is consumed and its click swallowed: no selection change, no gesture', () => {
+    mount();
+    hitting(node('a', 'r'));
+    rightClick();
+    expect(selection()).toEqual(['r']);
+    handle.hitAt.mockClear();
+    const run = vi.spyOn(runtime.editor, 'dispatch');
+    const begin = vi.spyOn(runtime.editor, 'beginGesture');
+    const seen = vi.fn<(event: Event) => void>();
+    main().addEventListener('pointerdown', seen);
+    main().addEventListener('click', seen);
+    hitting(node('b'));
+    expect(fireEvent.pointerDown(main(), { button: 0, buttons: 1, pointerType: 'mouse' })).toBe(false);
+    expect(root()).toBeNull();
+    expect(contextOpen).toHaveBeenLastCalledWith(false);
+    expect(document.activeElement).toBe(main());
+    fireEvent.pointerUp(main(), { button: 0, buttons: 0, pointerType: 'mouse' });
+    fireEvent.click(main(), { button: 0, detail: 1 });
+    expect(seen).not.toHaveBeenCalled();
+    expect(selection()).toEqual(['r']);
+    expect(handle.hitAt).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
+    expect(runtime.editor.getState().inGesture).toBe(false);
+    // The next press is a new gesture and reaches the canvas.
+    fireEvent.pointerDown(main(), { button: 0, buttons: 1, pointerType: 'mouse' });
+    fireEvent.click(main(), { button: 0, detail: 1 });
+    expect(seen).toHaveBeenCalledTimes(2);
   });
 
   it('a wheel outside the panels closes it; inside them it does not', () => {

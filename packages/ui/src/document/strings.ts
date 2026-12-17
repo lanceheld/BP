@@ -89,5 +89,5 @@ export const DELETE_REFUSED = {
 
 /** The canvas context menu's `aria-label`, the same for both trees (docs/ui/context-menus.md section 9). */
 export const CONTEXT_MENU_LABEL = 'Canvas';
-/** The key that opens it from the canvas area, announced on `main`. */
-export const CONTEXT_MENU_KEYS = 'Shift+F10';
+/** The keys that open it from the canvas area, announced on `main` (space-separated alternatives). */
+export const CONTEXT_MENU_KEYS = 'Shift+F10 ContextMenu';

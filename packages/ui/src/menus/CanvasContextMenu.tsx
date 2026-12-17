@@ -122,7 +122,11 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
     };
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      pressClosedMenu = false;
+      // A new key ends the press. Not an auto-repeat: on Windows a modifier held through a right press repeats its
+      // keydown before the `contextmenu` that comes after the release.
+      if (!event.repeat) {
+        pressClosedMenu = false;
+      }
       const { popup: current } = latest.current;
       if (
         current.isOpen() &&
