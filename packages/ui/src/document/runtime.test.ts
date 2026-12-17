@@ -414,6 +414,14 @@ describe('test hooks', () => {
     expect(hooks.json()).not.toBe(blank);
     expect(hooks.json()).toContain('"Home"');
     expect(hooks.selection()).toEqual(['a']);
+    const before = hooks.json();
+    const { undoLabel, dirty } = runtime.editor.getState();
+    hooks.setSelection([]);
+    expect(hooks.selection()).toEqual([]);
+    hooks.setSelection(['a', 'missing']);
+    expect(hooks.selection()).toEqual(['a']);
+    expect(hooks.json()).toBe(before);
+    expect(runtime.editor.getState()).toMatchObject({ undoLabel, dirty }); // selecting is not history
     hooks.dispatch('node.delete', { ids: ['a'] });
     expect(hooks.selection()).toEqual([]);
     hooks.dispatch('node.insert', { parentId, node: { ...createNode('artboard'), id: 'a', name: 'Home' } });

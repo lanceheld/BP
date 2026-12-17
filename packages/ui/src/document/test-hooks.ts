@@ -10,6 +10,11 @@ export interface BpTestDocumentHooks {
   json(): string;
   /** The ids of the selected nodes. */
   selection(): string[];
+  /**
+   * Selects these ids at the top level (focused group cleared), as `editor.setSelection` does: never an edit or an Undo
+   * entry. Ids not on the page are dropped. For a selection no gesture can make yet, such as two objects (#18).
+   */
+  setSelection(ids: string[]): void;
   state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
   /** Waits for prompts, so don't await it in `page.evaluate` when one will show. */
   run(id: FileCommandId): Promise<void>;
@@ -31,6 +36,7 @@ export function registerDocumentRuntime(runtime: DocumentRuntime): () => void {
       },
       json: () => serialize(editor.getState().document),
       selection: () => [...editor.getState().selection.ids],
+      setSelection: (ids) => editor.setSelection({ ids: [...ids], focusedGroupId: null }),
       state() {
         const { name, edited, canRevert, busy, handle } = session.getState();
         return { name, edited, canRevert, busy, hasHandle: handle !== null };
