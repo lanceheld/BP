@@ -54,7 +54,7 @@ On the right-click (or long press) at point P, before the menu shows:
 | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An object that is **in** the current selection                                    | Unchanged (the whole selection stays, so group actions work)                                                                                                                                       |
 | An object that is not selected                                                    | Just that object: the **top-level object** under the pointer inside its artboard (a group, not a member of it), like XD's first click on a group                                                   |
-| A member of a group, already reached by an earlier double-click or deep selection | That member only if it is the selection's current scope; otherwise the group (follow whatever #18's hit-test returns for a first click)                                                            |
+| A member of a group, already reached by an earlier double-click or deep selection | That member only if it is the selection's current scope; otherwise the group (`pickNode` in `canvas/pick.ts` decides: inside the focused group, the next node below it on the hit's path)          |
 | Artboard background (inside the artboard, no object)                              | The artboard                                                                                                                                                                                       |
 | Artboard title                                                                    | The artboard                                                                                                                                                                                       |
 | Empty canvas (outside every artboard, no object)                                  | Cleared (empty selection tree)                                                                                                                                                                     |
@@ -103,7 +103,7 @@ Same roles as app-menu 5, with these differences:
 
 - Panel: `role="menu"`, `aria-label="Canvas"` (`Canvas, selection` is **not** used; the label doesn't change between trees), `data-testid="context-menu-panel-root"`, submenus `context-menu-panel-<submenu id>`.
 - Rows: `data-testid="context-menu-item-<command id>"` (submenu rows: `context-menu-item-<submenu id>`). Prefix differs from the hamburger so tests don't collide.
-- The canvas area (`main`) gets `aria-keyshortcuts="Shift+F10"` so screen readers can announce the key (judgment). No `aria-haspopup`: it is not meant for a `main` landmark.
+- The canvas area (`main`) gets `aria-keyshortcuts="Shift+F10 ContextMenu"` (space-separated alternatives: the Menu key opens it too) so screen readers can announce the keys (judgment). No `aria-haspopup`: it is not meant for a `main` landmark.
 - Screen readers: opening announces `Canvas` and "menu"; each row announces label, "menu item" and "dimmed" when disabled. The selection summary is not announced by the menu; the canvas's own live region (#18) does that.
 - Contrast and states: app-menu 3.
 
@@ -126,7 +126,7 @@ Same roles as app-menu 5, with these differences:
 4. Right-click a selected object with a second object also selected: both stay selected.
 5. Escape closes it and focus returns to `main`; a right-click near the bottom-right corner puts the panel fully inside the viewport (all four edges within the window).
 6. Right-click with the hamburger open: it closes and no context menu appears (one press), the second right-click opens it.
-7. A right-click on a text input outside the canvas (the Home screen, if present) is not prevented (`defaultPrevented` false).
+7. A right-click on a text input outside the canvas (the Home screen, if present), or on a text input inside `main`, is not prevented (`defaultPrevented` false), and neither key opens the menu with focus in that input.
 8. Mac: `ctrlKey` click opens it and selects first; Shift+F10 opens it with the first row focused.
 
 Screenshot baselines go into the opt-in `e2e/baselines.spec.ts` (shell-layout 12.4), light theme: `context-menu-object-windows.png` and `context-menu-empty-windows.png`, 1440x900, clipped to the panel.

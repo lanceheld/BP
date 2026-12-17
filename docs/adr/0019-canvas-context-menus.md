@@ -9,7 +9,7 @@ A right-click on the canvas selects what is under the pointer and opens a menu. 
 
 **Scope:** canvas only, with in-app panels on every platform, the macOS desktop app included. **Out:** the layers (#24) and assets (#35) menus, which should reuse §1 and §2, and left-click, marquee, hover and handle drags (#18).
 
-_(ran)_ means run in headless Chromium 158 on Linux, on a small test page and not in the app. Everything else comes from reading the code. Nothing here has been built.
+_(ran)_ means run in headless Chromium 158 on Linux, on a small test page and not in the app. Everything else comes from reading the code. The ADR describes what this slice's PR (#167) builds, with the changes the review accepted recorded in place.
 
 ## Decision
 
@@ -44,14 +44,20 @@ export interface MenuRequest {
   start: 'first' | 'last' | null;
   place(size: Size, viewport: Size): Placement; // called once, before paint
 }
-export function useMenuPopup(options: MenuPopupOptions): {
+export interface MenuPopup {
   open: boolean;
-  rootId: string;
-  show(request: MenuRequest): void;
+  rootId: string; // the root panel's DOM id, for `aria-controls`
+  isOpen(): boolean; // open now, also before the render that shows it; for window listeners
+  show(request: MenuRequest): void; // each call remounts the panels, so the root is placed again
   close(restoreFocus: boolean): void;
   panels: ReactNode; // the portal, or null
-};
+}
+export function useMenuPopup(options: MenuPopupOptions): MenuPopup;
 ```
+
+- **`host`:** the hamburger passes `{ group: 'other', desktop }`, as before the move. The context menus pass `{ desktop }` with no `group`, so command labels follow the OS's group (Mac labels on a Mac, in the web build too), which suits a panel shown at the pointer. The context trees have no `os` entries, so only labels differ. This is the one place two owners resolve labels differently.
+- **`isOpen()`** exists because `open` lags `show` and `close` by a render, and the `window` listeners must see the change at once (AppMenu's F10 listener read `openRef` for the same reason before the move).
+- **Each `show()` remounts the panels.** Both owners only call it while closed (the hamburger checks `!open`; the context menu is blocked by `isMenuOpen()`), so nothing observable changes; it guards a future owner.
 
 - **It is a hook in an owner that stays mounted,** not a component that mounts on open: swallowing the click that dismissed the menu outlives the menu, and unmounting would cancel it.
 - `AppMenu` keeps its button, F10, `MENU_BAR` and `placeRoot`. **`AppMenu.test.tsx` and `e2e/app-menu.spec.ts` pass unmodified;** that is the check on the move.
@@ -63,15 +69,15 @@ export function useMenuPopup(options: MenuPopupOptions): {
 
 **`contextmenu`** with its target inside `main`:
 
-1. `preventDefault()`, always.
-2. Stop if the canvas isn't ready, a dialog is open, `inGesture` is true, or **this press closed a menu** (below).
+1. `preventDefault()`, unless the target is a text entry (`isTextEntry`), which keeps the browser's menu (its own copy and paste).
+2. Stop if the canvas isn't ready, a dialog is open, `inGesture` is true, a menu (this one or the hamburger) is already open (`isMenuOpen()`), or **this press closed a menu** (below).
 3. `selectionForContextMenu` (§5), then `editor.setSelection`.
 4. Read the new selection, choose the tree, and `show` it at the pointer. All of this is synchronous, so the rows are right from the first paint.
 
 - **Open on `contextmenu` only, never on `pointerdown`.** On Linux it comes on the press, before `pointerup` _(ran)_, so the button is released over an open menu. That runs nothing: `MenuPanel` only acts on a release after a press of the primary button.
-- **A right press that closes a menu doesn't open another** (UI spec §6). Preventing `pointerdown` doesn't stop `contextmenu` _(ran)_, so a capture `pointerdown` listener records `isMenuOpen()`. Add it on mount, with stable dependencies: it must run before the popup's own listener, which is added on open and closes the menu. `stopPropagation` there doesn't stop other listeners on `window`.
+- **A right press that closes a menu doesn't open another** (UI spec §6). Preventing `pointerdown` doesn't stop `contextmenu` _(ran)_, so a capture `pointerdown` listener records `isMenuOpen()`. Add it on mount, with stable dependencies: it must run before the popup's own listener, which is added on open and closes the menu. `stopPropagation` there doesn't stop other listeners on `window`. Any new keydown clears that record, except an auto-repeat: on Windows `contextmenu` comes after the release, and a modifier held through the press repeats its keydown before it.
 - **Keyboard:** `keydown` of `ContextMenu`, or of `F10` with only Shift, when the focus is in `main` (but not in a text entry) or on `body`, where it is after loading. It skips step 3 and focuses the first row. `preventDefault()` there also stops Chromium's `contextmenu` _(ran)_. Windows may still send one on release _(not tried)_; it then lands on a panel, which prevents it. A repeat opens nothing.
-- **Plain F10 while it is open:** close this menu and let `AppMenu`'s listener open the hamburger.
+- **Plain F10 while it is open:** close this menu and let `AppMenu`'s listener open the hamburger. This works because the `keydown` listener is on `window` in the **capture** phase: it closes this menu before `AppMenu`'s bubble-phase listener on `window` opens the hamburger and focuses its first row. It also runs before `listenForShortcuts` and the panel's React handler, which is harmless: it acts only on F10, Shift+F10 and ContextMenu, and the open path checks the focus.
 - A `wheel` outside the panels closes it.
 
 ### 4. How the canvas gives a hit
@@ -80,10 +86,22 @@ export function useMenuPopup(options: MenuPopupOptions): {
 
 ```ts
 export type CanvasHit = OverlayHit | { readonly kind: 'node'; readonly hit: HitResult };
+// Client (viewport) CSS px, as pointer events give them. Named apart from `menu-geometry`'s and `@bp/render`'s
+// `Point` and `Box`, which are other coordinate spaces.
+export interface ClientPoint {
+  readonly x: number;
+  readonly y: number;
+}
+export interface ClientBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
 export interface CanvasHandle {
   isReady(): boolean; // a renderer exists
-  hitAt(client: Point): CanvasHit | null; // overlay first, then the document
-  selectionBox(): Box | null; // client px, from the last frame; the keyboard anchor
+  hitAt(client: ClientPoint): CanvasHit | null; // overlay first, then the document
+  selectionBox(): ClientBox | null; // from the last frame; the keyboard anchor
 }
 ```
 
@@ -141,7 +159,8 @@ Suggested commits: 1 the move, 2 the canvas, 3 the data, 4 the menu and E2E.
 | 3. `ui/src/menus/menu-spec.ts`                                          | Two trees, shared submenus, `label?`. `mac-menu.fixture.json` doesn't change                |
 | 3. `ui/src/menus/menu-geometry.ts`                                      | `placeAtPoint(point, size, viewport)`: flip, then clamp (UI spec §5)                        |
 | 4. `ui/src/menus/CanvasContextMenu.tsx` (new), `App.tsx`                | §3, §7. Props: `runtime`, `os`, `desktop`, `canvas` (the ref), `isMenuOpen`, `onOpenChange` |
-| 4. `ui/src/document/strings.ts`                                         | The panel's label                                                                           |
+| 4. `ui/src/document/strings.ts`                                         | Two strings: the panel's label and the keys announced on `main`                             |
+| 4. `ui/src/shell/Workspace.tsx`                                         | `aria-keyshortcuts="Shift+F10 ContextMenu"` on `main`                                       |
 
 ## Tests (#62)
 
@@ -150,10 +169,10 @@ Suggested commits: 1 the move, 2 the canvas, 3 the data, 4 the menu and E2E.
 - **`pick`,** as a table: no hit, handle, title, background, object, object in a group, group outside artboards, focused group, hit outside the focused group; selected object, one of several, a selected group's member, object in a selected artboard.
 - **`menu-spec`:** per context tree, the exact ids; no command or submenu id twice; no system items; "Export Selected…".
 - **`menu-geometry`:** `placeAtPoint` at each edge and when too tall.
-- **`renderer`:** `hitTestDocument` with a panned and zoomed viewport; null without a document.
+- **`renderer`:** `hitTestDocument` with a panned and zoomed viewport; null without a document; a locked object passed through to the one below (null with nothing below); a hidden one can't be hit.
 - **`CanvasView`:** the overlay is set on a new selection, not on a new document, and again after a rebuild; not called without the prop. `hitAt` with an offset canvas, overlay before document.
-- **`CanvasContextMenu`,** on a real runtime with a fake handle: each "stop" of §3 prevents the browser's menu and changes nothing; selection before opening; right press with either menu open; both keys, with focus in `main`, on `body` and elsewhere; F10; focus after Escape and after Delete; no Undo entry and not edited after selecting.
-- **`App`:** Delete and Mod+S run nothing while it is open.
+- **`CanvasContextMenu`,** on a real runtime with a fake handle: each "stop" of §3 prevents the browser's menu and changes nothing; selection before opening; right press with either menu open; both keys, with focus in `main`, on `body` and elsewhere; F10; focus after Escape and after Delete; no Undo entry and not edited after selecting; the primary press that dismisses it is consumed and its click swallowed; a right-button press, drag and release without `contextmenu` starts nothing; a modifier's auto-repeat doesn't clear "this press closed a menu".
+- **`App`:** Delete and Mod+S run nothing while it is open. A right-drag leaves the renderer's viewport, the selection and the editor alone.
 
 **Playwright,** with `document.dispatch`, not `loadDocument` (its ids aren't in the editor), and after the canvas is ready:
 
