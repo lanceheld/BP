@@ -8,7 +8,7 @@ import { createDocumentRuntime, type DocumentRuntime } from '../document/runtime
 import { createFakePlatform } from '../testing/fake-platform';
 import { AppMenu } from './AppMenu';
 import { MENU_BAR } from './menu-spec';
-import { useMenuPopup, type MenuPopup, type MenuPopupOptions } from './menu-popup';
+import { useMenuPopup, type MenuPopup, type MenuPopupOptions, type MenuRequest } from './menu-popup';
 
 afterEach(() => {
   cleanup();
@@ -55,7 +55,7 @@ describe('useMenuPopup', () => {
 
   it('uses the test id prefix and label it is given, and places the root with the request', () => {
     const { popup } = mountOwner();
-    const place = vi.fn(() => ({ left: 30, top: 40, maxHeight: 500 }));
+    const place = vi.fn<MenuRequest['place']>(() => ({ left: 30, top: 40, maxHeight: 500 }));
     act(() => popup().show({ entries: MENU_BAR, by: 'pointer', start: null, place }));
     const root = screen.getByTestId('context-menu-panel-root');
     expect(root.getAttribute('aria-label')).toBe('Canvas');

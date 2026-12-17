@@ -2,6 +2,7 @@
 // The whole app in StrictMode, as both entries run it: name, marker, tab title, shortcuts and beforeunload.
 import { CommandError } from '@bp/commands';
 import { PlatformFsError, type FileHandle, type PlatformFs, type PlatformWindow } from '@bp/platform';
+import type { CanvasKit, Renderer } from '@bp/render';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -250,6 +251,48 @@ describe('App and the document', () => {
       expect(key({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented).toBe(true);
       expect(live().session.getState().busy).toBeNull();
       expect(live().session.getState().edited).toBe(true);
+    });
+
+    it('does nothing while the canvas context menu is open, but Ctrl+S is still kept from the browser', async () => {
+      window.history.replaceState(null, '', '/?os=windows');
+      const renderer = {
+        setDocument: vi.fn<(...args: unknown[]) => void>(),
+        setViewport: vi.fn<(...args: unknown[]) => void>(),
+        resize: vi.fn<(...args: unknown[]) => void>(),
+        setChromeFont: vi.fn<(...args: unknown[]) => void>(),
+        dispose: vi.fn<(...args: unknown[]) => void>(),
+        setOverlayState: vi.fn<(...args: unknown[]) => void>(),
+        hitTestOverlay: vi.fn<() => null>(() => null),
+        hitTestDocument: vi.fn<() => null>(() => null),
+        overlayLayout: { selection: null },
+      };
+      render(
+        <StrictMode>
+          <App
+            platform={createFakePlatform({ saveFile: async (handle) => handle ?? LANDING })}
+            load={() => Promise.resolve({} as CanvasKit)}
+            loadFont={() => new Promise<ArrayBuffer>(() => {})}
+            createRenderer={() => renderer as unknown as Renderer}
+          />
+        </StrictMode>,
+      );
+      await act(async () => {});
+      act(() => runtimes.forEach((r) => insertArtboard(r.editor)));
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(key({ key: 'F10', shiftKey: true }).defaultPrevented).toBe(true);
+      expect(screen.getByTestId('context-menu-panel-root')).toBeTruthy();
+      expect(screen.getByTestId('context-menu-item-edit.delete').getAttribute('aria-disabled')).toBeNull();
+      expect(key({ key: 'Delete', code: 'Delete' }, document.activeElement as Element).defaultPrevented).toBe(false);
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(present()).toBe(true);
+      expect(key({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(live().session.getState().busy).toBeNull();
+      expect(live().session.getState().edited).toBe(true);
+      // Closed again, the keys work.
+      key({ key: 'Escape' }, document.activeElement as Element);
+      expect(screen.queryByTestId('context-menu-panel-root')).toBeNull();
+      expect(key({ key: 'Delete', code: 'Delete' }).defaultPrevented).toBe(true);
+      expect(present()).toBe(false);
     });
 
     it('does nothing while a dialog is open', () => {

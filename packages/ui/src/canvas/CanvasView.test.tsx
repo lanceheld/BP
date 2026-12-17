@@ -23,7 +23,7 @@ function fakeRenderer() {
     resize: vi.fn(),
     setChromeFont: vi.fn(),
     dispose: vi.fn(),
-    setOverlayState: vi.fn(),
+    setOverlayState: vi.fn<(state: { selection: readonly string[]; hoverId: string | null }) => void>(),
     hitTestOverlay: vi.fn<(point: { x: number; y: number }) => unknown>(() => null),
     hitTestDocument: vi.fn<(point: { x: number; y: number }) => unknown>(() => null),
     overlayLayout: { selection: null as { box: { x: number; y: number }[] } | null },

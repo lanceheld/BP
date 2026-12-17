@@ -21,12 +21,12 @@ describe('DocumentCanvas', () => {
   it('draws the editor’s selection, and an edit that keeps it does not set it again', async () => {
     const runtime = createDocumentRuntime(createFakePlatform());
     const renderer = {
-      setDocument: vi.fn(),
-      setViewport: vi.fn(),
-      resize: vi.fn(),
-      setChromeFont: vi.fn(),
-      dispose: vi.fn(),
-      setOverlayState: vi.fn(),
+      setDocument: vi.fn<(...args: unknown[]) => void>(),
+      setViewport: vi.fn<(...args: unknown[]) => void>(),
+      resize: vi.fn<(...args: unknown[]) => void>(),
+      setChromeFont: vi.fn<(...args: unknown[]) => void>(),
+      dispose: vi.fn<(...args: unknown[]) => void>(),
+      setOverlayState: vi.fn<(...args: unknown[]) => void>(),
     };
     render(
       <DocumentCanvas

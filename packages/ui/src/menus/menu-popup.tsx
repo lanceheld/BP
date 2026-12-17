@@ -650,7 +650,7 @@ interface MenuPanelProps {
 }
 
 /** One panel: the root or an open submenu. */
-export function MenuPanel(props: MenuPanelProps) {
+function MenuPanel(props: MenuPanelProps) {
   const { panel, domId, testId, os, desktop, active, openPath, panelEls, rowEls, placeRoot } = props;
   const ref = useRef<HTMLDivElement>(null);
   const checkable = panel.items.some((node) => node.kind === 'item' && node.checked !== null);
