@@ -77,15 +77,15 @@ const TOOL_KEYS: Readonly<Record<string, Keys>> = {
  * pressed on every browser. These are isolated because a browser that acted on them instead of delivering them would
  * take every later binding of the table down with the page.
  *
- * - Mod+W (Close): every browser keeps it in a real tab to close the tab. Headless Chromium delivers it to the page
- *   (ADR 0015 §3, checked). Playwright's Firefox and WebKit dispatch keys inside the page and are expected to deliver
- *   it too, but that is unchecked here (no browser could be downloaded where this spec was written).
+ * - Mod+W (Close): every browser keeps it in a real tab to close the tab. Playwright's Chromium, Firefox and WebKit
+ *   all deliver it to the page (ADR 0015 §3 for Chromium; all three passed in CI when this spec landed), but a browser
+ *   update that acted on it would close the page, so it stays isolated.
  *
  * Other keys a real tab keeps (Mod+N, Ctrl+Tab, Mod+1 to Mod+8) can at worst open a window or switch to a tab that
  * doesn't exist, which leaves the page alone, so they stay in the table, where a failure names the key.
  */
 const PRESSED_ALONE: ReadonlyMap<Keys, string> = new Map<Keys, string>([
-  ['Mod+W', 'browsers close the tab on Mod+W; headless delivers it (ADR 0015 §3), but if not, the page would close'],
+  ['Mod+W', 'a real tab closes on Mod+W; Playwright delivers it, but a browser that acted on it would close the page'],
 ]);
 
 async function ready(page: Page): Promise<void> {
