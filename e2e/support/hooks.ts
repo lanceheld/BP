@@ -14,6 +14,12 @@ export type {
   TestTitle,
   TestWire,
 } from '../../packages/ui/src/canvas/test-hooks';
+export type {
+  BpTestKeymapHooks,
+  KeyDispatch,
+  KeyOutcome,
+  TestBinding,
+} from '../../packages/ui/src/commands/keymap-test-hooks';
 /** Pan and zoom, as `setViewport` takes and `viewport()` returns them. */
 export type Viewport = ReturnType<BpTestHooks['viewport']>;
 

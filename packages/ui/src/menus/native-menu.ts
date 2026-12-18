@@ -10,7 +10,7 @@ import {
   type AppCommandId,
   type CommandState,
 } from '../commands/app-commands';
-import { isTextEntry } from '../document/file-shortcuts';
+import { isTextEntry } from '../commands/shortcut-listener';
 import type { DocumentRuntime } from '../document/runtime';
 import { MENU_BAR, resolveMenu, type MenuNode } from './menu-spec';
 

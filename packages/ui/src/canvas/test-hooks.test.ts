@@ -2,6 +2,7 @@
 import { createDocument, serialize } from '@bp/model';
 import type { Renderer } from '@bp/render';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerKeymap } from '../commands/keymap-test-hooks';
 import { attachTestHooks, detachTestHooks } from './test-hooks';
 
 function fakeRenderer(canvas: HTMLCanvasElement = document.createElement('canvas')) {
@@ -244,6 +245,14 @@ describe('window.__bpTest', () => {
     expect(window.__bpTest).toBeDefined();
     detachTestHooks(b);
     expect(window.__bpTest).toBeUndefined();
+  });
+
+  it('reaches the keymap hooks once App has registered them', () => {
+    attachTestHooks(fakeRenderer() as unknown as Renderer);
+    const { unregister } = registerKeymap('mac');
+    expect(window.__bpTest?.keymap.bindings().some((b) => b.id === 'tool.select')).toBe(true);
+    unregister();
+    expect(() => window.__bpTest?.keymap).toThrow('the keymap is not ready');
   });
 
   it('reports an empty backend kind before a renderer exists', () => {

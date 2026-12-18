@@ -5,7 +5,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { CanvasHandle } from '../canvas/CanvasView';
 import { selectionForContextMenu } from '../canvas/pick';
-import { isTextEntry } from '../document/file-shortcuts';
+import { isTextEntry } from '../commands/shortcut-listener';
 import type { DocumentRuntime } from '../document/runtime';
 import { CONTEXT_MENU_LABEL } from '../document/strings';
 import type { OsId } from '../shell/platform';
