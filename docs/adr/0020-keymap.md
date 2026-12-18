@@ -172,6 +172,17 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
 - **Browser features in the tab:** Mod+D, Mod+R and page zoom by key don't work in the app's tab outside text fields. That is intended; menus and pinch still zoom the page.
 - **Bundle:** two JSON files (a few kB) and the parser load at startup.
 
+## As built (slice 12a)
+
+Built as decided. Where the code had to choose:
+
+- **Punctuation by the typed character, wherever it is typed** (§4 rule 5): without Shift or Alt, a typed `,` `.` `;` `'` `[` `]` `-` `=` `+` names its key whatever `code` says, so AZERTY's `,` (on KeyM), Dvorak's `,` (on KeyW) and BÉPO's `'` (on KeyN) match as the ported rows require. Only a non-ASCII character, Shift or Alt falls back to `code`. Digits still come first, so AZERTY's unshifted `-` on Digit6 is Mod+6, not Zoom Out; QA's layout pass (#56) should look at it.
+- **Ported rows that changed, beyond §4's list:** AZERTY `z` on KeyW with Ctrl is `edit.undo` (the file matcher didn't know Undo), and the macOS half of the AltGr row (Cmd+Option+S with `modifierAltGraph`) is `object.path.subtract`, because AltGr is only checked off macOS.
+- `shortcutFor` stays in `commands/shortcuts.ts` and reads the primary keys of `bindings(os)`. `keymap.ts` exports `KEY_NAMES` and `KeymapError`, whose `problems` lists each refusal.
+- The hook is a `keymap` getter on `window.__bpTest` next to `document` (`canvas/test-hooks.ts`), so `BpTestHooks` types it for `e2e/`; `e2e/support/hooks.ts` re-exports `BpTestKeymapHooks`, `KeyDispatch`, `KeyOutcome` and `TestBinding`. `App` registers it with the document hooks in its `e2e` effect, and `onDispatch` forwards to it through a ref.
+- File commands log `ran` or `disabled` when they are tried. The clipboard keys log `passthrough` on every press, repeats included, since nothing runs.
+- ADRs 0015, 0017, 0018 and 0019 still name `SHORTCUTS`, `matchFileShortcut` and the old `listenForShortcuts`; they are left as the record of their decisions, and this ADR supersedes those parts. `docs/ui/app-menu.md` section 9 is updated.
+
 ## Rejected
 
 - **Keymaps as `.ts` files** (typed by `Keys` for free): #12 asks for data files, and a later customization or shortcut window reads JSON more easily.
