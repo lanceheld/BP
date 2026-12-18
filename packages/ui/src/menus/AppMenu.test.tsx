@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SHORTCUTS } from '../commands/shortcuts';
+import { bindings } from '../commands/keymap';
 import { createDocumentRuntime, type DocumentRuntime } from '../document/runtime';
 import type { OsId } from '../shell/platform';
 import { createFakePlatform } from '../testing/fake-platform';
@@ -350,9 +350,10 @@ describe('rows', () => {
     expect(closeWindow).not.toHaveBeenCalled();
   });
 
-  it('the Alt+F4 hint is display only: not in SHORTCUTS', () => {
+  it('the Alt+F4 hint is display only: in no keymap', () => {
     expect(DISPLAY_ONLY_HINTS).toEqual({ 'app.exit': 'Alt+F4' });
-    expect(Object.keys(DISPLAY_ONLY_HINTS).filter((command) => command in SHORTCUTS)).toEqual([]);
+    const bound = new Set([...bindings('mac'), ...bindings('windows')].map((binding) => binding.id));
+    expect(Object.keys(DISPLAY_ONLY_HINTS).filter((command) => bound.has(command as never))).toEqual([]);
   });
 
   it('the web build has no Exit', () => {

@@ -1,7 +1,7 @@
-// The PM's menu tree (issue #11, comment 7742392665), written out by hand, so a typo in `shortcuts.ts`,
+// The PM's menu tree (issue #11, comment 7742392665), written out by hand, so a typo in the keymap files,
 // `app-commands.ts` or `menu-spec.ts` fails here. Not derived from the code.
 import { describe, expect, it } from 'vitest';
-import { APP_COMMANDS, type AppCommandId, type CommandState } from '../commands/app-commands';
+import { APP_COMMANDS, KEYMAP_ONLY, type AppCommandId, type CommandState } from '../commands/app-commands';
 import { shortcutFor, type Keys } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
 import { MENU_BAR, resolveMenu, type MenuNode } from './menu-spec';
@@ -288,9 +288,11 @@ describe("the PM's tree, written out", () => {
     expect(KEYS.map(([id]) => [id, shortcutFor(id, os)])).toEqual(KEYS.map(([id, , other]) => [id, other]));
   });
 
-  it('has no accelerator on any other command, on any OS', () => {
+  it('has no accelerator on any other command, on any OS, except those only the keymap has (ADR 0020 §2)', () => {
     const listed = new Set(KEYS.map(([id]) => id));
-    const others = (Object.keys(APP_COMMANDS) as AppCommandId[]).filter((id) => !listed.has(id));
+    const others = (Object.keys(APP_COMMANDS) as AppCommandId[]).filter(
+      (id) => !listed.has(id) && !KEYMAP_ONLY.has(id),
+    );
     expect(others).toContain('file.revert');
     expect(others).toContain('app.preferences');
     expect(others).toContain('app.exit');

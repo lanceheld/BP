@@ -1,4 +1,4 @@
-// The one list of command ids that menus, shortcuts and context menus name (ADR 0017 §1, §2). No React, no DOM.
+// The one list of command ids that menus, the keymap and context menus name (ADR 0017 §1, §2). No React, no DOM.
 import type { DocumentRuntime } from '../document/runtime';
 import type { FileCommandId } from '../document/file-shortcuts';
 import { DELETE_REFUSED } from '../document/strings';
@@ -170,9 +170,35 @@ export const APP_COMMANDS = {
   'help.docs': todo('Blank Page Help', 59),
   'help.shortcuts': todo('Keyboard Shortcuts…', 12),
   'help.checkUpdates': todo('Check for Updates…', 57),
+
+  // Only the keymap has these (ADR 0020 §2): no menu lists them. Keys reserved now, so E2E has single keys to press.
+  'tool.select': todo('Select', 15),
+  'tool.rectangle': todo('Rectangle', 15),
+  'tool.ellipse': todo('Ellipse', 15),
+  'tool.polygon': todo('Polygon', 15),
+  'tool.line': todo('Line', 15),
+  'tool.pen': todo('Pen', 15),
+  'tool.text': todo('Text', 15),
+  'tool.artboard': todo('Artboard', 15),
+  'tool.zoom': todo('Zoom', 15),
+  'view.mode.toggle': todo('Switch Design and Prototype Mode', 42),
 } satisfies Record<FileCommandId, BuiltCommand> & Record<string, BuiltCommand | PlannedCommand>;
 
 export type AppCommandId = keyof typeof APP_COMMANDS;
+
+/** The commands that only the keymap has: bound in both keymap files, in no menu (ADR 0020 §2). */
+export const KEYMAP_ONLY: ReadonlySet<AppCommandId> = new Set<AppCommandId>([
+  'tool.select',
+  'tool.rectangle',
+  'tool.ellipse',
+  'tool.polygon',
+  'tool.line',
+  'tool.pen',
+  'tool.text',
+  'tool.artboard',
+  'tool.zoom',
+  'view.mode.toggle',
+]);
 
 const TABLE: Readonly<Record<AppCommandId, BuiltCommand | PlannedCommand>> = APP_COMMANDS;
 

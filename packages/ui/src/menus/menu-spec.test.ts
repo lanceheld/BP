@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { APP_COMMANDS, appCommand, isPlanned, type AppCommandId, type CommandState } from '../commands/app-commands';
-import { SHORTCUTS, shortcutFor, type Keys } from '../commands/shortcuts';
+import {
+  APP_COMMANDS,
+  appCommand,
+  isPlanned,
+  KEYMAP_ONLY,
+  type AppCommandId,
+  type CommandState,
+} from '../commands/app-commands';
+import { bindings } from '../commands/keymap';
+import { shortcutFor, type Keys } from '../commands/shortcuts';
 import type { FileCommandId } from '../document/file-shortcuts';
 import type { OsId } from '../shell/platform';
 import macMenuFixture from './mac-menu.fixture.json';
@@ -77,9 +85,19 @@ describe('the menu bar, as specified by #11', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('every command in the table is in the tree: none is forgotten', () => {
+  it('every command in the table is in the tree, except those only the keymap has: none is forgotten', () => {
     const inTree = new Set(entriesOf(MENU_BAR).flatMap((e) => (e.kind === 'command' ? [e.id] : [])));
-    expect(Object.keys(APP_COMMANDS).filter((id) => !inTree.has(id as AppCommandId))).toEqual([]);
+    expect(
+      (Object.keys(APP_COMMANDS) as AppCommandId[]).filter((id) => !inTree.has(id) && !KEYMAP_ONLY.has(id)),
+    ).toEqual([]);
+  });
+
+  it('no keymap-only command is in the menu bar or a canvas menu (ADR 0020 §2)', () => {
+    expect(KEYMAP_ONLY.size).toBe(10);
+    for (const tree of [MENU_BAR, CANVAS_SELECTION_MENU, CANVAS_EMPTY_MENU]) {
+      const ids = entriesOf(tree).flatMap((e) => (e.kind === 'command' ? [e.id] : []));
+      expect(ids.filter((id) => KEYMAP_ONLY.has(id))).toEqual([]);
+    }
   });
 
   it('every file command is there and built', () => {
@@ -102,7 +120,7 @@ describe('the menu bar, as specified by #11', () => {
     // On macOS Cut, Copy and Paste are system roles, whose keys are in MAC_SYSTEM_KEYS.
     const replaced: readonly string[] = os === 'mac' ? ['edit.cut', 'edit.copy', 'edit.paste'] : [];
     const keys: Keys[] = [
-      ...(Object.keys(SHORTCUTS) as AppCommandId[]).flatMap((id) =>
+      ...(Object.keys(APP_COMMANDS) as AppCommandId[]).flatMap((id) =>
         replaced.includes(id) ? [] : (shortcutFor(id, os) ?? []),
       ),
       ...(os === 'mac' ? MAC_SYSTEM_KEYS : []),
@@ -112,7 +130,9 @@ describe('the menu bar, as specified by #11', () => {
   });
 
   it('every shortcut belongs to a command in the table', () => {
-    expect(Object.keys(SHORTCUTS).filter((id) => !(id in APP_COMMANDS))).toEqual([]);
+    for (const os of OSES) {
+      expect(bindings(os).filter((binding) => !(binding.id in APP_COMMANDS))).toEqual([]);
+    }
   });
 
   it('system items are on macOS only, and Quit is one of them', () => {
