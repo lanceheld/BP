@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { matchFileShortcut, type FileCommandId } from '../document/file-shortcuts';
-import type { OsId } from '../shell/platform';
+import type { FileCommandId } from '../document/file-shortcuts';
 import { APP_COMMANDS, type AppCommandId } from './app-commands';
-import { formatKeys, shortcutFor, SHORTCUTS, type Keys } from './shortcuts';
+import { bindings } from './keymap';
+import { formatKeys, shortcutFor, type Keys } from './shortcuts';
 
 const FILE_IDS: readonly FileCommandId[] = [
   'file.new',
@@ -43,7 +43,22 @@ describe('shortcutFor', () => {
     expect(shortcutFor('window.recordPreview', 'windows')).toBeNull();
     expect(shortcutFor('help.docs', 'mac')).toBeNull();
     expect(shortcutFor('help.docs', 'linux')).toBe('F1');
-    expect(Object.keys(SHORTCUTS)).not.toContain('file.revert');
+    expect([...bindings('mac'), ...bindings('windows')].map((b) => b.id)).not.toContain('file.revert');
+  });
+
+  it('is the primary key: a second key is bound but not shown (ADR 0020 §3)', () => {
+    expect(shortcutFor('edit.delete', 'mac')).toBe('Backspace');
+    expect(shortcutFor('edit.delete', 'linux')).toBe('Delete');
+    expect(shortcutFor('view.zoomIn', 'mac')).toBe('Mod+Equal');
+    expect(shortcutFor('view.zoomIn', 'windows')).toBe('Mod+Equal');
+    expect(shortcutFor('edit.redo', 'windows')).toBe('Mod+Shift+Z');
+  });
+
+  it('knows the keys of the keymap-only commands', () => {
+    expect(shortcutFor('tool.select', 'mac')).toBe('V');
+    expect(shortcutFor('tool.zoom', 'windows')).toBe('Z');
+    expect(shortcutFor('view.mode.toggle', 'mac')).toBe('Ctrl+Tab');
+    expect(shortcutFor('view.mode.toggle', 'windows')).toBe('Mod+Tab');
   });
 });
 
@@ -72,30 +87,10 @@ describe('formatKeys', () => {
   });
 });
 
-describe('the file shortcuts', () => {
-  const eventFor = (keys: Keys, os: OsId) => {
-    const parts = keys.split('+');
-    const letter = (parts.pop() as string).toLowerCase();
-    return {
-      key: letter,
-      code: `Key${letter.toUpperCase()}`,
-      ctrlKey: os !== 'mac',
-      metaKey: os === 'mac',
-      altKey: parts.includes('Alt'),
-      shiftKey: parts.includes('Shift'),
-    };
-  };
-
-  it.each(['mac', 'windows', 'linux'] as const)("%s: each shortcut's event matches its command", (os) => {
-    const matched = FILE_IDS.flatMap((id) => {
-      const keys = shortcutFor(id, os);
-      return keys === null ? [] : [matchFileShortcut(eventFor(keys, os), os)];
-    });
-    expect(matched).toEqual(FILE_IDS.filter((id) => shortcutFor(id, os) !== null));
-  });
-
-  it('only Revert has no shortcut, and no other letter matches', () => {
-    expect(FILE_IDS.filter((id) => shortcutFor(id, 'mac') === null)).toEqual(['file.revert']);
-    expect(matchFileShortcut(eventFor('Mod+P', 'mac'), 'mac')).toBeNull();
+describe('the file commands', () => {
+  it('only Revert has no shortcut', () => {
+    for (const os of ['mac', 'windows', 'linux'] as const) {
+      expect(FILE_IDS.filter((id) => shortcutFor(id, os) === null)).toEqual(['file.revert']);
+    }
   });
 });

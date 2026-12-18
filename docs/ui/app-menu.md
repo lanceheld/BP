@@ -102,7 +102,7 @@ The Active fill is only about 1.2:1 against the white surface, below the 3:1 a f
 | F10 anywhere in the page                | Open the menu with the first row focused (a Windows habit). Not asserted in Firefox and WebKit E2E, where the browser may use F10 itself; drop it if it conflicts. A bare Alt does **not** open the menu: Alt is a canvas modifier and the mode shortcuts use it |
 
 - Every key listed is handled with `preventDefault` so the page does not scroll.
-- While the menu is open, **page shortcuts do nothing** (the file listener and the Undo, Redo, Delete listener of section 9 check "menu open" first; a matched Ctrl+S still has its browser default prevented, as today). The menu has the keyboard.
+- While the menu is open, **page shortcuts do nothing** (the shortcut listener of section 9 checks "menu open" first; a matched file key such as Ctrl+S still has its browser default prevented). The menu has the keyboard.
 - Screen readers announce the row's label, "menu item", "has submenu" and "dimmed/unavailable" from the roles above; opening announces the panel's `aria-label`.
 
 **Focus return**
@@ -132,14 +132,14 @@ The Active fill is only about 1.2:1 against the white surface, below the 3:1 a f
 - Web below 960px or at 200% zoom: the page scrolls, but panels are `position: fixed` and clamp to the visible viewport using the flip rules of section 2. The root never exceeds `100vw - 16px`. A label is clipped before the panel overflows.
 - The menu closes on window resize (section 4), so it never has to re-layout live.
 
-## 9. Keys that the menu shows (Undo, Redo, Delete)
+## 9. Keys and the keymap
 
-Issue #12 owns the general keymap. 11b rule: **an enabled item never shows a shortcut that does nothing.** Planned items are disabled, and show their keys dimmed, which is honest. So 11b wires exactly the built commands' keys that are not wired yet, through the same table (`shortcutFor`) and the same capture-phase listener the file shortcuts use (generalize it from `FileCommandId` to built `AppCommandId`):
+Rule: **an enabled item never shows a shortcut that does nothing.** Planned items are disabled, and show their keys dimmed, which is honest.
 
-- `edit.undo` (Mod+Z), `edit.redo` (Mod+Shift+Z), `edit.delete` (Delete on Windows and Linux, Backspace on macOS).
-- **Not** wired: a second key for the same command (Ctrl+Y for Redo, Backspace for Delete on Windows). Those belong to #12 and are not shown.
-- Skipped when: focus is in a text field (`input`, `textarea`, `select`, `[contenteditable]`, `role="textbox"`), so the browser's own undo keeps working; a dialog is open; the menu is open. The key goes through `runCommand`, so disabled means nothing happens; a handled key calls `preventDefault`.
-- If #12 has landed first, 11b skips this section and keeps the rule.
+Since #12 (slice 12a, [ADR 0020](../adr/0020-keymap.md)) every key comes from the keymap files (`commands/keymap.mac.json`, `keymap.win.json`), and one capture-phase listener (`commands/shortcut-listener.ts`) handles them all, through `runCommand`:
+
+- The menu shows only an entry's primary key (`shortcutFor`). Second keys are bound but not shown: Delete on a Mac and Backspace on Windows and Linux for `edit.delete`, and Mod+Shift+Equal for Zoom In. Redo has no Ctrl+Y: Ctrl+Y is the Layers panel, as in XD.
+- Skipped when: focus is in a text field (`input`, `textarea`, `select`, `[contenteditable]`, `role="textbox"`), so the browser's own undo keeps working; a dialog is open; the menu is open. File commands are the exception: their keys are always prevented. Outside those, a bound key is prevented whether or not its command runs (planned and disabled ones too), except Cut, Copy and Paste.
 
 ## 10. Delete when refused (decision for #156, with #138)
 
@@ -153,7 +153,7 @@ Issue #12 owns the general keymap. 11b rule: **an enabled item never shows a sho
 
 - **Web:** a browser page cannot close its own tab reliably and must not try. **Exit is not in the menu on the web** (omitted, with its leading separator, not disabled). It is a structure difference by host, not by state, so it is a `host: 'desktop'` filter on the entry (ADR 0017 addition, with the `desktop` flag from section 1), and the separator tidy already handles the ends.
 - **Desktop Windows and Linux:** Exit runs the same flow as Close: ask about unsaved changes (the existing prompt), then close the window. `Platform.window.close` (#153, ADR 0016) makes `file.close` close the window on desktop, so **the two commands do the same thing on desktop**. `app.exit` is built: `run` calls `runtime.run('file.close')`, and it is enabled exactly when Close is: not while a file command is running (`busy`) and not while any dialog is open. Both are checked, because they are not the same: a dialog can be open with nothing running (the error dialog opens after the command has ended), and a command can run while its prompt is open. On the web it is not in the menu, and `file.close` only clears the document.
-- **Alt+F4 hint:** shown on Exit, desktop Windows and Linux only, as a display-only shortcut cell (style of section 3). It is a constant next to the menu renderer (`DISPLAY_ONLY_HINTS: { 'app.exit': 'Alt+F4' }`), **never in `SHORTCUTS`**, never bound by a listener (the window manager handles the key; Alt+F4 arrives as a window close request, which #153's close guard already handles). It is hidden on a Mac browser (Exit is not there anyway). Linux window managers differ; most desktops use Alt+F4 (recollection), and the hint is a convention label.
+- **Alt+F4 hint:** shown on Exit, desktop Windows and Linux only, as a display-only shortcut cell (style of section 3). It is a constant next to the menu renderer (`DISPLAY_ONLY_HINTS: { 'app.exit': 'Alt+F4' }`), **never in a keymap file** (the keymap loader refuses `app.exit`), never bound by a listener (the window manager handles the key; Alt+F4 arrives as a window close request, which #153's close guard already handles). It is hidden on a Mac browser (Exit is not there anyway). Linux window managers differ; most desktops use Alt+F4 (recollection), and the hint is a convention label.
 - **The native bar differs from this menu on purpose (ADR 0018):**
   - It shows **no key** for Delete (Backspace), Design, Prototype and Share Mode (Alt+1 to Alt+3) and Back to Previous Instance (Alt+Shift+K). A native item can't show a key without registering it, and a key without Cmd would type or delete in text fields. The page still handles them where it has a listener. Don't log this as a parity bug in #56.
   - **Cut, Copy and Paste** are the system's own items there: always enabled, because the system doesn't let us disable them, and they are what keeps Cmd+C and the like working in text fields. Until #26 they do nothing on the canvas. This menu keeps them `aria-disabled` (section 12 test), so the two renderers differ.
@@ -168,7 +168,7 @@ Issue #12 owns the general keymap. 11b rule: **an enabled item never shows a sho
 
 ## 13. Tests
 
-**Unit and render (Vitest, jsdom):** roles and attributes of section 5; roving tabindex; every key row in the table (Down wraps, Home, End, Right, Left, Enter, Space, Escape, Tab, typeahead with the 500ms buffer, ignored with Ctrl); hover timer with fake timers (150ms open, sibling switch, the safe-triangle grace of 300ms); the dismiss pointerdown is consumed and the selection is unchanged; focus return for Escape, Tab and activation (button vs `main`); the menu closes on dialog open, blur and resize; no editor subscription while closed; Undo label updates in place while open; clipped label gets `title`; Exit absent on web and present on desktop with `Alt+F4` and not in `SHORTCUTS`; the Mac-browser tree and key labels; the Undo, Redo and Delete listener (skipped in text fields, dialogs and with the menu open; one run per key press); Delete refusal shows each message; no enabled label contains `/`.
+**Unit and render (Vitest, jsdom):** roles and attributes of section 5; roving tabindex; every key row in the table (Down wraps, Home, End, Right, Left, Enter, Space, Escape, Tab, typeahead with the 500ms buffer, ignored with Ctrl); hover timer with fake timers (150ms open, sibling switch, the safe-triangle grace of 300ms); the dismiss pointerdown is consumed and the selection is unchanged; focus return for Escape, Tab and activation (button vs `main`); the menu closes on dialog open, blur and resize; no editor subscription while closed; Undo label updates in place while open; clipped label gets `title`; Exit absent on web and present on desktop with `Alt+F4` and in no keymap; the Mac-browser tree and key labels; the shortcut listener (`commands/shortcut-listener.test.ts`: skipped in text fields, dialogs and with the menu open; one run per key press); Delete refusal shows each message; no enabled label contains `/`.
 
 **E2E (Playwright, web build; the two from #11).** Both use `?os=windows`; run in the three browsers; helpers as in `e2e/document.spec.ts` (`__bpTest.document`).
 

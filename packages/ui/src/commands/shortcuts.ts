@@ -1,104 +1,25 @@
-// Keyboard shortcuts as data (ADR 0017 §4). No React, no DOM. #12 puts its keymap behind `shortcutFor`.
+// How menus read and show keys (ADR 0017 §4). No React, no DOM. The keys are in the keymap files (ADR 0020).
 import type { Key, Keys } from '@bp/platform';
 import type { OsId } from '../shell/platform';
 import type { AppCommandId } from './app-commands';
+import { bindings, keymapGroup, type KeymapGroup } from './keymap';
 
 export type { Key, Keys };
 
-type PerOsKeys = Keys | { readonly mac?: Keys; readonly other?: Keys };
-
-/** `Ctrl` is the macOS Control key and is never used elsewhere. Windows and Linux are `other`. */
-const both = (mac: Keys, other: Keys): PerOsKeys => ({ mac, other });
+const PRIMARY = new Map<KeymapGroup, ReadonlyMap<AppCommandId, Keys>>();
 
 /**
- * The accelerator of each command that has one, planned commands too, so that two never claim the same key. Delete is
- * the only one whose key differs by more than the modifier. One shortcut per command: a second one isn't shown in menus.
+ * The command's accelerator on this OS, or null: the primary key of its `app` binding in the keymap file (ADR 0020 §1).
+ * Menus show only this one; a second key is bound but not shown.
  */
-export const SHORTCUTS: Partial<Record<AppCommandId, PerOsKeys>> = {
-  'file.new': 'Mod+N',
-  'file.open': 'Mod+O',
-  'file.save': 'Mod+S',
-  'file.saveAs': 'Mod+Shift+S',
-  'file.close': 'Mod+W',
-  'file.import': 'Mod+Shift+I',
-  'file.export.selected': 'Mod+E',
-  'file.export.batch': 'Mod+Shift+E',
-
-  'edit.undo': 'Mod+Z',
-  'edit.redo': 'Mod+Shift+Z',
-  'edit.cut': 'Mod+X',
-  'edit.copy': 'Mod+C',
-  'edit.paste': 'Mod+V',
-  'edit.pasteAppearance': 'Mod+Alt+V',
-  'edit.duplicate': 'Mod+D',
-  'edit.delete': { mac: 'Backspace', other: 'Delete' },
-  'edit.selectAll': 'Mod+A',
-  'edit.deselectAll': 'Mod+Shift+A',
-
-  'object.group': 'Mod+G',
-  'object.ungroup': 'Mod+Shift+G',
-  'object.maskWithShape': 'Mod+Shift+M',
-  'object.path.add': 'Mod+Alt+U',
-  'object.path.subtract': 'Mod+Alt+S',
-  'object.path.intersect': 'Mod+Alt+I',
-  'object.path.excludeOverlap': 'Mod+Alt+X',
-  'object.convertToPath': 'Mod+8',
-  'object.arrange.bringToFront': 'Mod+Shift+BracketRight',
-  'object.arrange.bringForward': 'Mod+BracketRight',
-  'object.arrange.sendBackward': 'Mod+BracketLeft',
-  'object.arrange.sendToBack': 'Mod+Shift+BracketLeft',
-  'object.align.left': both('Ctrl+Mod+ArrowLeft', 'Mod+Shift+ArrowLeft'),
-  'object.align.centerH': both('Ctrl+Mod+C', 'Shift+C'),
-  'object.align.right': both('Ctrl+Mod+ArrowRight', 'Mod+Shift+ArrowRight'),
-  'object.align.top': both('Ctrl+Mod+ArrowUp', 'Mod+Shift+ArrowUp'),
-  'object.align.middleV': both('Ctrl+Mod+M', 'Shift+M'),
-  'object.align.bottom': both('Ctrl+Mod+ArrowDown', 'Mod+Shift+ArrowDown'),
-  'object.distribute.horizontal': both('Ctrl+Mod+H', 'Mod+Shift+H'),
-  'object.distribute.vertical': both('Ctrl+Mod+V', 'Mod+Shift+V'),
-  'object.component.make': 'Mod+K',
-  'object.component.editMain': 'Mod+Shift+K',
-  'object.component.backToInstance': 'Alt+Shift+K',
-  'object.repeatGrid.make': 'Mod+R',
-  'object.scroll.horizontal': both('Mod+Shift+H', 'Alt+Shift+H'),
-  'object.scroll.vertical': both('Mod+Shift+V', 'Alt+Shift+V'),
-  'object.scroll.both': both('Mod+Shift+D', 'Alt+Shift+D'),
-  'object.lock': 'Mod+L',
-  'object.hide': 'Mod+Comma',
-  'object.rename': 'Mod+Alt+R',
-  'object.addColorToAssets': 'Mod+Shift+C',
-
-  'view.mode.design': 'Alt+1',
-  'view.mode.prototype': 'Alt+2',
-  'view.mode.share': 'Alt+3',
-  'view.zoomIn': 'Mod+Equal',
-  'view.zoomOut': 'Mod+Minus',
-  'view.zoomFit': 'Mod+0',
-  'view.zoomSelection': 'Mod+3',
-  'view.zoom100': 'Mod+1',
-  'view.zoom200': 'Mod+2',
-  'view.layoutGrid': 'Mod+Shift+Quote',
-  'view.squareGrid': 'Mod+Quote',
-  'view.guides.toggle': 'Mod+Semicolon',
-  'view.guides.lock': 'Mod+Shift+Semicolon',
-  'view.panel.layers': 'Mod+Y',
-  'view.panel.assets': 'Mod+Shift+Y',
-
-  'window.preview': 'Mod+Enter',
-  'window.recordPreview': { mac: 'Ctrl+Mod+R' },
-
-  'help.docs': { other: 'F1' },
-};
-
-/** The command's accelerator on this OS, or null. */
 export function shortcutFor(id: AppCommandId, os: OsId): Keys | null {
-  const entry = SHORTCUTS[id];
-  if (entry === undefined) {
-    return null;
+  const group = keymapGroup(os);
+  let primary = PRIMARY.get(group);
+  if (primary === undefined) {
+    primary = new Map(bindings(os).flatMap((b) => (b.primary && b.context === 'app' ? [[b.id, b.keys] as const] : [])));
+    PRIMARY.set(group, primary);
   }
-  if (typeof entry === 'string') {
-    return entry;
-  }
-  return (os === 'mac' ? entry.mac : entry.other) ?? null;
+  return primary.get(id) ?? null;
 }
 
 const MAC_SYMBOLS: Readonly<Record<string, string>> = {

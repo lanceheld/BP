@@ -1,4 +1,5 @@
 import { deserialize } from '@bp/model';
+import { keymapHooks, type BpTestKeymapHooks } from '../commands/keymap-test-hooks';
 import { documentHooks, type BpTestDocumentHooks } from '../document/test-hooks';
 import type { OverlayState, Renderer, ViewOptions, Viewport, WireAction } from '@bp/render';
 
@@ -85,6 +86,8 @@ export interface TestWire {
 export interface BpTestHooks {
   /** The open document: the real editor and session (ADR 0015 §6). */
   readonly document: BpTestDocumentHooks;
+  /** The keymap of the page's OS and what the shortcut listener resolved (ADR 0020 §7). */
+  readonly keymap: BpTestKeymapHooks;
   /**
    * Loads canonical JSON through `deserialize` (validate and migrate) and draws its first page. The editor doesn't
    * know about it, and its next change draws the editor's document again: use either this or `document`.
@@ -148,6 +151,9 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
   window.__bpTest = {
     get document() {
       return documentHooks();
+    },
+    get keymap() {
+      return keymapHooks();
     },
     loadDocument(json) {
       const result = deserialize(json);

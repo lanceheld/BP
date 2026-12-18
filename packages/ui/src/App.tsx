@@ -4,7 +4,7 @@ import { DocumentCanvas, type DocumentCanvasProps } from './document/DocumentCan
 import { DocumentDialogs } from './document/DocumentDialogs';
 import { DownloadToast } from './document/DownloadToast';
 import { runCommand } from './commands/app-commands';
-import { listenForShortcuts } from './document/file-shortcuts';
+import { listenForShortcuts, type KeyDispatch } from './commands/shortcut-listener';
 import type { CanvasHandle } from './canvas/CanvasView';
 import { AppMenu } from './menus/AppMenu';
 import { CanvasContextMenu } from './menus/CanvasContextMenu';
@@ -75,13 +75,17 @@ function DocumentApp(canvas: CanvasProps) {
   const isMenuOpen = useCallback(() => appMenuOpen.current || contextMenuOpen.current, []);
   const canvasHandle = useRef<CanvasHandle>(null);
 
+  // Set in the `e2e` mode once the keymap hooks load (ADR 0020 §7).
+  const recordKey = useRef<((dispatch: KeyDispatch) => void) | null>(null);
+
   useEffect(
     () =>
-      listenForShortcuts(window, os, {
-        file: (id) => void runtime.run(id),
-        edit: (id) => void runCommand(id, runtime),
+      listenForShortcuts(window, {
+        os,
+        run: (id) => runCommand(id, runtime),
         menuOpen: isMenuOpen,
         dialogOpen: () => runtime.dialogs.getState() !== null,
+        onDispatch: import.meta.env.MODE === 'e2e' ? (dispatch) => recordKey.current?.(dispatch) : undefined,
       }),
     [runtime, os, isMenuOpen],
   );
@@ -107,16 +111,26 @@ function DocumentApp(canvas: CanvasProps) {
     }
     let unregister: (() => void) | undefined;
     let cancelled = false;
-    void import('./document/test-hooks').then((hooks) => {
-      if (!cancelled) {
-        unregister = hooks.registerDocumentRuntime(runtime);
-      }
-    });
+    void Promise.all([import('./document/test-hooks'), import('./commands/keymap-test-hooks')]).then(
+      ([documentHooks, keymapHooks]) => {
+        if (cancelled) {
+          return;
+        }
+        const stopDocument = documentHooks.registerDocumentRuntime(runtime);
+        const keymap = keymapHooks.registerKeymap(os);
+        recordKey.current = keymap.record;
+        unregister = () => {
+          stopDocument();
+          keymap.unregister();
+          recordKey.current = null;
+        };
+      },
+    );
     return () => {
       cancelled = true;
       unregister?.();
     };
-  }, [runtime]);
+  }, [runtime, os]);
 
   return (
     <>

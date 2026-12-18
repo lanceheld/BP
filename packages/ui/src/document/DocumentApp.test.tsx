@@ -231,6 +231,17 @@ describe('App and the document', () => {
       expect(present()).toBe(false);
     });
 
+    it('Backspace deletes too, a planned key is kept from the browser, and Ctrl+C is not (ADR 0020)', () => {
+      const { edit } = setup();
+      edit();
+      expect(key({ key: 'Backspace', code: 'Backspace' }).defaultPrevented).toBe(true);
+      expect(present()).toBe(false);
+      expect(key({ key: 'v', code: 'KeyV' }).defaultPrevented).toBe(true);
+      expect(key({ key: 'r', code: 'KeyR', ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(key({ key: 'c', code: 'KeyC', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(present()).toBe(false);
+    });
+
     it('leaves the keys to a text field', () => {
       const { edit } = setup();
       edit();

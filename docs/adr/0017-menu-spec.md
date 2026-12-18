@@ -1,6 +1,6 @@
 # ADR 0017: Menu spec, app commands and shortcut labels (#11, slice 11a)
 
-- **Status:** Proposed (2026-12-15). System Architect persona; final approval by Lance on merge
+- **Status:** Proposed (2026-12-15); §4's `SHORTCUTS` replaced by the keymap files, [ADR 0020](0020-keymap.md) §1. System Architect persona; final approval by Lance on merge
 - **Issue:** #11; builds on [ADR 0003](0003-commands-undo-selection.md), [ADR 0015](0015-document-ui-wiring.md) §3 and ADR 0016 §5 (PR #153)
 
 ## Context
