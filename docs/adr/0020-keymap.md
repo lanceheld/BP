@@ -170,6 +170,7 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
 - **Non-US layouts:** rules 3 to 5 are reasoned, not tried on real keyboards. Alt letters by `code` put Cmd+Opt+S where S is on QWERTY for AZERTY and Dvorak users; Shift+punctuation by `code` differs from the unshifted rule on Dvorak. Whether Windows reports AltGraph for left Ctrl+Alt on AltGr layouts _(unchecked)_ decides if Polish users can reach `Mod+Alt+S`. QA's exploratory pass (#56) should press these.
 - **Preventing more keys on macOS desktop** changes ADR 0018 §4; a key the page now prevents no longer reaches a native item. Only planned or disabled items are affected, but nothing has run on a Mac.
 - **Browser features in the tab:** Mod+D, Mod+R and page zoom by key don't work in the app's tab outside text fields. That is intended; menus and pinch still zoom the page.
+- **Browser developer keys in the web build:** on Windows and Linux the prevent rule for planned keys also blocks Ctrl+Shift+I (planned `file.import`) and Ctrl+Shift+C (planned `object.addColorToAssets`) outside text fields, so they no longer open the browser's developer tools; F12 is unbound and still does. Accepted for parity with XD's keys, and listed for Lance.
 - **Bundle:** two JSON files (a few kB) and the parser load at startup.
 
 ## As built (slice 12a)
@@ -180,7 +181,8 @@ Built as decided. Where the code had to choose:
 - **Ported rows that changed, beyond §4's list:** AZERTY `z` on KeyW with Ctrl is `edit.undo` (the file matcher didn't know Undo), and the macOS half of the AltGr row (Cmd+Option+S with `modifierAltGraph`) is `object.path.subtract`, because AltGr is only checked off macOS.
 - `shortcutFor` stays in `commands/shortcuts.ts` and reads the primary keys of `bindings(os)`. `keymap.ts` exports `KEY_NAMES` and `KeymapError`, whose `problems` lists each refusal.
 - The hook is a `keymap` getter on `window.__bpTest` next to `document` (`canvas/test-hooks.ts`), so `BpTestHooks` types it for `e2e/`; `e2e/support/hooks.ts` re-exports `BpTestKeymapHooks`, `KeyDispatch`, `KeyOutcome` and `TestBinding`. `App` registers it with the document hooks in its `e2e` effect, and `onDispatch` forwards to it through a ref.
-- File commands log `ran` or `disabled` when they are tried. The clipboard keys log `passthrough` on every press, repeats included, since nothing runs.
+- File commands log `ran` or `disabled` when they are tried. They go through the same `runsNow` rule as every other key (no run on an IME composition, nor on a repeat unless the binding sets `repeat`), so the two paths can't disagree; they still prevent every press and run from text fields.
+- Planned keys are prevented too, which in the web build on Windows and Linux takes Ctrl+Shift+I and Ctrl+Shift+C from the browser's developer tools (see Risks). The clipboard keys log `passthrough` on every press, repeats included, since nothing runs.
 - ADRs 0015, 0017, 0018 and 0019 still name `SHORTCUTS`, `matchFileShortcut` and the old `listenForShortcuts`; they are left as the record of their decisions, and this ADR supersedes those parts. `docs/ui/app-menu.md` section 9 is updated.
 
 ## Rejected

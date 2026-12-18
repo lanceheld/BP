@@ -257,6 +257,36 @@ describe('listenForShortcuts', () => {
     expect([...held, ...other].map((event) => event.defaultPrevented)).toEqual([true, true, true, true, true]);
   });
 
+  // The file path and the general path decide whether a key runs by the same rule (`runsNow`). Bind a file command and
+  // another command alike, with and without `repeat`, and press each key as a first press, a repeat and an IME key.
+  describe.each([false, true])('a file key and another key agree on whether to run (repeat %s)', (repeat) => {
+    const entry = (key: string) => (repeat ? { keys: [key] as [string], repeat: true as const } : key);
+    const list = parseKeymap({ 'file.save': entry('ArrowUp'), 'edit.undo': entry('ArrowDown') }, 'win');
+    const find = createMatcher(list);
+    const match: ShortcutListenerOptions['match'] = (event) => {
+      const keys = eventToKeys(event, 'windows');
+      return keys === null ? null : find(keys, 'app');
+    };
+
+    it.each<[string, Init]>([
+      ['a first press', {}],
+      ['a key repeat', { repeat: true }],
+      ['IME composition', { isComposing: true }],
+    ])('%s', (_label, extra) => {
+      const { run } = listen(false, false, { match });
+      const file = keydown({ key: 'ArrowUp', code: 'ArrowUp', ...extra });
+      const other = keydown({ key: 'ArrowDown', code: 'ArrowDown', ...extra });
+
+      document.body.dispatchEvent(file);
+      document.body.dispatchEvent(other);
+
+      const ran = (id: AppCommandId) => run.mock.calls.some(([called]) => called === id);
+      const expected = !extra.isComposing && (!extra.repeat || repeat);
+      expect([ran('file.save'), ran('edit.undo')]).toEqual([expected, expected]);
+      expect([file.defaultPrevented, other.defaultPrevented]).toEqual([true, true]);
+    });
+  });
+
   it('works without onDispatch', () => {
     const run = vi.fn<(id: AppCommandId) => boolean>(() => true);
     stop = listenForShortcuts(window, { os: 'windows', run, menuOpen: () => false, dialogOpen: () => false });
