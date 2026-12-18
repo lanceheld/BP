@@ -168,13 +168,15 @@ describe('listenForShortcuts', () => {
   });
 
   it('tries a file command while a dialog is open: runCommand refuses it', () => {
-    const { run } = listen(false, true);
+    const run = vi.fn<(id: AppCommandId) => boolean>(() => false);
+    const { log } = listen(false, true, { run });
     const event = keydown(letter('s'));
 
     document.body.dispatchEvent(event);
 
     expect(run).toHaveBeenCalledExactlyOnceWith('file.save');
     expect(event.defaultPrevented).toBe(true);
+    expect(log).toEqual([{ id: 'file.save', keys: 'Mod+S', outcome: 'disabled' }]);
   });
 
   it('with the menu open runs nothing, but still prevents the browser Save', () => {

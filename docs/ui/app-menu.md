@@ -102,7 +102,7 @@ The Active fill is only about 1.2:1 against the white surface, below the 3:1 a f
 | F10 anywhere in the page                | Open the menu with the first row focused (a Windows habit). Not asserted in Firefox and WebKit E2E, where the browser may use F10 itself; drop it if it conflicts. A bare Alt does **not** open the menu: Alt is a canvas modifier and the mode shortcuts use it |
 
 - Every key listed is handled with `preventDefault` so the page does not scroll.
-- While the menu is open, **page shortcuts do nothing** (the file listener and the Undo, Redo, Delete listener of section 9 check "menu open" first; a matched Ctrl+S still has its browser default prevented, as today). The menu has the keyboard.
+- While the menu is open, **page shortcuts do nothing** (the shortcut listener of section 9 checks "menu open" first; a matched file key such as Ctrl+S still has its browser default prevented). The menu has the keyboard.
 - Screen readers announce the row's label, "menu item", "has submenu" and "dimmed/unavailable" from the roles above; opening announces the panel's `aria-label`.
 
 **Focus return**
@@ -132,7 +132,7 @@ The Active fill is only about 1.2:1 against the white surface, below the 3:1 a f
 - Web below 960px or at 200% zoom: the page scrolls, but panels are `position: fixed` and clamp to the visible viewport using the flip rules of section 2. The root never exceeds `100vw - 16px`. A label is clipped before the panel overflows.
 - The menu closes on window resize (section 4), so it never has to re-layout live.
 
-## 9. Keys that the menu shows (Undo, Redo, Delete)
+## 9. Keys and the keymap
 
 Rule: **an enabled item never shows a shortcut that does nothing.** Planned items are disabled, and show their keys dimmed, which is honest.
 
@@ -168,7 +168,7 @@ Since #12 (slice 12a, [ADR 0020](../adr/0020-keymap.md)) every key comes from th
 
 ## 13. Tests
 
-**Unit and render (Vitest, jsdom):** roles and attributes of section 5; roving tabindex; every key row in the table (Down wraps, Home, End, Right, Left, Enter, Space, Escape, Tab, typeahead with the 500ms buffer, ignored with Ctrl); hover timer with fake timers (150ms open, sibling switch, the safe-triangle grace of 300ms); the dismiss pointerdown is consumed and the selection is unchanged; focus return for Escape, Tab and activation (button vs `main`); the menu closes on dialog open, blur and resize; no editor subscription while closed; Undo label updates in place while open; clipped label gets `title`; Exit absent on web and present on desktop with `Alt+F4` and in no keymap; the Mac-browser tree and key labels; the Undo, Redo and Delete listener (skipped in text fields, dialogs and with the menu open; one run per key press); Delete refusal shows each message; no enabled label contains `/`.
+**Unit and render (Vitest, jsdom):** roles and attributes of section 5; roving tabindex; every key row in the table (Down wraps, Home, End, Right, Left, Enter, Space, Escape, Tab, typeahead with the 500ms buffer, ignored with Ctrl); hover timer with fake timers (150ms open, sibling switch, the safe-triangle grace of 300ms); the dismiss pointerdown is consumed and the selection is unchanged; focus return for Escape, Tab and activation (button vs `main`); the menu closes on dialog open, blur and resize; no editor subscription while closed; Undo label updates in place while open; clipped label gets `title`; Exit absent on web and present on desktop with `Alt+F4` and in no keymap; the Mac-browser tree and key labels; the shortcut listener (`commands/shortcut-listener.test.ts`: skipped in text fields, dialogs and with the menu open; one run per key press); Delete refusal shows each message; no enabled label contains `/`.
 
 **E2E (Playwright, web build; the two from #11).** Both use `?os=windows`; run in the three browsers; helpers as in `e2e/document.spec.ts` (`__bpTest.document`).
 

@@ -60,6 +60,8 @@ describe('the keymap files', () => {
   it('bind the same commands on macOS and Windows, except the few that one OS has', () => {
     const mac = idsOf('mac');
     const win = idsOf('windows');
+    // Pinned here, so widening the allowlist shows up as a change to this test.
+    expect(OS_ONLY).toEqual({ mac: ['window.recordPreview'], win: ['help.docs'] });
     expect([...mac].filter((id) => !win.has(id))).toEqual([...OS_ONLY.mac]);
     expect([...win].filter((id) => !mac.has(id))).toEqual([...OS_ONLY.win]);
   });

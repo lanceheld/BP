@@ -1,6 +1,6 @@
 # ADR 0015: Connecting the document session to the UI (#8, slice 8d)
 
-- **Status:** Proposed; §7 (desktop close) is settled by [ADR 0016](0016-window-close.md), which also adds `closeRequested` to `DocumentRuntime`
+- **Status:** Proposed; §7 (desktop close) is settled by [ADR 0016](0016-window-close.md), which also adds `closeRequested` to `DocumentRuntime`; §3's matcher replaced by [ADR 0020](0020-keymap.md) §4
 - **Date:** 2026-12-15
 - **Issue:** #8 (slice 8d), #149 (S2, S6); builds on [ADR 0014](0014-web-fs-document-session.md) and [ADR 0003](0003-commands-undo-selection.md); adds one method to the `PlatformFs` of [ADR 0013](0013-platform-fs-atomic-write.md)
 - **Deciders:** System Architect persona; final approval by Lance on merge

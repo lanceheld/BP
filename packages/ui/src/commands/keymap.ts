@@ -7,7 +7,10 @@ import winKeymap from './keymap.win.json';
 
 /** macOS has its own file; Windows and Linux share `win`. */
 export type KeymapGroup = 'mac' | 'win';
-/** Where a key applies. Only `app` in 12a; a later slice adds text editing (#23), and `app` conflicts with every one. */
+/**
+ * Where a key applies. Only `app` in 12a. The slice that adds text editing (#23) decides whether a key bound in `app`
+ * may be bound again in another context (ADR 0020 §1).
+ */
 export type KeyContext = 'app';
 export type KeymapEntry =
   Keys | { readonly keys: readonly [Keys, ...Keys[]]; readonly repeat?: true; readonly context?: KeyContext };
@@ -214,7 +217,10 @@ export function bindings(os: OsId): readonly Binding[] {
   return BINDINGS[keymapGroup(os)];
 }
 
-/** A lookup from keys to binding. A context's own binding wins; `app` applies in every context. */
+/**
+ * A lookup from keys to binding: the context's own binding first, then `app`'s, which applies in every context. Whether
+ * the two may share a key is decided with #23 (ADR 0020 §1).
+ */
 export function createMatcher(list: readonly Binding[]): (keys: Keys, context: KeyContext) => Binding | null {
   const index = new Map<string, Binding>();
   for (const binding of list) {

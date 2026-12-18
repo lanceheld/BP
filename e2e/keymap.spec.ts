@@ -334,7 +334,7 @@ for (const os of OSES) {
         // The same keys outside the field do dispatch, and type nothing.
         await blur(page);
         for (const binding of letters) {
-          await pressAndCheck(page, os, binding, 'planned', browserName);
+          await pressAndCheck(page, os, binding, expectedOutcome(binding.id), browserName);
         }
         await expect.poll(value).toBe(typed.slice(1, -1));
         expect(pageErrors.get(page) ?? []).toEqual([]);
