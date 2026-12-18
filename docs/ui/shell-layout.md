@@ -182,6 +182,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - Minimum window size (960x600).
 - Hamburger (10d): size, position and spacing next to the tabs, and whether Linux shows it (section 12.6).
 - Left panel (10b): toggle order and position, the three shortcuts (section 11.2), active-open treatment, panel header height (40px), double-click reset to 240px, resizer behavior (no snap-to-collapse).
+- Panel commands (12b): the View menu wording and the tooltip format with the shortcut (section 11.8.7).
 
 ## 11. Left panel (slice 10b)
 
@@ -191,7 +192,7 @@ Supersedes the 10a statements that the left panel is always hidden. Tokens added
 
 - Placement: the toolbar column wrapper (no role, 48px wide, full height) has class `bp-toolbar-column` and `data-testid="toolbar-column"`. It holds the existing `role="toolbar"` tools div (`toolbar` testid, `height: 100%`, keeps 8px top padding) and a `<div role="group" aria-label="Panel toggles" data-testid="panel-toggles">`. The group is absolutely positioned at the bottom of the wrapper (`position: absolute; bottom: 0`, padding-bottom 8px, gap 4px, centered) and overlays the full-height tools toolbar. When real tools arrive (#15), the tool stack must not run under the bottom 136px. Toggles are not inside the tools toolbar, so arrow-key roving there is unaffected.
 - Order top to bottom: Assets, Layers, Plugins. Ids `assets`, `layers`, `plugins`.
-- Each button: 40x40 hit area, 32x32 visual (hit area is the button; the visual is a 32x32 box with `--bp-radius-md` centered inside it via padding), `type="button"`. Accessible names: `Assets`, `Layers`, `Plugins` (also `title` for the hover tooltip). `data-testid`: `panel-toggle-assets`, `panel-toggle-layers`, `panel-toggle-plugins`.
+- Each button: 40x40 hit area, 32x32 visual (hit area is the button; the visual is a 32x32 box with `--bp-radius-md` centered inside it via padding), `type="button"`. Accessible names: `Assets`, `Layers`, `Plugins`. The hover tooltip (`title`) is the name, plus the shortcut where the panel has one (section 11.8.5). `data-testid`: `panel-toggle-assets`, `panel-toggle-layers`, `panel-toggle-plugins`.
 - Semantics: toggle buttons with `aria-pressed="true|false"` and `aria-controls="left-panel"` (give the aside `id="left-panel"`). Not tabs: the panel can be fully closed (a tablist always has a selected tab), they live in the toolbar column, not beside their panel. Each button is its own tab stop (no roving).
 - Temporary glyphs (icons are 10c): a single aria-hidden letter, `A`, `L`, `P`, 14px semibold, centered. 10c replaces the letter with an original SVG (`panel-assets`, `panel-layers`, `panel-plugins`, see [icons.md](icons.md)); the button, names and test ids do not change.
 - States (visual box): rest transparent, text `--bp-color-text-secondary`; hover background `--bp-color-chrome-hover`, text primary; pressed (`:active`) background `--bp-color-chrome-pressed`; active-open (`aria-pressed="true"`) background `--bp-color-chrome-raised`, text primary, plus a 2px `--bp-color-accent` indicator bar (a `::before` on the button) on the button's left edge, 32px tall, centered on the button, so it sits 4px in from the toolbar column's edge (the same accent language as the active mode tab; Lance to check the bar position in the side-by-side); focus-visible ring per section 6 with offset `-2px` (inside the 40px hit box so the column does not clip it). Active-open + hover keeps the raised fill. All text pairs pass AA (section 9).
@@ -200,8 +201,8 @@ Supersedes the 10a statements that the left panel is always hidden. Tokens added
 
 - State: `openPanel: 'assets' | 'layers' | 'plugins' | null` and `width` (px). Default `null` and 240.
 - Click a closed panel's button: open it (the previous one, if any, closes). Click the open panel's button: close (`null`). Only one panel is open at a time. Closing keeps `width`, and reopening restores it. All three panels share one width.
-- Shortcuts: Layers Cmd/Ctrl+Y and Assets Cmd/Ctrl+Shift+Y are in the keymap ([ADR 0020](../adr/0020-keymap.md)), checked against XD's published shortcuts. On Windows, Ctrl+Y is Layers, as in XD, and Redo has no Ctrl+Y (ADR 0020 §3). Until slice 12b wires them to `togglePanel(id)` they are planned: the key is reserved and does nothing. XD's table lists no Plugins key, so Cmd/Ctrl+Shift+P isn't bound (ADR 0020, Deferred). The state hook (`useLeftPanel` in `packages/ui/src/shell/useLeftPanel.ts`) exposes `togglePanel(id)` so the keymap can call it. The focus rule for closing a panel (below) comes with 12b too. 10b buttons may show no shortcut in the tooltip.
-- Focus: opening or closing by button leaves focus on that button (no focus move into the panel). Switching panels keeps focus on the clicked button. The panel is not focus-trapped. Not implemented in 10b: moving focus to the toggle when the panel closes while focus is inside it. It only matters once the shortcut exists and the panel has focusable content, so it is deferred to the keymap work (shortcut close). Until then, closing from the keyboard while the resizer has focus can drop focus to `body`; track this on the keymap issue.
+- Shortcuts: Layers Cmd/Ctrl+Y and Assets Cmd/Ctrl+Shift+Y are in the keymap ([ADR 0020](../adr/0020-keymap.md)), checked against XD's published shortcuts. On Windows, Ctrl+Y is Layers, as in XD, and Redo has no Ctrl+Y (ADR 0020 §3). Slice 12b makes them run the same toggle as a click, and adds the View menu items; section 11.8 is the spec. XD's table lists no Plugins key, so Cmd/Ctrl+Shift+P isn't bound (ADR 0020, Deferred); Plugins is reached by its button and the View menu only.
+- Focus: opening or closing by button leaves focus on that button (no focus move into the panel). Switching panels keeps focus on the clicked button. The panel is not focus-trapped. Closing a panel while focus is inside it, by any route (button, shortcut or menu), moves focus to that panel's toggle, so focus never drops to `body`; section 11.8.2 has the full rules (12b).
 - Tab order: tools -> Assets -> Layers -> Plugins toggles -> (panel, when open: the resizer; panel content has no focusables in 10b) -> canvas area. The header title is not focusable.
 
 ### 11.3 Panel content (10b)
@@ -213,7 +214,7 @@ Supersedes the 10a statements that the left panel is always hidden. Tokens added
 
 ### 11.4 Resize and collapse
 
-- Splitter: `<div role="separator" aria-orientation="vertical" aria-label="Resize panel" aria-valuenow={width} aria-valuemin="200" aria-valuemax="400" tabIndex={0} data-testid="left-panel-resizer">` as the last child of the panel (so it renders only when open). Absolutely positioned on the right edge, full height, `--bp-size-left-panel-resizer-hit` (8px) wide, centered on the 1px separator (4px inside the panel, 4px over the canvas), transparent, `cursor: col-resize`, `touch-action: none`. Hover and dragging: a 2px accent line over the separator (`--bp-color-accent`); focus-visible: the same 2px line; no outline is drawn (the line is the visible indicator, 4.2:1 on chrome, which meets 3:1 for UI components). While dragging, the resizer has `data-dragging="true"` (which shows the line) and `cursor: col-resize` and `user-select: none` are set on `document.body`; all three are cleared when the drag ends or the component unmounts.
+- Splitter: `<div role="separator" aria-orientation="vertical" aria-label="Resize panel" aria-valuenow={width} aria-valuemin="200" aria-valuemax="400" tabIndex={0} data-testid="left-panel-resizer">` as the last child of the panel (so it renders only when open). Absolutely positioned on the right edge, full height, `--bp-size-left-panel-resizer-hit` (8px) wide, centered on the 1px separator (4px inside the panel, 4px over the canvas), transparent, `cursor: col-resize`, `touch-action: none`. Hover and dragging: a 2px accent line over the separator (`--bp-color-accent`); focus-visible: the same 2px line; no outline is drawn (the line is the visible indicator, 4.2:1 on chrome, which meets 3:1 for UI components). While dragging, the resizer has `data-dragging="true"` (which shows the line) and `cursor: col-resize` and `user-select: none` are set on `document.body`; all three are cleared when the drag ends, when the panel closes during the drag (section 11.8.1) or when the component unmounts.
 - Pointer: `pointerdown` captures the pointer; width = `clientX - panelLeft` (panel left edge measured at drag start, 48 in practice), rounded to integer, clamped to 200-400, applied live. Dragging past the limits stays clamped; there is no snap-to-collapse (closing is only via the toggle button). `pointerup`/`pointercancel` ends the drag and persists once.
 - Keyboard (separator focused): Left/Right change width by 8px (Shift = 32px), Home = 200, End = 400, all clamped; `aria-valuenow` follows. Enter resets to 240.
 - Double-click on the splitter: reset to 240 (the default).
@@ -257,6 +258,97 @@ E2E (`e2e/left-panel.spec.ts`), **Panel toggle and resize persist across reload*
 10. Tab order: Tab from the last tool/preview area reaches Assets, Layers, Plugins toggles in order, then (panel open) the resizer, then canvas area.
 
 Unit (pure module): parse missing/garbage/wrong version/unknown open/NaN/string width/out-of-range (clamps 100 -> 200, 999 -> 400)/valid round-trip; serialize shape; `togglePanel` (closed to open, open to other, same to closed); `clampWidth` and `stepWidth` (8, shift 32, Home, End); a component test that storage throwing (`getItem`/`setItem` mocked to throw) still renders and toggles.
+
+### 11.8 Panel commands and shortcuts (slice 12b)
+
+Issue #12, slice 12b. `view.panel.layers`, `view.panel.assets` and `view.panel.plugins` stop being planned and become built commands. They are reached three ways: the keymap (Layers `Mod+Y`, Assets `Mod+Shift+Y`, Plugins unbound as ADR 0020 decided), the View menu (the hamburger on Windows, Linux and the web, and the native bar on macOS, ADR 0018), and the toggle buttons, which already work (11.1). Nothing about the panel's look changes.
+
+#### 11.8.1 What a command does
+
+- Each command does exactly what a click on its toggle does (11.2): if that panel is closed it opens (closing any other), and if it is the open panel it closes. One code path for all three routes: the button's `onClick`, the keymap and the menu all call `togglePanel(id)`.
+- The width is shared and kept: opening by command uses the stored width; closing keeps it for the next open.
+- Persistence is the same as a click: every run writes `bp.ui.leftPanel` once (11.5). After `Mod+Y` from the default state the stored value is `{"v":1,"open":"layers","width":240}`.
+- Enabled whenever no dialog is open (the existing `isEnabled` rule). A running file command (`busy`) or the selection doesn't disable them. Disabled means: the key is ignored and the menu row is greyed.
+- A held key toggles once: the bindings don't set `repeat`, so a repeat runs nothing (ADR 0020 §1). The panel doesn't flicker while `Mod+Y` is held.
+- Closing during a resizer drag (pointer still down, then `Mod+Y`): the panel closes; the width reached so far is kept and saved with the close; `data-dragging`, and `cursor` and `user-select` on `document.body`, are cleared at once. Releasing the pointer afterwards changes nothing. (The resizer unmounts here while `LeftPanel` stays mounted, so its unmount cleanup doesn't cover this case.)
+
+#### 11.8.2 Focus
+
+"Inside the panel" means `#left-panel` contains `document.activeElement`. Today the only focusable element there is the resizer; real panel content (#24 and later) is covered by the same rules.
+
+1. **Closing with focus inside the panel** moves focus to the toggle of the panel that just closed, by every route. The key and the macOS native menu (the page keeps its focus while the native menu is used) are the cases that need it. A click needs it too: WebKit doesn't focus a button on click, so focus would otherwise stay on the resizer and drop to `body` when it unmounts. Focus moves after the panel content is gone (in the same commit, so `body` is never the active element in between). The ring follows the browser's `:focus-visible` rule (section 6); after a key it shows.
+2. **Closing with focus elsewhere** (the canvas area, any toggle, the menu button, a text field) leaves focus where it is.
+3. **Switching panels** (Layers open, `Mod+Shift+Y`) with focus inside the panel: if the focused element is still in the document afterwards, focus stays on it. The resizer is shared by all three panels and stays mounted, so focus stays on it, and its `aria-valuenow` is unchanged. If the focused element belonged to the old panel's content and is gone, focus moves to the toggle of the panel that is now open (from there, Tab reaches its content). Switching with focus elsewhere leaves focus where it is.
+4. **Opening** by key or menu never moves focus into the panel. With the key, focus stays where it was. From the hamburger menu, focus goes where app-menu.md section 5 sends it after any row (the menu button if the menu was opened from the keyboard, otherwise the canvas area), and that is decided before the command runs. So focus is never inside the panel when a hamburger row runs, and rule 1 never fires from it.
+5. No live-region announcement: the toggle's `aria-pressed` changes, and that is enough for this slice (the panels have no content yet).
+
+#### 11.8.3 Text fields, dialogs and open menus
+
+ADR 0020 §6 already decides this, and the panel commands follow it with no exception: with focus in text entry (an `input`, a `textarea` or a contenteditable element), with a dialog open, or with an in-app menu open, `Mod+Y` and `Mod+Shift+Y` are neither run nor prevented, so the panel doesn't change and the key reaches the field or the browser (on Windows, Ctrl+Y in a text field is the field's own redo). Only file commands run from text fields. The shell has no text field yet, so E2E injects one, as `e2e/keymap.spec.ts` does for tool keys.
+
+#### 11.8.4 View menu rows
+
+- Rows stay where they are (View: Layers, Assets, Plugins) with keys from `shortcutFor`: `⌘Y` and `⇧⌘Y` on macOS, `Ctrl+Y` and `Ctrl+Shift+Y` elsewhere, none for Plugins.
+- Labels follow the existing rule for built two-state items (`resolveMenu`'s comment, app-menu.md section 6): the verb the click will perform, never a slash. `Hide Layers Panel` when Layers is the open panel, otherwise `Show Layers Panel`; the same for `Assets` and `Plugins`. So with Layers open the rows read `Hide Layers Panel`, `Show Assets Panel`, `Show Plugins Panel`, and choosing `Show Assets Panel` switches.
+- No check marks: `checked` stays `null`. That keeps the change minimal: no check column appears in the View panel, and the native bar keeps refusing a non-null `checked` (ADR 0018 §2). The label already says the state.
+- The label needs the open panel, so the state that labels read gains it as a primitive (`PanelId | null`), which keeps the field-by-field comparison. The hamburger reads it when it opens; the panel can't change while it is open, because keys don't run with a menu open. The native bar must update the three labels whenever the panel changes, by any route (button, key or menu), not only on editor changes.
+
+#### 11.8.5 Tooltips and `aria-keyshortcuts` on the toggles
+
+The formatter exists (`formatKeys`, `ariaKeyshortcuts` in `commands/shortcuts.ts`), so 12b adds the keys to the two bound toggles now. This takes these three buttons out of ADR 0020's "tooltips with shortcut labels" deferral; the tools' tooltips stay with #15.
+
+| Toggle  | `title` on macOS | `title` on Windows/Linux | `aria-keyshortcuts` (mac / other)  |
+| ------- | ---------------- | ------------------------ | ---------------------------------- |
+| Assets  | `Assets (⇧⌘Y)`   | `Assets (Ctrl+Shift+Y)`  | `Meta+Shift+Y` / `Control+Shift+Y` |
+| Layers  | `Layers (⌘Y)`    | `Layers (Ctrl+Y)`        | `Meta+Y` / `Control+Y`             |
+| Plugins | `Plugins`        | `Plugins`                | none (attribute absent)            |
+
+- Built from `shortcutFor(id, os)` with the page's OS (after `?os=`), never typed in: `${name} (${formatKeys(keys, os)})`, and the name alone when there is no key.
+- The accessible name stays exactly `Assets`, `Layers`, `Plugins` (`aria-label`). The tooltip then becomes the accessible description, which is acceptable.
+
+#### 11.8.6 Tests
+
+Unit (Vitest):
+
+- The three commands are built, not planned. Enabled with no dialog, also while `busy`; disabled while a dialog is open, and `runCommand` returns false then.
+- Running each calls `togglePanel` with its own id. Labels: `Show <X> Panel` when another or no panel is open, `Hide <X> Panel` when X is open, for all three. `resolveMenu` gives `checked: null` and keys `Mod+Y`, `Mod+Shift+Y`, `null`. `mac-menu.fixture.json` reads `Show ... Panel` for the closed state. The state comparison sees a panel change.
+- The native bar sends a label update for the three ids when the panel changes.
+- Listener: `Mod+Y` and `Mod+Shift+Y` now log `ran`, not `planned`; with an `input` focused they are neither run nor prevented; a repeat runs nothing.
+- `Workspace` component, with the left panel state in place:
+  - Focus the resizer, run the Layers command: `panel-toggle-layers` has focus.
+  - Focus the canvas area, run it: the canvas area keeps focus.
+  - Focus the resizer, run the Assets command with Layers open: the resizer keeps focus.
+  - Closing mid-drag clears `body`'s `cursor` and `user-select`.
+  - `title` and `aria-keyshortcuts` per the 11.8.5 table for `mac` and `windows`; the accessible names are unchanged.
+
+E2E (`e2e/left-panel.spec.ts`), **Panel commands by key and menu**, for `?os=mac` and `?os=windows`, keys pressed with `pressKeys` from `e2e/support/keys.ts`, fresh storage at the start:
+
+1. Focus `canvas-area`. Press `Mod+Y`: `left-panel` visible, 240 wide, title `Layers`, `panel-toggle-layers` `aria-pressed=true`, canvas 912 wide. Focus is still `canvas-area`. The last keymap log entry is `view.panel.layers` with outcome `ran`. Storage is `{"v":1,"open":"layers","width":240}`.
+2. Press `Mod+Shift+Y`: title `Assets`; Assets pressed, Layers not; focus still `canvas-area`.
+3. Press `Mod+Shift+Y` again: panel hidden, canvas 1152 wide, storage `open` is `null`, focus still `canvas-area`.
+4. Press `Mod+Y`, focus `left-panel-resizer`, press End (width 400). Press `Mod+Shift+Y`: title `Assets`, the resizer still has focus, `aria-valuenow` 400.
+5. Press `Mod+Shift+Y`: panel hidden; the active element is `panel-toggle-assets` (not `body`). Press `Mod+Y`: Layers opens at 400.
+6. Focus the resizer, press `Mod+Y`: closed, `panel-toggle-layers` has focus. Reload: still closed.
+7. Focus `panel-toggle-plugins`, press `Mod+Y` twice: Layers opens, then closes; focus stays on the Plugins toggle both times.
+8. Open Layers, focus the resizer, click `panel-toggle-layers`: closed, and `panel-toggle-layers` has focus in Chromium, Firefox and WebKit.
+9. Open Layers, press the pointer on the resizer, move +60, press `Mod+Y` with the button held: panel hidden; `document.body.style.cursor` and `userSelect` are empty. Release, then press `Mod+Y`: width 300.
+10. Inject and focus an `<input>`, press `Mod+Y` and `Mod+Shift+Y`: panel unchanged, keymap log empty, and the keydown's `defaultPrevented` is false (the bubble-phase recorder of `e2e/keymap.spec.ts`).
+11. Tooltips: the 11.8.5 table for the page's OS. `getByRole('button', { name: 'Layers', exact: true })` still finds the toggle.
+
+E2E, **View menu toggles panels** (`?os=windows`, hamburger):
+
+12. Open the menu by click, open View: the rows read `Show Layers Panel` (`Ctrl+Y`), `Show Assets Panel` (`Ctrl+Shift+Y`), `Show Plugins Panel` (no key), and none is a `menuitemcheckbox`. Click `Show Layers Panel`: Layers open, the menu closed, focus on `canvas-area`.
+13. Reopen View: the rows read `Hide Layers Panel` and `Show Assets Panel`. Click `Show Plugins Panel`: title `Plugins`, Layers not pressed.
+14. Open the menu from the keyboard (focus `app-menu-button`, Enter), go to View, then `Hide Plugins Panel`, Enter: panel hidden, focus on `app-menu-button`.
+
+The existing keymap E2E table expects `ran` for the two panel keys. Building a command opens no picker or prompt, so no page of its own is needed.
+
+#### 11.8.7 Lance to verify (against XD)
+
+- **Lance to verify:** XD's View menu wording for the panels, and whether it shows a check mark rather than a Show/Hide verb (unverified; we follow our own two-state rule).
+- **Lance to verify:** whether XD's panel button tooltips show the shortcut, and in what form (`Layers (⌘Y)` here is our choice).
+- **Lance to verify:** whether XD moves focus when Cmd+Y closes the Layers panel while the panel has focus (recollection is missing; the rule above is ours, for accessibility).
+- **Lance to verify (macOS desktop, ADR 0018 checklist):** View > Hide Layers Panel with the resizer focused leaves focus on the Layers toggle, and the item's label flips after Cmd+Y.
 
 ## 12. Windows/Linux app bar and baseline screenshots (slice 10d)
 
