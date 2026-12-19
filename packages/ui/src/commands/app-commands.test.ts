@@ -8,6 +8,8 @@ import { DELETE_REFUSED, INTERNAL_ERROR } from '../document/strings';
 import { CommandError } from '@bp/commands';
 import { createFakePlatform } from '../testing/fake-platform';
 import { insertArtboard } from '../testing/insert-artboard';
+import { createLeftPanelStore } from '../shell/leftPanelStore';
+import { PANEL_IDS, type LeftPanelState, type PanelId } from '../shell/leftPanelState';
 import {
   APP_COMMANDS,
   commandLabel,
@@ -17,6 +19,8 @@ import {
   readCommandState,
   resolveLabel,
   runCommand,
+  sameState,
+  PANEL_COMMANDS,
   type AppCommandId,
   type CommandState,
 } from './app-commands';
@@ -46,6 +50,7 @@ const CLEAN: CommandState = {
   canRedo: false,
   redoLabel: null,
   selectionCount: 0,
+  openPanel: null,
 };
 const BUILT: readonly AppCommandId[] = [
   'file.new',
@@ -58,10 +63,15 @@ const BUILT: readonly AppCommandId[] = [
   'edit.undo',
   'edit.redo',
   'edit.delete',
+  'view.panel.layers',
+  'view.panel.assets',
+  'view.panel.plugins',
 ];
+/** Enabled whenever no dialog is open, also while a file command runs (shell-layout.md section 11.8.1). */
+const PANELS: readonly AppCommandId[] = ['view.panel.layers', 'view.panel.assets', 'view.panel.plugins'];
 
 describe('APP_COMMANDS', () => {
-  it('builds exactly the file, Exit, undo, redo and delete commands; the rest are planned with an issue', () => {
+  it('builds exactly the file, Exit, undo, redo, delete and panel commands; the rest are planned with an issue', () => {
     const ids = Object.keys(APP_COMMANDS) as AppCommandId[];
     const wrong = ids.filter((id) => {
       const command = appCommand(id);
@@ -80,8 +90,10 @@ describe('APP_COMMANDS', () => {
     expect(resolveLabel('Save', CLEAN, 'other')).toBe('Save');
   });
 
-  it('plans the panel toggles and Design Mode for #11', () => {
-    expect(appCommand('view.panel.layers')).toMatchObject({ planned: 11 });
+  it('builds the panel toggles (#12, slice 12b) and plans Design Mode for #11', () => {
+    for (const id of PANELS) {
+      expect(isPlanned(appCommand(id))).toBe(false);
+    }
     expect(appCommand('view.mode.design')).toMatchObject({ planned: 11 });
   });
 });
@@ -89,26 +101,36 @@ describe('APP_COMMANDS', () => {
 describe('isEnabled', () => {
   // [name, state, enabled commands among the built ones]
   it.each<[string, Partial<CommandState>, AppCommandId[]]>([
-    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit']],
+    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', ...PANELS]],
     [
       'edited, with a file',
       { canRevert: true, canUndo: true },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.revert', 'file.close', 'app.exit', 'edit.undo'],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.revert',
+        'file.close',
+        'app.exit',
+        'edit.undo',
+        ...PANELS,
+      ],
     ],
     [
       'with redo',
       { canRedo: true },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.redo'],
+      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.redo', ...PANELS],
     ],
     [
       'with a selection',
       { selectionCount: 2 },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.delete'],
+      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.delete', ...PANELS],
     ],
     [
-      'busy: file commands off, editing not',
+      'busy: file commands off, editing and panels not',
       { busy: true, canRevert: true, canUndo: true, canRedo: true, selectionCount: 1 },
-      ['edit.undo', 'edit.redo', 'edit.delete'],
+      ['edit.undo', 'edit.redo', 'edit.delete', ...PANELS],
     ],
     [
       'a dialog is open: everything off',
@@ -321,7 +343,7 @@ describe('runCommand on a real runtime', () => {
     runtime.editor.setSelection({ ids: [] });
 
     expect(runCommand('edit.copy', runtime)).toBe(false);
-    expect(runCommand('view.panel.layers', runtime)).toBe(false);
+    expect(runCommand('view.mode.design', runtime)).toBe(false);
     expect(fs.openFile).not.toHaveBeenCalled();
   });
 
@@ -348,6 +370,102 @@ describe('runCommand on a real runtime', () => {
   });
 });
 
+describe('panel commands (#12, slice 12b)', () => {
+  /** A runtime whose left panel saves into a spy instead of `localStorage`. */
+  function panelSetup(initial: LeftPanelState = { open: null, width: 240 }) {
+    const save = vi.fn<(state: LeftPanelState) => void>();
+    const leftPanel = createLeftPanelStore(initial, save);
+    const runtime = createDocumentRuntime(createFakePlatform(), { leftPanel });
+    return { runtime, leftPanel, save };
+  }
+
+  it('maps each panel to its own command', () => {
+    expect(PANEL_COMMANDS).toEqual({
+      assets: 'view.panel.assets',
+      layers: 'view.panel.layers',
+      plugins: 'view.panel.plugins',
+    });
+  });
+
+  it.each(PANEL_IDS)('running %s calls togglePanel with its own id', (id) => {
+    const { runtime, leftPanel } = panelSetup();
+    const toggle = vi.spyOn(leftPanel, 'togglePanel');
+
+    expect(runCommand(PANEL_COMMANDS[id], runtime)).toBe(true);
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(id);
+  });
+
+  it('opens, switches and closes like a click, keeps the width and saves each run once', () => {
+    const { runtime, leftPanel, save } = panelSetup({ open: null, width: 320 });
+
+    runCommand('view.panel.layers', runtime);
+    expect(leftPanel.getState()).toEqual({ open: 'layers', width: 320 });
+    runCommand('view.panel.assets', runtime);
+    expect(leftPanel.getState()).toEqual({ open: 'assets', width: 320 });
+    runCommand('view.panel.assets', runtime);
+    expect(leftPanel.getState()).toEqual({ open: null, width: 320 });
+    expect(save.mock.calls).toEqual([
+      [{ open: 'layers', width: 320 }],
+      [{ open: 'assets', width: 320 }],
+      [{ open: null, width: 320 }],
+    ]);
+  });
+
+  it('is enabled with no dialog, also while a file command runs, and does nothing while a dialog is open', async () => {
+    let finish: (handle: FileHandle | null) => void = () => {};
+    const leftPanel = createLeftPanelStore({ open: null, width: 240 }, () => {});
+    const runtime = createDocumentRuntime(
+      createFakePlatform({ openFile: () => new Promise((resolve) => (finish = resolve)) }),
+      { leftPanel },
+    );
+    for (const id of PANELS) {
+      expect(isEnabled(id, readCommandState(runtime))).toBe(true);
+      expect(isEnabled(id, { ...CLEAN, busy: true })).toBe(true);
+      expect(isEnabled(id, { ...CLEAN, dialogOpen: true })).toBe(false);
+    }
+
+    void runtime.run('file.open');
+    expect(readCommandState(runtime).busy).toBe(true);
+    expect(runCommand('view.panel.layers', runtime)).toBe(true);
+    expect(leftPanel.getState().open).toBe('layers');
+    finish(null);
+    await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+
+    runtime.dialogs.showError(INTERNAL_ERROR);
+    expect(runCommand('view.panel.layers', runtime)).toBe(false);
+    expect(runCommand('view.panel.plugins', runtime)).toBe(false);
+    expect(leftPanel.getState().open).toBe('layers');
+  });
+
+  it.each<[PanelId, string]>([
+    ['layers', 'Layers'],
+    ['assets', 'Assets'],
+    ['plugins', 'Plugins'],
+  ])('labels %s: Show when another or no panel is open, Hide when it is', (id, title) => {
+    const command = PANEL_COMMANDS[id];
+    expect(commandLabel(command, CLEAN, 'mac')).toBe(`Show ${title} Panel`);
+    for (const other of PANEL_IDS.filter((candidate) => candidate !== id)) {
+      expect(commandLabel(command, { ...CLEAN, openPanel: other }, 'other')).toBe(`Show ${title} Panel`);
+    }
+    expect(commandLabel(command, { ...CLEAN, openPanel: id }, 'mac')).toBe(`Hide ${title} Panel`);
+    expect(commandLabel(command, { ...CLEAN, openPanel: id }, 'other')).toBe(`Hide ${title} Panel`);
+    expect(appCommand(command)).not.toHaveProperty('checked');
+  });
+
+  it('reads the open panel into the state, and the comparison sees it change', () => {
+    const { runtime, leftPanel } = panelSetup();
+    const before = readCommandState(runtime);
+    expect(before.openPanel).toBeNull();
+
+    leftPanel.previewWidth(300);
+    expect(sameState(before, readCommandState(runtime))).toBe(true); // a width change shows nowhere
+    leftPanel.togglePanel('plugins');
+    const after = readCommandState(runtime);
+    expect(after.openPanel).toBe('plugins');
+    expect(sameState(before, after)).toBe(false);
+  });
+});
+
 describe('two-state labels', () => {
   const STATES: Partial<CommandState>[] = [
     {},
@@ -355,6 +473,8 @@ describe('two-state labels', () => {
     { dialogOpen: true },
     { selectionCount: 1 },
     { selectionCount: 3, canUndo: true, undoLabel: 'Move', canRedo: true, redoLabel: 'Move', canRevert: true },
+    { openPanel: 'layers' },
+    { openPanel: 'plugins', busy: true },
   ];
 
   it('no enabled item shows an "A / B" label: a built one names only the verb it will perform', () => {

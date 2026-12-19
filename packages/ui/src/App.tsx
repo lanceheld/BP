@@ -137,6 +137,7 @@ function DocumentApp(canvas: CanvasProps) {
       <Workspace
         documentName={state.name}
         edited={state.edited}
+        leftPanel={runtime.leftPanel}
         menu={showMenu && <AppMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onMenuOpenChange} />}
       >
         <DocumentCanvas {...canvas} runtime={runtime} handleRef={canvasHandle} />

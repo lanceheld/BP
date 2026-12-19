@@ -787,3 +787,54 @@ describe('after a command from the menu', () => {
     expect(runtime.editor.getState().selection.ids).toEqual([]);
   });
 });
+
+describe('panel rows (#12, slice 12b)', () => {
+  afterEach(() => window.localStorage.clear());
+  const viewRow = (name: string) => screen.getByRole('menuitem', { name: new RegExp(`^${name}`) });
+
+  it('read Show or Hide with their keys and no check mark, and toggle the panel', () => {
+    window.localStorage.clear();
+    mount('windows');
+    clickOpen();
+    fireEvent.click(row('view'));
+    const view = panel('view');
+    expect(labels(view)).toEqual(
+      expect.arrayContaining(['Show Layers Panel', 'Show Assets Panel', 'Show Plugins Panel']),
+    );
+    expect(row('view.panel.layers').getAttribute('aria-keyshortcuts')).toBe('Control+Y');
+    expect(row('view.panel.assets').getAttribute('aria-keyshortcuts')).toBe('Control+Shift+Y');
+    expect(row('view.panel.plugins').hasAttribute('aria-keyshortcuts')).toBe(false);
+    expect(view.querySelector('[role=menuitemcheckbox]')).toBeNull();
+    expect(viewRow('Show Layers Panel')).toBe(row('view.panel.layers'));
+
+    fireEvent.click(row('view.panel.layers'));
+    expect(runtime.leftPanel.getState().open).toBe('layers');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+
+    clickOpen();
+    fireEvent.click(row('view'));
+    expect(row('view.panel.layers').querySelector('.bp-menu-label')?.textContent).toBe('Hide Layers Panel');
+    expect(row('view.panel.assets').querySelector('.bp-menu-label')?.textContent).toBe('Show Assets Panel');
+    fireEvent.click(row('view.panel.plugins'));
+    expect(runtime.leftPanel.getState().open).toBe('plugins');
+  });
+
+  it('from the keyboard, Hide closes the panel and focus goes to the menu button', () => {
+    window.localStorage.clear();
+    mount('windows');
+    act(() => runtime.leftPanel.togglePanel('plugins'));
+    button().focus();
+    key(button(), 'Enter');
+    key(row('file'), 'End');
+    key(row('help'), 'ArrowUp');
+    key(row('window'), 'ArrowUp');
+    key(row('view'), 'ArrowRight');
+    key(document.activeElement!, 'End');
+    expect(document.activeElement).toBe(row('view.panel.plugins'));
+    expect(row('view.panel.plugins').querySelector('.bp-menu-label')?.textContent).toBe('Hide Plugins Panel');
+    key(row('view.panel.plugins'), 'Enter');
+    expect(runtime.leftPanel.getState().open).toBeNull();
+    expect(document.activeElement).toBe(button());
+  });
+});

@@ -1,27 +1,13 @@
-import { useCallback, useRef, useState } from 'react';
-import {
-  loadLeftPanelState,
-  saveLeftPanelState,
-  togglePanel as togglePanelState,
-  type LeftPanelState,
-  type PanelId,
-} from './leftPanelState';
+import { useSyncExternalStore } from 'react';
+import type { LeftPanelStore } from './leftPanelStore';
 
-/** Left panel state with persistence. `togglePanel` is for the keymap to call later. */
-export function useLeftPanel() {
-  const [state, setState] = useState<LeftPanelState>(loadLeftPanelState);
-  const stateRef = useRef(state);
-
-  const commit = useCallback((next: LeftPanelState) => {
-    stateRef.current = next;
-    setState(next);
-    saveLeftPanelState(next);
-  }, []);
-  const togglePanel = useCallback((id: PanelId) => commit(togglePanelState(stateRef.current, id)), [commit]);
-  const setWidth = useCallback((width: number) => commit({ ...stateRef.current, width }), [commit]);
-  const previewWidth = useCallback((width: number) => {
-    stateRef.current = { ...stateRef.current, width };
-    setState(stateRef.current);
-  }, []);
-  return { ...state, togglePanel, setWidth, previewWidth };
+/** The left panel's state from its store, with the store's actions (shell-layout.md section 11.8). */
+export function useLeftPanel(store: LeftPanelStore) {
+  const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  return {
+    ...state,
+    togglePanel: store.togglePanel,
+    setWidth: store.setWidth,
+    previewWidth: store.previewWidth,
+  };
 }

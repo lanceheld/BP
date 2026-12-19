@@ -1,4 +1,12 @@
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import {
   DEFAULT_WIDTH,
   MAX_WIDTH,
@@ -16,21 +24,40 @@ export interface LeftPanelProps {
   onPreviewWidth: (width: number) => void;
   /** Committed width change (persisted). */
   onCommitWidth: (width: number) => void;
+  /** Also set to the `aside`, for the focus rule in `Workspace` (shell-layout.md section 11.8.2). */
+  elementRef?: RefObject<HTMLElement | null>;
 }
 
+const endDragOnBody = (): void => {
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
+};
+
 /** The left panel: header, empty state and resizer. Closed panels stay in the DOM, hidden. */
-export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth }: LeftPanelProps) {
+export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth, elementRef }: LeftPanelProps) {
   const panelRef = useRef<HTMLElement | null>(null);
   const drag = useRef<{ left: number; width: number } | null>(null);
   const title = open ? PANEL_TITLES[open] : '';
-
-  useEffect(
-    () => () => {
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
+  const setPanel = useCallback(
+    (element: HTMLElement | null) => {
+      panelRef.current = element;
+      if (elementRef) {
+        elementRef.current = element;
+      }
     },
-    [],
+    [elementRef],
   );
+
+  useEffect(() => endDragOnBody, []);
+
+  // Closed during a drag (a shortcut or menu while the pointer is down, section 11.8.1): the resizer unmounts, so its
+  // pointer handlers never see the release. The width reached so far is already in the state that the close saved.
+  useLayoutEffect(() => {
+    if (open === null && drag.current !== null) {
+      drag.current = null;
+      endDragOnBody();
+    }
+  }, [open]);
 
   const widthFromPointer = (clientX: number, left: number) => clampWidth(clientX - left);
 
@@ -62,8 +89,7 @@ export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth }: LeftPa
     const final = drag.current.width;
     drag.current = null;
     event.currentTarget.removeAttribute('data-dragging');
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
+    endDragOnBody();
     onCommitWidth(final);
   };
 
@@ -81,7 +107,7 @@ export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth }: LeftPa
 
   return (
     <aside
-      ref={panelRef}
+      ref={setPanel}
       id="left-panel"
       aria-label="Panels"
       hidden={open === null}

@@ -15,6 +15,7 @@ const CLEAN: CommandState = {
   canRedo: false,
   redoLabel: null,
   selectionCount: 0,
+  openPanel: null,
 };
 
 /** [command, macOS key, Windows and Linux key]. Mod is Cmd on macOS and Ctrl elsewhere. */
@@ -215,9 +216,10 @@ const MIDDLE = [
   '    Paste Guides (view.guides.paste)',
   '    Clear Guides (view.guides.clear)',
   '  -',
-  '  Show / Hide Layers Panel (view.panel.layers)',
-  '  Show / Hide Assets Panel (view.panel.assets)',
-  '  Show / Hide Plugins Panel (view.panel.plugins)',
+  // Built in slice 12b: the label is the verb a click performs, here with every panel closed (shell-layout.md 11.8.4).
+  '  Show Layers Panel (view.panel.layers)',
+  '  Show Assets Panel (view.panel.assets)',
+  '  Show Plugins Panel (view.panel.plugins)',
 ];
 
 /** On macOS, Cut, Copy and Paste are the system's own items (ADR 0018 §5). */

@@ -2,6 +2,7 @@
 import type { DocumentRuntime } from '../document/runtime';
 import type { FileCommandId } from '../document/file-shortcuts';
 import { DELETE_REFUSED } from '../document/strings';
+import { PANEL_TITLES, type PanelId } from '../shell/leftPanelState';
 
 /** `other` is Windows and Linux; browsers follow their OS. */
 export type PerOs<T> = T | { readonly mac: T; readonly other: T };
@@ -17,6 +18,8 @@ export interface CommandState {
   readonly canRedo: boolean;
   readonly redoLabel: string | null;
   readonly selectionCount: number;
+  /** The open left panel. */
+  readonly openPanel: PanelId | null;
 }
 
 export interface BuiltCommand {
@@ -35,6 +38,16 @@ export interface PlannedCommand {
 }
 
 const todo = (label: PerOs<string>, planned: number): PlannedCommand => ({ label, planned });
+
+/**
+ * Each does what a click on its toggle does (shell-layout.md section 11.8.1). The label is the verb the click will
+ * perform (the two-state rule in `resolveMenu`), and there is no check mark.
+ */
+const panelCommand = (id: PanelId): BuiltCommand => ({
+  label: (s) => `${s.openPanel === id ? 'Hide' : 'Show'} ${PANEL_TITLES[id]} Panel`,
+  enabled: () => true, // `isEnabled` still turns it off while a dialog is open
+  run: ({ leftPanel }) => leftPanel.togglePanel(id),
+});
 
 const fileCommand = (
   id: FileCommandId,
@@ -158,10 +171,10 @@ export const APP_COMMANDS = {
   'view.guides.copy': todo('Copy Guides', 19),
   'view.guides.paste': todo('Paste Guides', 19),
   'view.guides.clear': todo('Clear Guides', 19),
-  // Their state is in a hook inside `Workspace`, which 11b lifts out.
-  'view.panel.layers': todo('Show / Hide Layers Panel', 11),
-  'view.panel.assets': todo('Show / Hide Assets Panel', 11),
-  'view.panel.plugins': todo('Show / Hide Plugins Panel', 11),
+  // Built in slice 12b (#12): the same toggle as the panel buttons.
+  'view.panel.layers': panelCommand('layers'),
+  'view.panel.assets': panelCommand('assets'),
+  'view.panel.plugins': panelCommand('plugins'),
 
   'window.preview': todo('Preview', 46),
   'window.previewDevice': todo('Preview on Device…', 46),
@@ -185,6 +198,13 @@ export const APP_COMMANDS = {
 } satisfies Record<FileCommandId, BuiltCommand> & Record<string, BuiltCommand | PlannedCommand>;
 
 export type AppCommandId = keyof typeof APP_COMMANDS;
+
+/** The command that toggles each left panel, for its button's tooltip and `aria-keyshortcuts`. */
+export const PANEL_COMMANDS: Readonly<Record<PanelId, AppCommandId>> = {
+  assets: 'view.panel.assets',
+  layers: 'view.panel.layers',
+  plugins: 'view.panel.plugins',
+};
 
 /** The commands that only the keymap has: bound in both keymap files, in no menu (ADR 0020 §2). */
 export const KEYMAP_ONLY: ReadonlySet<AppCommandId> = new Set<AppCommandId>([
@@ -223,6 +243,7 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
     canRedo: editor.canRedo,
     redoLabel: editor.redoLabel,
     selectionCount: editor.selection.ids.length,
+    openPanel: runtime.leftPanel.getState().open,
   };
 }
 

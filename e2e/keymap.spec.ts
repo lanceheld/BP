@@ -49,6 +49,9 @@ const FRESH_OUTCOME: Readonly<Record<string, KeyOutcome>> = {
   'edit.cut': 'passthrough', // never prevented, so the DOM clipboard events still fire (ADR 0020 §6)
   'edit.copy': 'passthrough',
   'edit.paste': 'passthrough',
+  // Slice 12b: Mod+Y opens Layers and Mod+Shift+Y switches to Assets. Neither moves focus, so the table goes on.
+  'view.panel.layers': 'ran',
+  'view.panel.assets': 'ran',
 };
 const expectedOutcome = (id: string): KeyOutcome => FRESH_OUTCOME[id] ?? 'planned';
 

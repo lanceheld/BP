@@ -241,6 +241,65 @@ describe('listenForShortcuts', () => {
     expect(log).toEqual([]);
   });
 
+  describe.each(['windows', 'mac'] as const)('the panel keys on %s (#12, slice 12b)', (os) => {
+    const mod = os === 'mac' ? { metaKey: true } : { ctrlKey: true };
+    const y = (extra: Init = {}): Init => ({ key: extra.shiftKey ? 'Y' : 'y', code: 'KeyY', ...mod, ...extra });
+
+    it('runs Layers on Mod+Y and Assets on Mod+Shift+Y, and logs `ran`', () => {
+      const { run, log } = listen(false, false, { os });
+      const layers = keydown(y());
+      const assets = keydown(y({ shiftKey: true }));
+
+      document.body.dispatchEvent(layers);
+      document.body.dispatchEvent(assets);
+
+      expect(run.mock.calls).toEqual([['view.panel.layers'], ['view.panel.assets']]);
+      expect([layers.defaultPrevented, assets.defaultPrevented]).toEqual([true, true]);
+      expect(log).toEqual([
+        { id: 'view.panel.layers', keys: 'Mod+Y', outcome: 'ran' },
+        { id: 'view.panel.assets', keys: 'Mod+Shift+Y', outcome: 'ran' },
+      ]);
+    });
+
+    it.each(['input', 'textarea'])('leaves them to a focused %s: neither run nor prevented', (tag) => {
+      const { run, log } = listen(false, false, { os });
+      const field = document.body.appendChild(document.createElement(tag));
+      field.focus();
+      const events = [keydown(y()), keydown(y({ shiftKey: true }))];
+
+      events.forEach((event) => field.dispatchEvent(event));
+
+      expect(events.map((event) => event.defaultPrevented)).toEqual([false, false]);
+      expect(run).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+    });
+
+    it('runs once while held: a repeat runs nothing, but is still prevented', () => {
+      const { run } = listen(false, false, { os });
+      const held = [false, true, true].map((repeat) => keydown(y({ repeat })));
+
+      held.forEach((event) => document.body.dispatchEvent(event));
+
+      expect(run.mock.calls).toEqual([['view.panel.layers']]);
+      expect(held.map((event) => event.defaultPrevented)).toEqual([true, true, true]);
+    });
+
+    it('runs nothing with a menu or a dialog open', () => {
+      for (const [menu, dialog] of [
+        [true, false],
+        [false, true],
+      ] as const) {
+        const { run, log } = listen(menu, dialog, { os });
+        const event = keydown(y());
+        document.body.dispatchEvent(event);
+        expect(run).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(false);
+        expect(log).toEqual([]);
+        stop();
+      }
+    });
+  });
+
   it('runs a binding with `repeat` on every repeat', () => {
     const list = parseKeymap({ 'edit.undo': { keys: ['ArrowLeft'], repeat: true }, 'edit.redo': 'ArrowRight' }, 'win');
     const find = createMatcher(list);
