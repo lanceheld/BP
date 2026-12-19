@@ -369,6 +369,8 @@ for (const os of ['mac', 'windows'] as const) {
       await expect(panel(page)).toBeHidden();
       await expect(toggle(page, 'assets')).toBeFocused();
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+      // 11.8.2 rule 1: after a key, the focus ring shows on the toggle.
+      expect(await toggle(page, 'assets').evaluate((el) => el.matches(':focus-visible'))).toBe(true);
       await pressKeys(page, 'Mod+Y', os);
       await expect(title(page)).toHaveText('Layers');
       expect((await box(page, 'left-panel')).width).toBe(400);
@@ -378,6 +380,7 @@ for (const os of ['mac', 'windows'] as const) {
       await pressKeys(page, 'Mod+Y', os);
       await expect(panel(page)).toBeHidden();
       await expect(toggle(page, 'layers')).toBeFocused();
+      expect(await toggle(page, 'layers').evaluate((el) => el.matches(':focus-visible'))).toBe(true);
       await page.reload();
       await keymapReady(page);
       await expect(panel(page)).toBeHidden();
@@ -404,13 +407,15 @@ for (const os of ['mac', 'windows'] as const) {
     });
 
     test('Mod+Y during a resizer drag closes, clears the drag and keeps the width', async ({ page }) => {
-      // 9. Press on the resizer, move +60, Mod+Y with the button held.
+      // 9. Press on the resizer, move to the absolute page x = 48 + 300 (width 300), Mod+Y with the button held.
+      // The width is worked out from the absolute pointer x, so move to an absolute x as dragTo does: the resizer's
+      // measured centre isn't exactly 48 + 240.
       await toggle(page, 'layers').click();
       const b = await box(page, 'left-panel-resizer');
       const y = b.y + b.height / 2;
       await page.mouse.move(b.x + b.width / 2, y);
       await page.mouse.down();
-      await page.mouse.move(b.x + b.width / 2 + 60, y, { steps: 6 });
+      await page.mouse.move(48 + 300, y, { steps: 6 });
       await expect(resizer(page)).toHaveAttribute('aria-valuenow', '300');
       await pressKeys(page, 'Mod+Y', os);
       await expect(panel(page)).toBeHidden();

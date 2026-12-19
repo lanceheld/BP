@@ -162,7 +162,7 @@ Since #12 (slice 12a, [ADR 0020](../adr/0020-keymap.md)) every key comes from th
 
 ## 12. Labels that show two states
 
-- A **planned** item may keep its "A / B" label while it is disabled (`Lock / Unlock`, `Hide / Show`, `Show / Hide Layout Grid`, `Hide / Show All Guides`). The order is not random, and the Writer's "mixed order" is the rule: **first the action that applies in a new document's default state** (objects start unlocked and visible so Lock and Hide come first; grids start hidden so Show comes first; guides start visible; panels start closed). Keep the existing order and write that rule in the code comment.
+- A **planned** item may keep its "A / B" label while it is disabled (`Lock / Unlock`, `Hide / Show`, `Show / Hide Layout Grid`, `Hide / Show All Guides`). The order is not random, and the Writer's "mixed order" is the rule: **first the action that applies in a new document's default state** (objects start unlocked and visible so Lock and Hide come first; grids start hidden so Show comes first; guides start visible). Keep the existing order and write that rule in the code comment.
 - A **built** item shows only the verb the click will perform, never a slash: `Lock` when the selection is unlocked, `Unlock` when locked, and the default verb (`Lock`) when disabled for lack of a selection. For a mixed selection, the default verb.
 - Test (Vitest, `menu-spec`): no enabled item's resolved label contains `/`, over the states in the existing `isEnabled` table. This also stops a built item from keeping its planned label by accident.
 

@@ -289,7 +289,7 @@ ADR 0020 §6 already decides this, and the panel commands follow it with no exce
 #### 11.8.4 View menu rows
 
 - Rows stay where they are (View: Layers, Assets, Plugins) with keys from `shortcutFor`: `⌘Y` and `⇧⌘Y` on macOS, `Ctrl+Y` and `Ctrl+Shift+Y` elsewhere, none for Plugins.
-- Labels follow the existing rule for built two-state items (`resolveMenu`'s comment, app-menu.md section 6): the verb the click will perform, never a slash. `Hide Layers Panel` when Layers is the open panel, otherwise `Show Layers Panel`; the same for `Assets` and `Plugins`. So with Layers open the rows read `Hide Layers Panel`, `Show Assets Panel`, `Show Plugins Panel`, and choosing `Show Assets Panel` switches.
+- Labels follow the existing rule for built two-state items (`resolveMenu`'s comment, app-menu.md section 12, "Labels that show two states"): the verb the click will perform, never a slash. `Hide Layers Panel` when Layers is the open panel, otherwise `Show Layers Panel`; the same for `Assets` and `Plugins`. So with Layers open the rows read `Hide Layers Panel`, `Show Assets Panel`, `Show Plugins Panel`, and choosing `Show Assets Panel` switches.
 - No check marks: `checked` stays `null`. That keeps the change minimal: no check column appears in the View panel, and the native bar keeps refusing a non-null `checked` (ADR 0018 §2). The label already says the state.
 - The label needs the open panel, so the state that labels read gains it as a primitive (`PanelId | null`), which keeps the field-by-field comparison. The hamburger reads it when it opens; the panel can't change while it is open, because keys don't run with a menu open. The native bar must update the three labels whenever the panel changes, by any route (button, key or menu), not only on editor changes.
 
@@ -305,6 +305,8 @@ The formatter exists (`formatKeys`, `ariaKeyshortcuts` in `commands/shortcuts.ts
 
 - Built from `shortcutFor(id, os)` with the page's OS (after `?os=`), never typed in: `${name} (${formatKeys(keys, os)})`, and the name alone when there is no key.
 - The accessible name stays exactly `Assets`, `Layers`, `Plugins` (`aria-label`). The tooltip then becomes the accessible description, which is acceptable.
+
+Strings: the labels `Show {panel} Panel` and `Hide {panel} Panel` (`panelCommand` in `app-commands.ts`) and the tooltip format `{name} ({keys})` (`toggleHint` in `Workspace.tsx`) are built by joining strings in code, as hard-coded English for now. When i18n (#54) lands they move to the string catalog as whole messages with placeholders (six labels, or two messages with a panel-name parameter, and one tooltip message), not as joined pieces, so a translator can reorder them.
 
 #### 11.8.6 Tests
 
@@ -327,11 +329,11 @@ E2E (`e2e/left-panel.spec.ts`), **Panel commands by key and menu**, for `?os=mac
 2. Press `Mod+Shift+Y`: title `Assets`; Assets pressed, Layers not; focus still `canvas-area`.
 3. Press `Mod+Shift+Y` again: panel hidden, canvas 1152 wide, storage `open` is `null`, focus still `canvas-area`.
 4. Press `Mod+Y`, focus `left-panel-resizer`, press End (width 400). Press `Mod+Shift+Y`: title `Assets`, the resizer still has focus, `aria-valuenow` 400.
-5. Press `Mod+Shift+Y`: panel hidden; the active element is `panel-toggle-assets` (not `body`). Press `Mod+Y`: Layers opens at 400.
-6. Focus the resizer, press `Mod+Y`: closed, `panel-toggle-layers` has focus. Reload: still closed.
+5. Press `Mod+Shift+Y`: panel hidden; the active element is `panel-toggle-assets` (not `body`), and it matches `:focus-visible` (the ring shows after a key, 11.8.2 rule 1). Press `Mod+Y`: Layers opens at 400.
+6. Focus the resizer, press `Mod+Y`: closed, `panel-toggle-layers` has focus and matches `:focus-visible`. Reload: still closed.
 7. Focus `panel-toggle-plugins`, press `Mod+Y` twice: Layers opens, then closes; focus stays on the Plugins toggle both times.
 8. Open Layers, focus the resizer, click `panel-toggle-layers`: closed, and `panel-toggle-layers` has focus in Chromium, Firefox and WebKit.
-9. Open Layers, press the pointer on the resizer, move +60, press `Mod+Y` with the button held: panel hidden; `document.body.style.cursor` and `userSelect` are empty. Release, then press `Mod+Y`: width 300.
+9. Open Layers, press the pointer on the resizer, move to the page x = 48 + 300 (width 300; an absolute x, as the 10b drag test does, since the resizer's measured centre isn't exactly at 288), press `Mod+Y` with the button held: panel hidden; `document.body.style.cursor` and `userSelect` are empty. Release, then press `Mod+Y`: width 300.
 10. Inject and focus an `<input>`, press `Mod+Y` and `Mod+Shift+Y`: panel unchanged, keymap log empty, and the keydown's `defaultPrevented` is false (the bubble-phase recorder of `e2e/keymap.spec.ts`).
 11. Tooltips: the 11.8.5 table for the page's OS. `getByRole('button', { name: 'Layers', exact: true })` still finds the toggle.
 

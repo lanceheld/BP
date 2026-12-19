@@ -33,7 +33,7 @@ export type AppCommandId = keyof typeof APP_COMMANDS;
 ```
 
 - **"Maps to a command or is marked disabled" is checked by the compiler:** an item can only name an `AppCommandId`, which has either `run` or `planned`, never both. Every `FileCommandId` must be there, and `run` uses the typed `editor.dispatch`, so a missing registry command doesn't compile.
-- **Built in 11a:** the six `file.*`, `edit.undo`, `edit.redo` and `edit.delete` (`node.delete` on the selection). Panel toggles are `planned: 11`: their state is in a hook inside `Workspace`, which 11b lifts out, widening `run`'s parameter. The PR that builds a feature replaces its `planned` entry.
+- **Built in 11a:** the six `file.*`, `edit.undo`, `edit.redo` and `edit.delete` (`node.delete` on the selection). Panel toggles are `planned: 11`: their state is in a hook inside `Workspace`, which 11b lifts out, widening `run`'s parameter. The PR that builds a feature replaces its `planned` entry. (The panel toggles were built in #12, slice 12b: see [ADR 0020, As built (slice 12b)](0020-keymap.md#as-built-slice-12b).)
 - Menus run commands only through `runCommand(id, runtime)`. It checks `isEnabled` on fresh state, because a native menu can be out of date, then calls `run` synchronously: a file picker needs the click's user activation.
 
 ### 2. Enablement
@@ -89,7 +89,7 @@ export function formatKeys(keys: Keys, os: OsId): string; // 'Mod+Shift+S': "⇧
 - `runCommand(id, runtime)` returns whether it ran. `appCommand`, `isPlanned` and `commandLabel(id, state, 'mac' | 'other')` are exported next to it, and `resolveMenu` uses them.
 - Planned commands have the PM's labels (with "A / B" labels as written, until their issue makes them follow the state) and the PM's keys, so no shortcut is claimed twice. The PM's items that need data or a later kind are not in the tree yet: the recent files and "No recent files", the installed plugins, and the macOS list of open windows. `view.mode.toggle` (Ctrl+Tab) is keymap only and belongs to #12. Exit's Alt+F4 is a label only: the OS handles it, so it is not in `SHORTCUTS` (#12 would bind it), and 11b adds a display-only hint.
 - The tree has the submenus `app` (macOS only), `file`, `edit`, `object`, `plugins`, `view`, `window` and `help`. The system roles and `window.recordPreview` are macOS only; Exit, and About and Preferences outside the app menu, are for the other OSes.
-- Where the PM lists several issues for a command, `planned` is the one that builds the command itself (`edit.selectAll` is 18, not 6; `view.mode.design` and the three panel toggles are 11, because their state is in `Workspace` and 11b lifts it out).
+- Where the PM lists several issues for a command, `planned` is the one that builds the command itself (`edit.selectAll` is 18, not 6; `view.mode.design` and the three panel toggles are 11, because their state is in `Workspace` and 11b lifts it out). The panel toggles have since been built in #12, slice 12b ([ADR 0020, As built (slice 12b)](0020-keymap.md#as-built-slice-12b)).
 - `app-commands.ts` is the menu label catalogue until the i18n layer (#54) exists; don't add a second one. Labels differ on purpose by platform convention: Exit on Windows and Linux, Quit on macOS.
 
 ## As built (slice 11b)
