@@ -160,9 +160,9 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
 
 ## Deferred to later slices
 
-- Panel toggles (`view.panel.*`, via `useLeftPanel`'s `togglePanel`), the rule that focus moves to the toggle when a panel closes with focus inside it, and the Plugins panel key (not in XD's table _(source)_): **12b**, with the runtime access the menu needs too.
+- The Plugins panel key (not in XD's table _(source)_): unbound; Plugins is reached by its button and the View menu. (The panel toggles themselves are built in 12b, below.)
 - Arrow and Shift+arrow nudge (sets `repeat`), Space pan, modifier drags (Shift, Alt/Option, Cmd), Option-hover measuring: with #14, #17, #18 and #19.
-- Tooltips with shortcut labels (#15), the Keyboard Shortcuts window (`help.shortcuts`), the full parity pass against XD's published list for the Path/Pen, Text and preview groups, and the `text` context (#23).
+- Tooltips with shortcut labels (#15; the three panel toggles got theirs in 12b), the Keyboard Shortcuts window (`help.shortcuts`), the full parity pass against XD's published list for the Path/Pen, Text and preview groups, and the `text` context (#23).
 - User customization (XD had none).
 - **Bound keys with a menu or dialog open** (UI/UX's note on the PR): today they are neither prevented nor run, so Mod+R reloads and Mod+0, Mod+Equal and Mod+Minus zoom the page while an in-app menu or the unsaved-changes prompt is up, against the reason §6 gives for preventing planned keys. A candidate for a later slice: outside text entry, prevent (but don't run) bound keys while a menu or dialog is open. The System Architect weighs in there.
 - **Numpad zoom:** Ctrl+NumpadAdd, Ctrl+NumpadSubtract and Ctrl+Numpad0 match nothing (rule 4), so they still zoom the page in the browser. A candidate for extra zoom keys in a later slice or in QA's layout pass (#56).
@@ -186,6 +186,16 @@ Built as decided. Where the code had to choose:
 - File commands log `ran` or `disabled` when they are tried. They go through the same `runsNow` rule as every other key (no run on an IME composition, nor on a repeat unless the binding sets `repeat`), so the two paths can't disagree; they still prevent every press and run from text fields.
 - Planned keys are prevented too, which in the web build on Windows and Linux takes Ctrl+Shift+I and Ctrl+Shift+C from the browser's developer tools (see Risks). The clipboard keys log `passthrough` on every press, repeats included, since nothing runs.
 - ADRs 0015, 0017, 0018 and 0019 still name `SHORTCUTS`, `matchFileShortcut` and the old `listenForShortcuts`; they are left as the record of their decisions, and this ADR supersedes those parts. `docs/ui/app-menu.md` section 9 is updated.
+
+## As built (slice 12b)
+
+The panel keys are built, as `docs/ui/shell-layout.md` section 11.8 specifies. Where the code had to choose:
+
+- **The panel state is a store on the runtime.** `shell/leftPanelStore.ts` (no React) holds `{ open, width }` and persists committed changes to `bp.ui.leftPanel` as before; `DocumentRuntime.leftPanel` is the app's one store, and `Workspace` renders it through `useLeftPanel(store)` (a bare `Workspace`, as in tests, makes its own). So `view.panel.layers`, `view.panel.assets` and `view.panel.plugins` are ordinary built commands: `run` calls `runtime.leftPanel.togglePanel(id)`, the same call as the toggle's `onClick`, from the keymap (Mod+Y, Mod+Shift+Y; Plugins unbound), the hamburger and the macOS bar.
+- **Enablement and labels:** enabled whenever no dialog is open (the general `isEnabled` rule), also while a file command runs. `CommandState` gains `openPanel: PanelId | null`, so labels read `Hide <X> Panel` for the open panel and `Show <X> Panel` otherwise, with `checked` left null. The native bar subscribes to the store, so its labels follow every route; a resize changes nothing it shows, so `sameState` keeps drags from resending the bar. A held key still runs once (§1: no `repeat`).
+- **The focus rule** is in `Workspace`. A store listener runs before React removes the old panel's content, so it notes when focus is inside `#left-panel` as the open panel changes; a layout effect after that commit moves focus to the closed panel's toggle on a close, or to the open panel's toggle on a switch whose focused element is gone. One path for the button, the key and both menus, so a click in WebKit (which doesn't focus the button) is covered too.
+- **Closing mid-drag:** the store's close saves the width reached so far (the drag's live width is already in the state), and `LeftPanel` clears its drag and `body`'s `cursor` and `user-select` in a layout effect when the panel closes, since the resizer's own handlers never see the release.
+- **Tooltips brought forward for these three buttons:** `title` is `${name} (${formatKeys(keys, os)})` from `shortcutFor`, and Layers and Assets carry `aria-keyshortcuts` from `ariaKeyshortcuts`; Plugins shows its name only. The accessible names are unchanged. The tools' tooltips stay with #15.
 
 ## Rejected
 
