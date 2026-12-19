@@ -1,10 +1,13 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { PANEL_COMMANDS } from '../commands/app-commands';
+import { ariaKeyshortcuts, formatKeys, shortcutFor } from '../commands/shortcuts';
 import { CONTEXT_MENU_KEYS, UNTITLED } from '../document/strings';
 import { DocumentTitle } from './DocumentTitle';
 import { LeftPanel } from './LeftPanel';
+import { createLeftPanelStore, type LeftPanelStore } from './leftPanelStore';
 import { useLeftPanel } from './useLeftPanel';
 import { Icon, type IconId } from '../icons';
-import { currentOs } from './platform';
+import { currentOs, type OsId } from './platform';
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from './leftPanelState';
 
 const MODES = [
@@ -24,6 +27,11 @@ export interface WorkspaceProps {
   edited?: boolean;
   /** The app-bar menu button (the in-app menu), before the mode tabs. Absent on the macOS desktop app. */
   menu?: ReactNode;
+  /**
+   * The left panel's state, which commands also toggle (the runtime's). Read on the first render only. Without it the
+   * workspace keeps its own, from `localStorage`.
+   */
+  leftPanel?: LeftPanelStore;
 }
 
 const PANEL_ICONS: Record<PanelId, IconId> = {
@@ -32,12 +40,67 @@ const PANEL_ICONS: Record<PanelId, IconId> = {
   plugins: 'panel-plugins',
 };
 
+/** The toggle's tooltip and `aria-keyshortcuts`, from the keymap (shell-layout.md section 11.8.5). */
+function toggleHint(id: PanelId, os: OsId): { title: string; keyshortcuts: string | undefined } {
+  const keys = shortcutFor(PANEL_COMMANDS[id], os);
+  const name = PANEL_TITLES[id];
+  return keys === null
+    ? { title: name, keyshortcuts: undefined }
+    : { title: `${name} (${formatKeys(keys, os)})`, keyshortcuts: ariaKeyshortcuts(keys, os) };
+}
+
+/** Where focus was when the open panel changed with focus inside the panel (section 11.8.2). */
+interface PanelFocus {
+  /** The panel that was open. */
+  readonly from: PanelId;
+  /** The focused element, inside it. */
+  readonly active: Element;
+}
+
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
-export function Workspace({ children, documentName = UNTITLED, edited = false, menu }: WorkspaceProps) {
+export function Workspace({ children, documentName = UNTITLED, edited = false, menu, leftPanel }: WorkspaceProps) {
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
-  const panel = useLeftPanel();
+  const [store] = useState(() => leftPanel ?? createLeftPanelStore());
+  const panel = useLeftPanel(store);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const toggleRefs = useRef<Partial<Record<PanelId, HTMLButtonElement | null>>>({});
+  const panelRef = useRef<HTMLElement | null>(null);
+  const panelFocus = useRef<PanelFocus | null>(null);
+
+  // Every route (button, key, menu) changes the store, and its listeners run before React removes the old panel's
+  // content, so this is where focus can still be seen inside the panel.
+  useLayoutEffect(() => {
+    let seen = store.getState().open;
+    return store.subscribe(() => {
+      const { open } = store.getState();
+      if (open === seen) {
+        return; // a width change
+      }
+      const from = seen;
+      seen = open;
+      const active = document.activeElement;
+      if (from !== null && active !== null && panelRef.current?.contains(active)) {
+        panelFocus.current = { from, active };
+      }
+    });
+  }, [store]);
+
+  // After the commit that changed the panel, before anything else runs, so focus never rests on `body`: closing moves
+  // it to the closed panel's toggle; switching keeps it if the element is still there, and otherwise moves it to the
+  // open panel's toggle.
+  useLayoutEffect(() => {
+    const pending = panelFocus.current;
+    if (pending === null) {
+      return;
+    }
+    panelFocus.current = null;
+    if (panel.open === null) {
+      toggleRefs.current[pending.from]?.focus();
+    } else if (!pending.active.isConnected) {
+      toggleRefs.current[panel.open]?.focus();
+    }
+  });
 
   const select = (id: ModeId, focus: boolean) => {
     setMode(id);
@@ -135,23 +198,30 @@ export function Workspace({ children, documentName = UNTITLED, edited = false, m
           data-testid="toolbar"
         />
         <div role="group" aria-label="Panel toggles" className="bp-panel-toggles" data-testid="panel-toggles">
-          {PANEL_IDS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={panel.open === id}
-              aria-controls="left-panel"
-              aria-label={PANEL_TITLES[id]}
-              title={PANEL_TITLES[id]}
-              className="bp-panel-toggle"
-              data-testid={`panel-toggle-${id}`}
-              onClick={() => panel.togglePanel(id)}
-            >
-              <span className="bp-panel-toggle-visual">
-                <Icon id={PANEL_ICONS[id]} />
-              </span>
-            </button>
-          ))}
+          {PANEL_IDS.map((id) => {
+            const hint = toggleHint(id, os);
+            return (
+              <button
+                key={id}
+                ref={(el) => {
+                  toggleRefs.current[id] = el;
+                }}
+                type="button"
+                aria-pressed={panel.open === id}
+                aria-controls="left-panel"
+                aria-label={PANEL_TITLES[id]}
+                aria-keyshortcuts={hint.keyshortcuts}
+                title={hint.title}
+                className="bp-panel-toggle"
+                data-testid={`panel-toggle-${id}`}
+                onClick={() => panel.togglePanel(id)}
+              >
+                <span className="bp-panel-toggle-visual">
+                  <Icon id={PANEL_ICONS[id]} />
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
       <LeftPanel
@@ -159,6 +229,7 @@ export function Workspace({ children, documentName = UNTITLED, edited = false, m
         width={panel.width}
         onPreviewWidth={panel.previewWidth}
         onCommitWidth={panel.setWidth}
+        elementRef={panelRef}
       />
       <main
         aria-label="Canvas"

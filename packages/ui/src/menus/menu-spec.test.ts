@@ -40,6 +40,7 @@ const CLEAN: CommandState = {
   canRedo: false,
   redoLabel: null,
   selectionCount: 0,
+  openPanel: null,
 };
 /** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen, Cut, Copy, Paste. */
 const MAC_SYSTEM_KEYS: readonly Keys[] = [
@@ -153,6 +154,33 @@ describe('the menu bar, as specified by #11', () => {
     );
     expect(roles('windows')).toEqual([]);
     expect(roles('linux')).toEqual([]);
+  });
+
+  it('gives the panel rows their keys, a Show or Hide label and no check mark (shell-layout.md 11.8.4)', () => {
+    const panelRows = (os: OsId, state: CommandState) =>
+      itemsOf(resolved(os, state)).flatMap((node) =>
+        node.kind === 'item' && node.id.startsWith('view.panel.')
+          ? [{ id: node.id, label: node.label, keys: node.keys, enabled: node.enabled, checked: node.checked }]
+          : [],
+      );
+    for (const os of OSES) {
+      expect(panelRows(os, CLEAN)).toEqual([
+        { id: 'view.panel.layers', label: 'Show Layers Panel', keys: 'Mod+Y', enabled: true, checked: null },
+        { id: 'view.panel.assets', label: 'Show Assets Panel', keys: 'Mod+Shift+Y', enabled: true, checked: null },
+        { id: 'view.panel.plugins', label: 'Show Plugins Panel', keys: null, enabled: true, checked: null },
+      ]);
+      expect(panelRows(os, { ...CLEAN, openPanel: 'layers' }).map((row) => row.label)).toEqual([
+        'Hide Layers Panel',
+        'Show Assets Panel',
+        'Show Plugins Panel',
+      ]);
+      expect(panelRows(os, { ...CLEAN, openPanel: 'plugins', busy: true }).map((row) => row.label)).toEqual([
+        'Show Layers Panel',
+        'Show Assets Panel',
+        'Hide Plugins Panel',
+      ]);
+      expect(panelRows(os, { ...CLEAN, dialogOpen: true }).map((row) => row.enabled)).toEqual([false, false, false]);
+    }
   });
 
   it('has a fixture that equals the resolved macOS bar, which `cargo test` feeds to Rust (ADR 0018 §1)', () => {

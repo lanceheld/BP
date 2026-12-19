@@ -1,8 +1,10 @@
-// What the app runs on (ADR 0015 §1, §3, §4): the editor, the document session, its dialogs and the file commands.
-// No React, and nothing global is touched: `App` adds the window listeners.
+// What the app runs on (ADR 0015 §1, §3, §4): the editor, the document session, its dialogs and the file commands, and
+// the left panel's state, which commands toggle (shell-layout.md section 11.8). No React, and nothing global is touched
+// apart from reading the left panel's stored preference once: `App` adds the window listeners.
 import { CommandRegistry, coreCommands, createEditor, type Editor } from '@bp/commands';
 import { createDocument } from '@bp/model';
 import type { Platform, PlatformFs } from '@bp/platform';
+import { createLeftPanelStore, type LeftPanelStore } from '../shell/leftPanelStore';
 import { createDialogController, type DialogController } from './dialogs';
 import { fileErrorMessage, workStateLine } from './file-errors';
 import type { FileCommandId } from './file-shortcuts';
@@ -29,6 +31,8 @@ export interface DocumentRuntime {
   readonly editor: Editor;
   readonly session: DocumentSession;
   readonly dialogs: DialogController;
+  /** Which left panel is open and its width: a per-installation UI preference, not part of the document. */
+  readonly leftPanel: LeftPanelStore;
   /** For the "Downloaded a copy" message and the messages of `showMessage`. */
   readonly status: {
     getState(): StatusNotice | null;
@@ -56,7 +60,15 @@ const COMMANDS: Readonly<Record<FileCommandId, (session: DocumentSession) => Pro
   'file.close': (session) => session.close(),
 };
 
-export function createDocumentRuntime(platform: Platform): DocumentRuntime {
+export interface DocumentRuntimeOptions {
+  /** Default: one that reads and writes `localStorage` (shell-layout.md section 11.5). */
+  readonly leftPanel?: LeftPanelStore;
+}
+
+export function createDocumentRuntime(
+  platform: Platform,
+  { leftPanel = createLeftPanelStore() }: DocumentRuntimeOptions = {},
+): DocumentRuntime {
   const registry = new CommandRegistry();
   registry.register(...coreCommands);
   const editor = createEditor({
@@ -156,6 +168,7 @@ export function createDocumentRuntime(platform: Platform): DocumentRuntime {
     editor,
     session,
     dialogs,
+    leftPanel,
     status: {
       getState: () => notice,
       subscribe(listener) {

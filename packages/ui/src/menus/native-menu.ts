@@ -1,5 +1,6 @@
-// The macOS menu bar's side in the page (ADR 0018 §3, §5). No React: it subscribes to the editor, the session and the
-// dialogs, keeps the platform's bar in step with `resolveMenu`, and turns a click into `runCommand`.
+// The macOS menu bar's side in the page (ADR 0018 §3, §5). No React: it subscribes to the editor, the session, the
+// dialogs and the left panel (whose View items say Show or Hide, shell-layout.md section 11.8.4), keeps the platform's
+// bar in step with `resolveMenu`, and turns a click into `runCommand`.
 import type { MenuNode as PlatformMenuNode, PlatformMenuBar } from '@bp/platform';
 import {
   APP_COMMANDS,
@@ -118,6 +119,7 @@ export function connectNativeMenu(
     runtime.editor.subscribe(onStateChange),
     runtime.session.subscribe(onStateChange),
     runtime.dialogs.subscribe(onStateChange),
+    runtime.leftPanel.subscribe(onStateChange),
     () => document.removeEventListener('focusin', onFocusIn),
     () => document.removeEventListener('focusout', onFocusOut),
   ];

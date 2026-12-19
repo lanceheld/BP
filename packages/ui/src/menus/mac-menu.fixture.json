@@ -799,25 +799,25 @@
       {
         "kind": "item",
         "id": "view.panel.layers",
-        "label": "Show / Hide Layers Panel",
+        "label": "Show Layers Panel",
         "keys": "Mod+Y",
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {
         "kind": "item",
         "id": "view.panel.assets",
-        "label": "Show / Hide Assets Panel",
+        "label": "Show Assets Panel",
         "keys": "Mod+Shift+Y",
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {
         "kind": "item",
         "id": "view.panel.plugins",
-        "label": "Show / Hide Plugins Panel",
+        "label": "Show Plugins Panel",
         "keys": null,
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {

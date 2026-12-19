@@ -46,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
   Reflect.deleteProperty(document, 'execCommand');
+  window.localStorage.clear(); // the left panel's preference
 });
 
 const focus = (tag: 'input' | 'div' = 'input'): HTMLElement => {
@@ -125,6 +126,47 @@ describe('connectNativeMenu', () => {
     click('file.save'); // a dialog is open
     expect(save).not.toHaveBeenCalled();
     expect(execCommand).not.toHaveBeenCalled();
+  });
+
+  it('updates the three panel labels whenever the panel changes, by any route (shell-layout.md 11.8.4)', () => {
+    const { runtime, shows, find, click } = setup();
+    const labels = () => ['layers', 'assets', 'plugins'].map((id) => find(`view.panel.${id}`).label);
+    expect(labels()).toEqual(['Show Layers Panel', 'Show Assets Panel', 'Show Plugins Panel']);
+    expect(find('view.panel.layers')).toMatchObject({ keys: 'Mod+Y', enabled: true, checked: null });
+    expect(find('view.panel.assets')).toMatchObject({ keys: 'Mod+Shift+Y', enabled: true, checked: null });
+    expect(find('view.panel.plugins')).toMatchObject({ keys: null, enabled: true, checked: null });
+
+    runtime.leftPanel.togglePanel('layers'); // a toggle button, or a key
+    expect(labels()).toEqual(['Hide Layers Panel', 'Show Assets Panel', 'Show Plugins Panel']);
+    click('view.panel.assets'); // the menu itself
+    expect(runtime.leftPanel.getState().open).toBe('assets');
+    expect(labels()).toEqual(['Show Layers Panel', 'Hide Assets Panel', 'Show Plugins Panel']);
+
+    const count = shows.length;
+    runtime.leftPanel.previewWidth(300); // a resize drag: nothing the menu shows
+    runtime.leftPanel.setWidth(320);
+    expect(shows).toHaveLength(count);
+
+    click('view.panel.assets');
+    expect(runtime.leftPanel.getState()).toEqual({ open: null, width: 320 });
+    expect(labels()).toEqual(['Show Layers Panel', 'Show Assets Panel', 'Show Plugins Panel']);
+  });
+
+  it('keeps the panel items while a file command runs, and refuses them while a dialog is open', async () => {
+    let finish: (file: { name: string }) => void = () => {};
+    const { runtime, find, click } = setup({ save: () => new Promise((resolve) => (finish = resolve)) });
+    void runtime.run('file.saveAs');
+    expect(runtime.session.getState().busy).not.toBeNull();
+    expect(find('view.panel.layers').enabled).toBe(true);
+    click('view.panel.layers');
+    expect(runtime.leftPanel.getState().open).toBe('layers');
+    finish({ name: 'A.bp' });
+    await vi.waitFor(() => expect(runtime.session.getState().busy).toBeNull());
+
+    runtime.dialogs.showError(INTERNAL_ERROR);
+    expect(find('view.panel.layers').enabled).toBe(false);
+    click('view.panel.layers');
+    expect(runtime.leftPanel.getState().open).toBe('layers');
   });
 
   describe('while a file command is running (ADR 0018 §4)', () => {
