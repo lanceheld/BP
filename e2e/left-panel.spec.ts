@@ -1,8 +1,33 @@
 import { expect, test, type Page } from '@playwright/test';
 import { WEB_PORT } from './ports';
+import { hooks } from './support/hooks';
+import { pressKeys } from './support/keys';
+import { open, pageErrors } from './support/page';
 
 const URL = `http://127.0.0.1:${WEB_PORT}/`;
 const KEY = 'bp.ui.leftPanel';
+
+const box = async (page: Page, id: string) => {
+  const b = await page.getByTestId(id).boundingBox();
+  expect(b, id).not.toBeNull();
+  return b!;
+};
+const toggle = (page: Page, id: 'assets' | 'layers' | 'plugins') => page.getByTestId(`panel-toggle-${id}`);
+const panel = (page: Page) => page.getByTestId('left-panel');
+const resizer = (page: Page) => page.getByTestId('left-panel-resizer');
+
+const expectPressed = async (page: Page, pressed: Array<'assets' | 'layers' | 'plugins'>) => {
+  for (const id of ['assets', 'layers', 'plugins'] as const) {
+    await expect(toggle(page, id), id).toHaveAttribute('aria-pressed', pressed.includes(id) ? 'true' : 'false');
+  }
+};
+
+const expectCanvas = async (page: Page, width: number) => {
+  await expect.poll(async () => (await box(page, 'canvas-area')).width).toBe(width);
+  expect(await box(page, 'canvas-area')).toMatchObject({ x: 1440 - 240 - width, y: 40, height: 860 });
+};
+
+const stored = (page: Page) => page.evaluate((k) => localStorage.getItem(k), KEY);
 
 // Left panel toggle, resize and persistence (issue #10, slice 10b; spec docs/ui/shell-layout.md section 11).
 // Viewport is 1440x900. The left panel starts at x = 48 (toolbar column width).
@@ -15,28 +40,6 @@ test.describe('left panel', () => {
     await page.reload();
     await expect(page.getByTestId('workspace')).toBeVisible();
   });
-
-  const box = async (page: Page, id: string) => {
-    const b = await page.getByTestId(id).boundingBox();
-    expect(b, id).not.toBeNull();
-    return b!;
-  };
-  const toggle = (page: Page, id: 'assets' | 'layers' | 'plugins') => page.getByTestId(`panel-toggle-${id}`);
-  const panel = (page: Page) => page.getByTestId('left-panel');
-  const resizer = (page: Page) => page.getByTestId('left-panel-resizer');
-
-  const expectPressed = async (page: Page, pressed: Array<'assets' | 'layers' | 'plugins'>) => {
-    for (const id of ['assets', 'layers', 'plugins'] as const) {
-      await expect(toggle(page, id), id).toHaveAttribute('aria-pressed', pressed.includes(id) ? 'true' : 'false');
-    }
-  };
-
-  const expectCanvas = async (page: Page, width: number) => {
-    await expect.poll(async () => (await box(page, 'canvas-area')).width).toBe(width);
-    expect(await box(page, 'canvas-area')).toMatchObject({ x: 1440 - 240 - width, y: 40, height: 860 });
-  };
-
-  const stored = (page: Page) => page.evaluate((k) => localStorage.getItem(k), KEY);
 
   // Drag the resizer by pointer from its centre to an absolute page x.
   const dragTo = async (page: Page, x: number) => {
@@ -253,5 +256,268 @@ test.describe('left panel', () => {
     await expect(page.getByTestId('left-panel').locator(':focus')).toHaveCount(0);
     await page.keyboard.press('Shift+Tab');
     await expect(resizer(page)).toBeFocused();
+  });
+});
+
+// Panel commands by key and menu (issue #12, slice 12b; docs/ui/shell-layout.md section 11.8.6). The keymap log is
+// `__bpTest.keymap.log()`; a bubble listener on `window` records whether the app prevented the last keydown, as in
+// e2e/keymap.spec.ts.
+type Os = 'mac' | 'windows';
+type LastKeydownWindow = { __bpLastKeydown?: { key: string; prevented: boolean } | null };
+
+/** Opens the web build on `os` with fresh storage and the keydown recorder, and waits for the keymap hooks. */
+async function openFresh(page: Page, os: Os): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as LastKeydownWindow;
+    w.__bpLastKeydown = null;
+    window.addEventListener('keydown', (event) => {
+      if (!['Shift', 'Control', 'Alt', 'Meta', 'OS', 'AltGraph'].includes(event.key)) {
+        w.__bpLastKeydown = { key: event.key, prevented: event.defaultPrevented };
+      }
+    });
+  });
+  await open(page, { os });
+  await page.evaluate((k) => localStorage.removeItem(k), KEY);
+  await page.reload();
+  await keymapReady(page);
+  await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
+}
+
+async function keymapReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    try {
+      return window.__bpTest!.keymap.bindings().length > 0;
+    } catch {
+      return false;
+    }
+  });
+}
+
+const keyLog = (page: Page) => hooks(page, (h) => h.keymap.log());
+const clearKeyLog = (page: Page) =>
+  page.evaluate(() => {
+    window.__bpTest?.keymap.clear();
+    (window as unknown as LastKeydownWindow).__bpLastKeydown = null;
+  });
+const lastKeydown = (page: Page) =>
+  page.evaluate(() => (window as unknown as LastKeydownWindow).__bpLastKeydown ?? null);
+const storedJson = async (page: Page) => JSON.parse((await stored(page)) ?? 'null') as unknown;
+const title = (page: Page) => page.getByTestId('left-panel-title');
+const canvasArea = (page: Page) => page.getByTestId('canvas-area');
+
+/** The 11.8.5 table. */
+const TOOLTIPS: Record<Os, { title: Record<string, string>; keys: Record<string, string | null> }> = {
+  mac: {
+    title: { assets: 'Assets (⇧⌘Y)', layers: 'Layers (⌘Y)', plugins: 'Plugins' },
+    keys: { assets: 'Meta+Shift+Y', layers: 'Meta+Y', plugins: null },
+  },
+  windows: {
+    title: { assets: 'Assets (Ctrl+Shift+Y)', layers: 'Layers (Ctrl+Y)', plugins: 'Plugins' },
+    keys: { assets: 'Control+Shift+Y', layers: 'Control+Y', plugins: null },
+  },
+};
+
+for (const os of ['mac', 'windows'] as const) {
+  test.describe(`panel commands by key on ${os}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await openFresh(page, os);
+    });
+
+    test('Mod+Y and Mod+Shift+Y toggle the panels and leave focus outside the panel alone', async ({ page }) => {
+      // 1. From the canvas area, Mod+Y opens Layers at 240.
+      await canvasArea(page).focus();
+      await clearKeyLog(page);
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(panel(page)).toBeVisible();
+      await expect(title(page)).toHaveText('Layers');
+      expect((await box(page, 'left-panel')).width).toBe(240);
+      await expectPressed(page, ['layers']);
+      await expectCanvas(page, 912);
+      await expect(canvasArea(page)).toBeFocused();
+      expect((await keyLog(page)).at(-1)).toEqual({ id: 'view.panel.layers', keys: 'Mod+Y', outcome: 'ran' });
+      expect(await storedJson(page)).toEqual({ v: 1, open: 'layers', width: 240 });
+
+      // 2. Mod+Shift+Y switches to Assets.
+      await pressKeys(page, 'Mod+Shift+Y', os);
+      await expect(title(page)).toHaveText('Assets');
+      await expectPressed(page, ['assets']);
+      await expect(canvasArea(page)).toBeFocused();
+
+      // 3. Again: closed.
+      await pressKeys(page, 'Mod+Shift+Y', os);
+      await expect(panel(page)).toBeHidden();
+      await expectCanvas(page, 1152);
+      expect(await storedJson(page)).toMatchObject({ open: null });
+      await expect(canvasArea(page)).toBeFocused();
+      expect(pageErrors.get(page) ?? []).toEqual([]);
+    });
+
+    test('focus on the resizer stays on a switch and goes to the toggle on a close', async ({ page }) => {
+      // 4. Layers at 400, then switch with the resizer focused.
+      await canvasArea(page).focus();
+      await pressKeys(page, 'Mod+Y', os);
+      await resizer(page).focus();
+      await page.keyboard.press('End');
+      await expect(resizer(page)).toHaveAttribute('aria-valuenow', '400');
+      await pressKeys(page, 'Mod+Shift+Y', os);
+      await expect(title(page)).toHaveText('Assets');
+      await expect(resizer(page)).toBeFocused();
+      await expect(resizer(page)).toHaveAttribute('aria-valuenow', '400');
+
+      // 5. Close: focus moves to the Assets toggle, never to body.
+      await pressKeys(page, 'Mod+Shift+Y', os);
+      await expect(panel(page)).toBeHidden();
+      await expect(toggle(page, 'assets')).toBeFocused();
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(title(page)).toHaveText('Layers');
+      expect((await box(page, 'left-panel')).width).toBe(400);
+
+      // 6. Resizer focused, Mod+Y closes Layers: focus on its toggle. It stays closed after a reload.
+      await resizer(page).focus();
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(panel(page)).toBeHidden();
+      await expect(toggle(page, 'layers')).toBeFocused();
+      await page.reload();
+      await keymapReady(page);
+      await expect(panel(page)).toBeHidden();
+      await expectPressed(page, []);
+    });
+
+    test('focus on a toggle stays there, and a click closing the panel moves focus to its toggle', async ({ page }) => {
+      // 7. Plugins toggle focused: Mod+Y opens and closes Layers, focus stays.
+      await toggle(page, 'plugins').focus();
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(title(page)).toHaveText('Layers');
+      await expect(toggle(page, 'plugins')).toBeFocused();
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(panel(page)).toBeHidden();
+      await expect(toggle(page, 'plugins')).toBeFocused();
+
+      // 8. Resizer focused, click the Layers toggle: in WebKit the click doesn't focus the button, so the focus rule
+      // moves it there; in Chromium and Firefox the click does. Either way the toggle has focus.
+      await toggle(page, 'layers').click();
+      await resizer(page).focus();
+      await toggle(page, 'layers').click();
+      await expect(panel(page)).toBeHidden();
+      await expect(toggle(page, 'layers')).toBeFocused();
+    });
+
+    test('Mod+Y during a resizer drag closes, clears the drag and keeps the width', async ({ page }) => {
+      // 9. Press on the resizer, move +60, Mod+Y with the button held.
+      await toggle(page, 'layers').click();
+      const b = await box(page, 'left-panel-resizer');
+      const y = b.y + b.height / 2;
+      await page.mouse.move(b.x + b.width / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2 + 60, y, { steps: 6 });
+      await expect(resizer(page)).toHaveAttribute('aria-valuenow', '300');
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(panel(page)).toBeHidden();
+      expect(
+        await page.evaluate(() => ({ cursor: document.body.style.cursor, userSelect: document.body.style.userSelect })),
+      ).toEqual({ cursor: '', userSelect: '' });
+      expect(await storedJson(page)).toEqual({ v: 1, open: null, width: 300 });
+      await page.mouse.up();
+      await pressKeys(page, 'Mod+Y', os);
+      await expect(title(page)).toHaveText('Layers');
+      expect((await box(page, 'left-panel')).width).toBe(300);
+      await expect(resizer(page)).not.toHaveAttribute('data-dragging', 'true');
+    });
+
+    test('in a text field the panel keys are neither run nor prevented', async ({ page }) => {
+      // 10. The shell has no text field yet, so one is injected (as in e2e/keymap.spec.ts).
+      await page.evaluate(() => {
+        const field = document.createElement('input');
+        field.dataset.testid = 'panel-keys-field';
+        Object.assign(field.style, { position: 'fixed', top: '0', left: '0', width: '300px', zIndex: '1000' });
+        document.body.append(field);
+      });
+      await page.getByTestId('panel-keys-field').focus();
+      for (const keys of ['Mod+Y', 'Mod+Shift+Y'] as const) {
+        await clearKeyLog(page);
+        await pressKeys(page, keys, os);
+        await expect.poll(() => lastKeydown(page), { message: `${keys} reached the page` }).not.toBeNull();
+        expect((await lastKeydown(page))?.prevented, `${keys} is not prevented`).toBe(false);
+        expect(await keyLog(page)).toEqual([]);
+        await expect(panel(page)).toBeHidden();
+      }
+      await expectPressed(page, []);
+    });
+
+    test('the toggles show their shortcut in the tooltip, and keep their names', async ({ page }) => {
+      // 11. The 11.8.5 table.
+      for (const id of ['assets', 'layers', 'plugins'] as const) {
+        await expect(toggle(page, id)).toHaveAttribute('title', TOOLTIPS[os].title[id]!);
+        const keys = TOOLTIPS[os].keys[id];
+        if (keys === null) {
+          await expect(toggle(page, id)).not.toHaveAttribute('aria-keyshortcuts');
+        } else {
+          await expect(toggle(page, id)).toHaveAttribute('aria-keyshortcuts', keys!);
+        }
+      }
+      await expect(page.getByRole('button', { name: 'Layers', exact: true })).toHaveAttribute(
+        'data-testid',
+        'panel-toggle-layers',
+      );
+      await expect(toggle(page, 'assets')).toHaveAccessibleName('Assets');
+      await expect(toggle(page, 'plugins')).toHaveAccessibleName('Plugins');
+    });
+  });
+}
+
+test.describe('View menu toggles panels', () => {
+  test.beforeEach(async ({ page }) => {
+    await openFresh(page, 'windows');
+  });
+
+  const menuItem = (page: Page, id: string) => page.getByTestId(`app-menu-item-${id}`);
+  const label = (page: Page, id: string) => menuItem(page, id).locator('.bp-menu-label');
+  const shortcut = (page: Page, id: string) => menuItem(page, id).locator('.bp-menu-shortcut');
+
+  test('the rows read Show or Hide and toggle the panel, from the pointer and the keyboard', async ({ page }) => {
+    // 12. Open by click, open View.
+    await page.getByTestId('app-menu-button').click();
+    await menuItem(page, 'view').click();
+    const view = page.getByTestId('app-menu-panel-view');
+    await expect(view).toBeVisible();
+    await expect(label(page, 'view.panel.layers')).toHaveText('Show Layers Panel');
+    await expect(shortcut(page, 'view.panel.layers')).toHaveText('Ctrl+Y');
+    await expect(label(page, 'view.panel.assets')).toHaveText('Show Assets Panel');
+    await expect(shortcut(page, 'view.panel.assets')).toHaveText('Ctrl+Shift+Y');
+    await expect(label(page, 'view.panel.plugins')).toHaveText('Show Plugins Panel');
+    await expect(shortcut(page, 'view.panel.plugins')).toHaveText('');
+    await expect(view.getByRole('menuitemcheckbox')).toHaveCount(0);
+    await menuItem(page, 'view.panel.layers').click();
+    await expect(title(page)).toHaveText('Layers');
+    await expect(page.getByTestId('app-menu-panel-root')).toHaveCount(0);
+    await expect(canvasArea(page)).toBeFocused();
+
+    // 13. Reopen View: Hide Layers, Show Assets. Show Plugins switches.
+    await page.getByTestId('app-menu-button').click();
+    await menuItem(page, 'view').click();
+    await expect(label(page, 'view.panel.layers')).toHaveText('Hide Layers Panel');
+    await expect(label(page, 'view.panel.assets')).toHaveText('Show Assets Panel');
+    await menuItem(page, 'view.panel.plugins').click();
+    await expect(title(page)).toHaveText('Plugins');
+    await expectPressed(page, ['plugins']);
+
+    // 14. From the keyboard: menu button, Enter, down to View, into it, the last row (Hide Plugins Panel), Enter.
+    const button = page.getByTestId('app-menu-button');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(menuItem(page, 'file')).toBeFocused();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(menuItem(page, 'view')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('End');
+    await expect(menuItem(page, 'view.panel.plugins')).toBeFocused();
+    await expect(label(page, 'view.panel.plugins')).toHaveText('Hide Plugins Panel');
+    await page.keyboard.press('Enter');
+    await expect(panel(page)).toBeHidden();
+    await expect(button).toBeFocused();
+    expect(pageErrors.get(page) ?? []).toEqual([]);
   });
 });
