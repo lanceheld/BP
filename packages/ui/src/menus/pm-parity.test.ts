@@ -16,6 +16,9 @@ const CLEAN: CommandState = {
   redoLabel: null,
   selectionCount: 0,
   openPanel: null,
+  canZoomIn: true,
+  canZoomOut: true,
+  hasContent: false,
 };
 
 /** [command, macOS key, Windows and Linux key]. Mod is Cmd on macOS and Ctrl elsewhere. */

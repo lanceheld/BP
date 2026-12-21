@@ -684,7 +684,7 @@
         "id": "view.zoomIn",
         "label": "Zoom In",
         "keys": "Mod+Equal",
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {
@@ -692,7 +692,7 @@
         "id": "view.zoomOut",
         "label": "Zoom Out",
         "keys": "Mod+Minus",
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {
@@ -716,7 +716,7 @@
         "id": "view.zoom100",
         "label": "100%",
         "keys": "Mod+1",
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {
@@ -724,7 +724,7 @@
         "id": "view.zoom200",
         "label": "200%",
         "keys": "Mod+2",
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {

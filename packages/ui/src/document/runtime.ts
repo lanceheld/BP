@@ -4,6 +4,7 @@
 import { CommandRegistry, coreCommands, createEditor, type Editor } from '@bp/commands';
 import { createDocument } from '@bp/model';
 import type { Platform, PlatformFs } from '@bp/platform';
+import { createViewStore, type ViewStore } from '../canvas/viewStore';
 import { createLeftPanelStore, type LeftPanelStore } from '../shell/leftPanelStore';
 import { createDialogController, type DialogController } from './dialogs';
 import { fileErrorMessage, workStateLine } from './file-errors';
@@ -33,6 +34,8 @@ export interface DocumentRuntime {
   readonly dialogs: DialogController;
   /** Which left panel is open and its width: a per-installation UI preference, not part of the document. */
   readonly leftPanel: LeftPanelStore;
+  /** The canvas's pan and zoom and its size: per window, not saved (docs/ui/canvas-navigation.md). */
+  readonly view: ViewStore;
   /** For the "Downloaded a copy" message and the messages of `showMessage`. */
   readonly status: {
     getState(): StatusNotice | null;
@@ -51,6 +54,9 @@ export interface DocumentRuntime {
 
 const MAX_LOGGED_STACK = 2000;
 
+/** The file commands that put another document in the window. Save, Save As and Revert keep the view. */
+const RESETS_VIEW: ReadonlySet<FileCommandId> = new Set<FileCommandId>(['file.new', 'file.open', 'file.close']);
+
 const COMMANDS: Readonly<Record<FileCommandId, (session: DocumentSession) => Promise<SessionResult>>> = {
   'file.new': (session) => session.newDocument(),
   'file.open': (session) => session.open(),
@@ -63,11 +69,13 @@ const COMMANDS: Readonly<Record<FileCommandId, (session: DocumentSession) => Pro
 export interface DocumentRuntimeOptions {
   /** Default: one that reads and writes `localStorage` (shell-layout.md section 11.5). */
   readonly leftPanel?: LeftPanelStore;
+  /** Default: a new one at 100% with no pan. */
+  readonly view?: ViewStore;
 }
 
 export function createDocumentRuntime(
   platform: Platform,
-  { leftPanel = createLeftPanelStore() }: DocumentRuntimeOptions = {},
+  { leftPanel = createLeftPanelStore(), view = createViewStore() }: DocumentRuntimeOptions = {},
 ): DocumentRuntime {
   const registry = new CommandRegistry();
   registry.register(...coreCommands);
@@ -135,8 +143,13 @@ export function createDocumentRuntime(
             platform: platform.kind,
           }),
         });
-      } else if (id === 'file.close' && result.status === 'done') {
-        await platform.window.close(); // on the web, the blank document stays
+      } else if (result.status === 'done') {
+        if (RESETS_VIEW.has(id)) {
+          view.reset(); // another document: back to 100% (docs/ui/canvas-navigation.md section 1)
+        }
+        if (id === 'file.close') {
+          await platform.window.close(); // on the web, the blank document stays
+        }
       }
     } catch (error) {
       const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
@@ -169,6 +182,7 @@ export function createDocumentRuntime(
     session,
     dialogs,
     leftPanel,
+    view,
     status: {
       getState: () => notice,
       subscribe(listener) {

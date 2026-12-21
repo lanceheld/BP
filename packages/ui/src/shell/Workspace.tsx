@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { createViewStore, type ViewStore } from '../canvas/viewStore';
+import { formatZoom } from '../canvas/zoom';
 import { PANEL_COMMANDS } from '../commands/app-commands';
 import { ariaKeyshortcuts, formatKeys, shortcutFor } from '../commands/shortcuts';
 import { CONTEXT_MENU_KEYS, UNTITLED } from '../document/strings';
@@ -32,6 +34,8 @@ export interface WorkspaceProps {
    * workspace keeps its own, from `localStorage`.
    */
   leftPanel?: LeftPanelStore;
+  /** The canvas's pan and zoom, which the zoom readout shows (the runtime's). Read on the first render only. */
+  view?: ViewStore;
 }
 
 const PANEL_ICONS: Record<PanelId, IconId> = {
@@ -58,11 +62,21 @@ interface PanelFocus {
 }
 
 /** The Blank Page window layout: app bar, tool column, left panel, canvas area and inspector. */
-export function Workspace({ children, documentName = UNTITLED, edited = false, menu, leftPanel }: WorkspaceProps) {
+export function Workspace({
+  children,
+  documentName = UNTITLED,
+  edited = false,
+  menu,
+  leftPanel,
+  view,
+}: WorkspaceProps) {
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
   const [store] = useState(() => leftPanel ?? createLeftPanelStore());
   const panel = useLeftPanel(store);
+  const [viewStore] = useState(() => view ?? createViewStore());
+  const getZoom = () => viewStore.getState().viewport.zoom;
+  const zoom = formatZoom(useSyncExternalStore(viewStore.subscribe, getZoom, getZoom));
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const toggleRefs = useRef<Partial<Record<PanelId, HTMLButtonElement | null>>>({});
   const panelRef = useRef<HTMLElement | null>(null);
@@ -161,12 +175,12 @@ export function Workspace({ children, documentName = UNTITLED, edited = false, m
         <div className="bp-app-bar-actions">
           <button
             type="button"
-            aria-label="Zoom, 100%"
+            aria-label={`Zoom, ${zoom}`}
             aria-disabled="true"
             className="bp-app-bar-button bp-zoom-readout"
             data-testid="zoom-readout"
           >
-            <span>100%</span>
+            <span>{zoom}</span>
             <Icon id="chevron-down" size="sm" />
           </button>
           <button

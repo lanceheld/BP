@@ -41,6 +41,9 @@ const CLEAN: CommandState = {
   redoLabel: null,
   selectionCount: 0,
   openPanel: null,
+  canZoomIn: true,
+  canZoomOut: true,
+  hasContent: false,
 };
 /** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen, Cut, Copy, Paste. */
 const MAC_SYSTEM_KEYS: readonly Keys[] = [
@@ -475,13 +478,19 @@ describe('the canvas context menus (docs/ui/context-menus.md section 2)', () => 
     expect(itemsOf(resolveMenu(tree, 'windows', SELECTED))[0]).toMatchObject({ label: 'O', enabled: true });
   });
 
-  it('Cut, Copy and Paste are commands on macOS too, and only Delete is enabled today', () => {
+  it('Cut, Copy and Paste are commands on macOS too, and only Delete and the zoom commands are enabled today', () => {
     const selected = itemsOf(resolveMenu(CANVAS_SELECTION_MENU, 'mac', SELECTED));
     expect(selected.filter((n) => n.kind === 'item' && n.enabled).map((n) => n.kind === 'item' && n.id)).toEqual([
       'edit.delete',
     ]);
     expect(selected.find((n) => n.kind === 'item' && n.id === 'edit.cut')).toMatchObject({ keys: 'Mod+X' });
+    // Zoom to Fit is off on an empty page (#14, slice 14a).
     const empty = itemsOf(resolveMenu(CANVAS_EMPTY_MENU, 'windows', CLEAN));
-    expect(empty.filter((n) => n.kind === 'item' && n.enabled)).toEqual([]);
+    expect(empty.filter((n) => n.kind === 'item' && n.enabled).map((n) => n.kind === 'item' && n.id)).toEqual([
+      'view.zoomIn',
+      'view.zoomOut',
+      'view.zoom100',
+      'view.zoom200',
+    ]);
   });
 });

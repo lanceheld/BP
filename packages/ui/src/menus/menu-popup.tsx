@@ -234,6 +234,7 @@ export function useMenuPopup(options: MenuPopupOptions): MenuPopup {
       runtime.session.subscribe(refresh),
       runtime.dialogs.subscribe(refresh),
       runtime.leftPanel.subscribe(refresh),
+      runtime.view.subscribe(refresh),
     ];
     return () => stops.forEach((stop) => stop());
   }, [open, runtime]);

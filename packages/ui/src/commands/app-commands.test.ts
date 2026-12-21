@@ -51,6 +51,9 @@ const CLEAN: CommandState = {
   redoLabel: null,
   selectionCount: 0,
   openPanel: null,
+  canZoomIn: true,
+  canZoomOut: true,
+  hasContent: false,
 };
 const BUILT: readonly AppCommandId[] = [
   'file.new',
@@ -66,12 +69,20 @@ const BUILT: readonly AppCommandId[] = [
   'view.panel.layers',
   'view.panel.assets',
   'view.panel.plugins',
+  'view.zoomIn',
+  'view.zoomOut',
+  'view.zoomFit',
+  'view.zoomSelection',
+  'view.zoom100',
+  'view.zoom200',
 ];
+/** Enabled away from the ends of the zoom range, whatever else holds, but not while a dialog is open (section 2). */
+const ZOOMS: readonly AppCommandId[] = ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoom200'];
 /** Enabled whenever no dialog is open, also while a file command runs (shell-layout.md section 11.8.1). */
 const PANELS: readonly AppCommandId[] = ['view.panel.layers', 'view.panel.assets', 'view.panel.plugins'];
 
 describe('APP_COMMANDS', () => {
-  it('builds exactly the file, Exit, undo, redo, delete and panel commands; the rest are planned with an issue', () => {
+  it('builds exactly the file, Exit, undo, redo, delete, panel and zoom commands; the rest are planned with an issue', () => {
     const ids = Object.keys(APP_COMMANDS) as AppCommandId[];
     const wrong = ids.filter((id) => {
       const command = appCommand(id);
@@ -101,7 +112,7 @@ describe('APP_COMMANDS', () => {
 describe('isEnabled', () => {
   // [name, state, enabled commands among the built ones]
   it.each<[string, Partial<CommandState>, AppCommandId[]]>([
-    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', ...PANELS]],
+    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', ...PANELS, ...ZOOMS]],
     [
       'edited, with a file',
       { canRevert: true, canUndo: true },
@@ -115,26 +126,85 @@ describe('isEnabled', () => {
         'app.exit',
         'edit.undo',
         ...PANELS,
+        ...ZOOMS,
       ],
     ],
     [
       'with redo',
       { canRedo: true },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.redo', ...PANELS],
+      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.redo', ...PANELS, ...ZOOMS],
     ],
     [
       'with a selection',
       { selectionCount: 2 },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.delete', ...PANELS],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        'edit.delete',
+        'view.zoomSelection',
+        ...PANELS,
+        ...ZOOMS,
+      ],
     ],
     [
       'busy: file commands off, editing and panels not',
       { busy: true, canRevert: true, canUndo: true, canRedo: true, selectionCount: 1 },
-      ['edit.undo', 'edit.redo', 'edit.delete', ...PANELS],
+      ['edit.undo', 'edit.redo', 'edit.delete', 'view.zoomSelection', ...PANELS, ...ZOOMS],
+    ],
+    [
+      'content on the page: Zoom to Fit',
+      { hasContent: true },
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        'view.zoomFit',
+        ...PANELS,
+        ...ZOOMS,
+      ],
+    ],
+    [
+      'at the highest zoom: no Zoom In',
+      { canZoomIn: false },
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        ...PANELS,
+        'view.zoomOut',
+        'view.zoom100',
+        'view.zoom200',
+      ],
+    ],
+    [
+      'at the lowest zoom: no Zoom Out',
+      { canZoomOut: false },
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        ...PANELS,
+        'view.zoomIn',
+        'view.zoom100',
+        'view.zoom200',
+      ],
     ],
     [
       'a dialog is open: everything off',
-      { dialogOpen: true, canRevert: true, canUndo: true, canRedo: true, selectionCount: 1 },
+      { dialogOpen: true, canRevert: true, canUndo: true, canRedo: true, selectionCount: 1, hasContent: true },
       [],
     ],
   ])('%s', (_name, partial, expected) => {
@@ -492,5 +562,70 @@ describe('two-state labels', () => {
   it('a planned item may, and is disabled', () => {
     expect(commandLabel('object.lock', CLEAN, 'other')).toBe('Lock / Unlock');
     expect(isEnabled('object.lock', { ...CLEAN, selectionCount: 1 })).toBe(false);
+  });
+});
+
+describe('zoom commands on a real runtime (#14, slice 14a)', () => {
+  const zoom = (runtime: ReturnType<typeof setup>['runtime']) => runtime.view.getState().viewport;
+
+  it('step, set and fit through the view store, about the canvas center', () => {
+    const { runtime, edit } = setup();
+    runtime.view.setSize({ width: 1000, height: 600 });
+    expect(runCommand('view.zoomIn', runtime)).toBe(true);
+    expect(zoom(runtime)).toEqual({ zoom: 1.5, panX: -250, panY: -150 });
+    expect(runCommand('view.zoomOut', runtime)).toBe(true);
+    expect(zoom(runtime).zoom).toBe(1);
+    expect(zoom(runtime).panX).toBeCloseTo(0, 9);
+    runCommand('view.zoom200', runtime);
+    expect(zoom(runtime).zoom).toBe(2);
+    runCommand('view.zoom100', runtime);
+    expect(zoom(runtime).zoom).toBe(1);
+
+    expect(readCommandState(runtime).hasContent).toBe(false);
+    expect(runCommand('view.zoomFit', runtime)).toBe(false);
+    edit(); // a 375 x 812 artboard at the origin
+    expect(readCommandState(runtime).hasContent).toBe(true);
+    expect(runCommand('view.zoomFit', runtime)).toBe(true);
+    expect(zoom(runtime).zoom).toBeCloseTo(520 / 812, 12);
+
+    runtime.editor.setSelection({ ids: [] }); // `node.insert` selected the artboard
+    expect(runCommand('view.zoomSelection', runtime)).toBe(false);
+    runtime.editor.setSelection({ ids: ['a'] });
+    runCommand('view.zoom100', runtime);
+    expect(runCommand('view.zoomSelection', runtime)).toBe(true);
+    expect(zoom(runtime).zoom).toBeCloseTo(520 / 812, 12);
+  });
+
+  it('turn Zoom In off at the highest zoom and Zoom Out at the lowest', () => {
+    const { runtime } = setup();
+    runtime.view.setViewport({ zoom: 64, panX: 0, panY: 0 });
+    expect(readCommandState(runtime)).toMatchObject({ canZoomIn: false, canZoomOut: true });
+    expect(runCommand('view.zoomIn', runtime)).toBe(false);
+    runtime.view.setViewport({ zoom: 0.025, panX: 0, panY: 0 });
+    expect(readCommandState(runtime)).toMatchObject({ canZoomIn: true, canZoomOut: false });
+    expect(runCommand('view.zoomOut', runtime)).toBe(false);
+  });
+
+  it('are reset to 100% by New, Open and Close, and kept by Save', async () => {
+    const { runtime } = setup();
+    const zoomed = { zoom: 3, panX: 40, panY: -20 };
+    const after: Record<string, unknown> = {};
+    for (const id of ['file.new', 'file.open', 'file.close'] as const) {
+      runtime.view.setViewport(zoomed);
+      await runtime.run(id);
+      after[id] = zoom(runtime);
+    }
+    const reset = { zoom: 1, panX: 0, panY: 0 };
+    expect(after).toEqual({ 'file.new': reset, 'file.open': reset, 'file.close': reset });
+    runtime.view.setViewport(zoomed);
+    await runtime.run('file.save');
+    expect(zoom(runtime)).toEqual(zoomed);
+  });
+
+  it('do nothing while a dialog is open', () => {
+    const { runtime } = setup();
+    runtime.dialogs.showError(INTERNAL_ERROR);
+    expect(runCommand('view.zoom200', runtime)).toBe(false);
+    expect(zoom(runtime).zoom).toBe(1);
   });
 });

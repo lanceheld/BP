@@ -214,7 +214,7 @@ describe('opening with the pointer', () => {
     expect(run).not.toHaveBeenCalled();
     expect(begin).not.toHaveBeenCalled();
     expect(runtime.editor.getState().inGesture).toBe(false);
-    // The viewport (pan and zoom) lives in the renderer: DocumentApp.test.tsx checks that a right-drag leaves it alone.
+    // The viewport (pan and zoom) lives in the runtime's view store: DocumentApp.test.tsx checks that a right-drag leaves it alone.
   });
 
   it('does not switch the tree while open; rows follow the state in place', () => {

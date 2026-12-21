@@ -32,7 +32,7 @@ Separators are the groups below; `resolveMenu` removes doubled and edge ones. Su
 
 - Same labels, keys and enable rules as the menu bar. Lock and Hide show only the verb that applies (app-menu 12). Planned items keep their dimmed slashed label until built.
 - "Selected" means the editor selection is non-empty **after** the right-click selection rule (section 4). The tree is chosen when the menu opens and **does not switch** while it is open (a later selection change updates rows in place, as app-menu 6, but never swaps the tree).
-- Paste with nothing on the clipboard is disabled, not hidden. Select All is enabled whenever a document is open. Both are planned items, so today they are disabled; so is every other item of this tree.
+- Paste with nothing on the clipboard is disabled, not hidden. Select All is enabled whenever a document is open. Both are planned items, so today they are disabled, and so are the grid and guide items. Since #14 slice 14a the Zoom submenu works, with the View menu's enable rules ([canvas-navigation.md](canvas-navigation.md) section 2).
 - Align and Distribute are **not** in the context tree (judgment: they are bar-oriented, and the list stays short). Flag in section 11.
 
 ## 3. When it opens

@@ -52,6 +52,14 @@ const FRESH_OUTCOME: Readonly<Record<string, KeyOutcome>> = {
   // Slice 12b: Mod+Y opens Layers and Mod+Shift+Y switches to Assets. Neither moves focus, so the table goes on.
   'view.panel.layers': 'ran',
   'view.panel.assets': 'ran',
+  // Slice 14a (#14): the zoom commands. Fit and Selection are off on an empty page with nothing selected; the others
+  // run (from 100%, the table's zooms stay well inside the range).
+  'view.zoomIn': 'ran',
+  'view.zoomOut': 'ran',
+  'view.zoomFit': 'disabled', // nothing on the page
+  'view.zoomSelection': 'disabled', // nothing selected
+  'view.zoom100': 'ran',
+  'view.zoom200': 'ran',
 };
 const expectedOutcome = (id: string): KeyOutcome => FRESH_OUTCOME[id] ?? 'planned';
 
