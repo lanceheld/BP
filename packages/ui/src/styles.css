@@ -224,6 +224,10 @@ body {
   padding: 0 var(--bp-space-3);
 }
 
+.bp-zoom-readout[aria-expanded='true'] {
+  background: var(--bp-color-chrome-pressed);
+}
+
 .bp-icon-button {
   width: var(--bp-size-control-height);
 }

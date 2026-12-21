@@ -99,7 +99,7 @@
   --bp-size-icon-lg: 24px; /* empty states, dialogs */
   --bp-size-inspector-width: 240px;
   --bp-size-control-height: 28px; /* app-bar buttons, tabs hit target height */
-  --bp-size-zoom-readout-width: 72px; /* fits `100%` plus the 16px caret icon */
+  --bp-size-zoom-readout-width: 76px; /* fits `6400%` plus the 16px caret icon */
   --bp-size-doc-title-max-width: 40vw;
   --bp-size-tab-underline: 2px;
   --bp-size-inspector-empty-width: 200px;

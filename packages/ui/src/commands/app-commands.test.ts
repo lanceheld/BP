@@ -54,6 +54,7 @@ const CLEAN: CommandState = {
   canZoomIn: true,
   canZoomOut: true,
   hasContent: false,
+  zoom: 1,
 };
 const BUILT: readonly AppCommandId[] = [
   'file.new',
@@ -75,9 +76,20 @@ const BUILT: readonly AppCommandId[] = [
   'view.zoomSelection',
   'view.zoom100',
   'view.zoom200',
+  'view.zoom25',
+  'view.zoom50',
+  'view.zoom400',
 ];
 /** Enabled away from the ends of the zoom range, whatever else holds, but not while a dialog is open (section 2). */
-const ZOOMS: readonly AppCommandId[] = ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoom200'];
+const ZOOMS: readonly AppCommandId[] = [
+  'view.zoomIn',
+  'view.zoomOut',
+  'view.zoom100',
+  'view.zoom200',
+  'view.zoom25',
+  'view.zoom50',
+  'view.zoom400',
+];
 /** Enabled whenever no dialog is open, also while a file command runs (shell-layout.md section 11.8.1). */
 const PANELS: readonly AppCommandId[] = ['view.panel.layers', 'view.panel.assets', 'view.panel.plugins'];
 
@@ -184,6 +196,9 @@ describe('isEnabled', () => {
         'view.zoomOut',
         'view.zoom100',
         'view.zoom200',
+        'view.zoom25',
+        'view.zoom50',
+        'view.zoom400',
       ],
     ],
     [
@@ -200,6 +215,9 @@ describe('isEnabled', () => {
         'view.zoomIn',
         'view.zoom100',
         'view.zoom200',
+        'view.zoom25',
+        'view.zoom50',
+        'view.zoom400',
       ],
     ],
     [
@@ -594,6 +612,34 @@ describe('zoom commands on a real runtime (#14, slice 14a)', () => {
     runCommand('view.zoom100', runtime);
     expect(runCommand('view.zoomSelection', runtime)).toBe(true);
     expect(zoom(runtime).zoom).toBeCloseTo(520 / 812, 12);
+  });
+
+  it('set the dropdown presets 25%, 50% and 400% about the canvas center, also at the ends of the range', () => {
+    const { runtime } = setup();
+    runtime.view.setSize({ width: 1000, height: 600 });
+    for (const [id, factor] of [
+      ['view.zoom25', 0.25],
+      ['view.zoom50', 0.5],
+      ['view.zoom400', 4],
+      ['view.zoom100', 1],
+    ] as const) {
+      expect(runCommand(id, runtime)).toBe(true);
+      const { zoom: z, panX, panY } = zoom(runtime);
+      expect(z).toBe(factor);
+      // The page point at the canvas center is where it was: (500, 300) at 100% with no pan.
+      expect((500 - panX) / z).toBeCloseTo(500, 9);
+      expect((300 - panY) / z).toBeCloseTo(300, 9);
+    }
+    runtime.view.setViewport({ zoom: 64, panX: 0, panY: 0 });
+    expect(runCommand('view.zoom25', runtime)).toBe(true);
+    runtime.view.setViewport({ zoom: 0.025, panX: 0, panY: 0 });
+    expect(runCommand('view.zoom400', runtime)).toBe(true);
+  });
+
+  it('read the zoom for the checked preset', () => {
+    const { runtime } = setup();
+    runtime.view.setViewport({ zoom: 2, panX: 0, panY: 0 });
+    expect(readCommandState(runtime).zoom).toBe(2);
   });
 
   it('turn Zoom In off at the highest zoom and Zoom Out at the lowest', () => {

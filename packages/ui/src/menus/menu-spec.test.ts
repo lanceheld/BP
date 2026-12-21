@@ -17,6 +17,7 @@ import {
   CANVAS_SELECTION_MENU,
   MENU_BAR,
   resolveMenu,
+  ZOOM_MENU,
   type MenuEntry,
   type MenuNode,
   type SystemRole,
@@ -44,6 +45,7 @@ const CLEAN: CommandState = {
   canZoomIn: true,
   canZoomOut: true,
   hasContent: false,
+  zoom: 1,
 };
 /** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen, Cut, Copy, Paste. */
 const MAC_SYSTEM_KEYS: readonly Keys[] = [
@@ -89,8 +91,10 @@ describe('the menu bar, as specified by #11', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('every command in the table is in the tree, except those only the keymap has: none is forgotten', () => {
-    const inTree = new Set(entriesOf(MENU_BAR).flatMap((e) => (e.kind === 'command' ? [e.id] : [])));
+  it('every command in the table is in a tree, except those only the keymap has: none is forgotten', () => {
+    const inTree = new Set(
+      [...entriesOf(MENU_BAR), ...entriesOf(ZOOM_MENU)].flatMap((e) => (e.kind === 'command' ? [e.id] : [])),
+    );
     expect(
       (Object.keys(APP_COMMANDS) as AppCommandId[]).filter((id) => !inTree.has(id) && !KEYMAP_ONLY.has(id)),
     ).toEqual([]);
@@ -492,5 +496,103 @@ describe('the canvas context menus (docs/ui/context-menus.md section 2)', () => 
       'view.zoom100',
       'view.zoom200',
     ]);
+  });
+});
+
+describe('the zoom dropdown (docs/ui/canvas-navigation.md section 6)', () => {
+  const items = (state: CommandState, os: OsId = 'windows') => resolveMenu(ZOOM_MENU, os, state);
+  const rows = (nodes: readonly MenuNode[]) =>
+    nodes.filter((n): n is Extract<MenuNode, { kind: 'item' }> => n.kind === 'item');
+  const checked = (zoom: number) =>
+    rows(items({ ...CLEAN, zoom })).flatMap((n) => (n.checked === true ? [n.label] : []));
+
+  it('lists the steps, the fits and the five presets, with separators between the groups', () => {
+    expect(items(CLEAN).map((n) => (n.kind === 'item' ? n.label : n.kind))).toEqual([
+      'Zoom In',
+      'Zoom Out',
+      'separator',
+      'Zoom to Fit',
+      'Zoom to Selection',
+      'separator',
+      '25%',
+      '50%',
+      '100%',
+      '200%',
+      '400%',
+    ]);
+    expect(rows(items(CLEAN)).map((n) => n.id)).toEqual([
+      'view.zoomIn',
+      'view.zoomOut',
+      'view.zoomFit',
+      'view.zoomSelection',
+      'view.zoom25',
+      'view.zoom50',
+      'view.zoom100',
+      'view.zoom200',
+      'view.zoom400',
+    ]);
+  });
+
+  it('shows the keymap keys, on 100% and 200% only among the presets', () => {
+    const keys = Object.fromEntries(rows(items(CLEAN)).map((n) => [n.id, n.keys]));
+    expect(keys).toEqual({
+      'view.zoomIn': 'Mod+Equal',
+      'view.zoomOut': 'Mod+Minus',
+      'view.zoomFit': 'Mod+0',
+      'view.zoomSelection': 'Mod+3',
+      'view.zoom25': null,
+      'view.zoom50': null,
+      'view.zoom100': 'Mod+1',
+      'view.zoom200': 'Mod+2',
+      'view.zoom400': null,
+    });
+  });
+
+  it('checks the preset equal to the zoom, within a hundredth of a percentage point, and none between presets', () => {
+    expect(checked(1)).toEqual(['100%']);
+    expect(checked(0.25)).toEqual(['25%']);
+    expect(checked(4)).toEqual(['400%']);
+    expect(checked(1.00001)).toEqual(['100%']);
+    expect(checked(1.0001)).toEqual([]);
+    expect(checked(0.99)).toEqual([]);
+    expect(checked(0.3333)).toEqual([]);
+  });
+
+  it('checks only the presets: the other rows are plain items', () => {
+    const nodes = rows(items(CLEAN));
+    expect(nodes.filter((n) => n.checked === null).map((n) => n.id)).toEqual([
+      'view.zoomIn',
+      'view.zoomOut',
+      'view.zoomFit',
+      'view.zoomSelection',
+    ]);
+    // The same commands elsewhere show no check.
+    const view = itemsOf(resolveMenu(CANVAS_EMPTY_MENU, 'windows', CLEAN));
+    expect(view.filter((n) => n.kind === 'item').every((n) => n.kind === 'item' && n.checked !== true)).toBe(true);
+  });
+
+  it('enables the steps and fits by state, and the presets always', () => {
+    const enabled = (state: CommandState) => Object.fromEntries(rows(items(state)).map((n) => [n.id, n.enabled]));
+    expect(enabled({ ...CLEAN, canZoomIn: false })).toMatchObject({ 'view.zoomIn': false, 'view.zoomOut': true });
+    expect(enabled({ ...CLEAN, canZoomOut: false })).toMatchObject({ 'view.zoomIn': true, 'view.zoomOut': false });
+    expect(enabled({ ...CLEAN, hasContent: false, selectionCount: 0 })).toMatchObject({
+      'view.zoomFit': false,
+      'view.zoomSelection': false,
+    });
+    expect(enabled({ ...CLEAN, hasContent: true, selectionCount: 1 })).toMatchObject({
+      'view.zoomFit': true,
+      'view.zoomSelection': true,
+    });
+    const presets = Object.entries(enabled({ ...CLEAN, canZoomIn: false, hasContent: false })).filter(([id]) =>
+      /zoom\d+$/.test(id),
+    );
+    expect(presets).toHaveLength(5);
+    expect(presets.every(([, on]) => on)).toBe(true);
+  });
+
+  it('disables every row while a dialog is open', () => {
+    expect(
+      rows(items({ ...CLEAN, dialogOpen: true, hasContent: true, selectionCount: 1 })).some((n) => n.enabled),
+    ).toBe(false);
   });
 });

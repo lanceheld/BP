@@ -27,12 +27,17 @@ export interface CommandState {
   readonly canZoomOut: boolean;
   /** The shown page has something visible to fit (Zoom to Fit). */
   readonly hasContent: boolean;
+  /** The view's zoom as a factor (1 is 100%): the dropdown's preset rows are checked from it. */
+  readonly zoom: number;
 }
 
 export interface BuiltCommand {
   readonly label: PerOs<string> | ((s: CommandState) => string);
   enabled(s: CommandState): boolean;
-  /** Present for a checkable item. */
+  /**
+   * Present for a checkable item. A menu shows the check only on an entry that asks for it (`radio` in `menu-spec`), so a
+   * command listed elsewhere (the View menu's 100%) stays a plain item.
+   */
   checked?(s: CommandState): boolean;
   run(runtime: DocumentRuntime): void;
   readonly planned?: undefined;
@@ -70,6 +75,19 @@ const zoomCommand = (
       runtime.view.setViewport(viewport);
     }
   },
+});
+
+/** How close the zoom has to be to a preset, in percentage points, to count as it (a wheel zoom to 100.001% is 100%). */
+const PRESET_TOLERANCE = 0.005;
+
+/** A preset zoom level (docs/ui/canvas-navigation.md section 6): sets that zoom about the canvas center. */
+const presetCommand = (percent: number): BuiltCommand => ({
+  ...zoomCommand(
+    `${percent}%`,
+    () => true,
+    ({ view }) => zoomTo(view.getState(), percent / 100),
+  ),
+  checked: (s) => Math.abs(s.zoom * 100 - percent) <= PRESET_TOLERANCE,
 });
 
 const fileCommand = (
@@ -205,16 +223,12 @@ export const APP_COMMANDS = {
       return zoomSelection(view.getState(), document, selection.ids);
     },
   ),
-  'view.zoom100': zoomCommand(
-    '100%',
-    () => true,
-    ({ view }) => zoomTo(view.getState(), 1),
-  ),
-  'view.zoom200': zoomCommand(
-    '200%',
-    () => true,
-    ({ view }) => zoomTo(view.getState(), 2),
-  ),
+  'view.zoom100': presetCommand(100),
+  'view.zoom200': presetCommand(200),
+  // Built in slice 14c: only the zoom dropdown lists these three (no key, no menu bar entry).
+  'view.zoom25': presetCommand(25),
+  'view.zoom50': presetCommand(50),
+  'view.zoom400': presetCommand(400),
   'view.layoutGrid': todo('Show / Hide Layout Grid', 19),
   'view.squareGrid': todo('Show / Hide Square Grid', 19),
   'view.guides.toggle': todo('Hide / Show All Guides', 19),
@@ -299,6 +313,7 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
     canZoomIn: canZoomIn(view),
     canZoomOut: canZoomOut(view),
     hasContent: hasVisibleContent(editor.document),
+    zoom: view.viewport.zoom,
   };
 }
 

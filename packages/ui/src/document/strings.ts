@@ -87,6 +87,9 @@ export const DELETE_REFUSED = {
   other: 'Couldn’t delete the selection.',
 } as const;
 
+/** The zoom dropdown's `aria-label` (docs/ui/canvas-navigation.md section 6). */
+export const ZOOM_MENU_LABEL = 'Zoom';
+
 /** The canvas context menu's `aria-label`, the same for both trees (docs/ui/context-menus.md section 9). */
 export const CONTEXT_MENU_LABEL = 'Canvas';
 /** The keys that open it from the canvas area, announced on `main` (space-separated alternatives). */

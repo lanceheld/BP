@@ -94,7 +94,8 @@ export function connectNativeMenu(
     if (stopped) {
       return;
     }
-    const state = readCommandState(runtime);
+    // The bar has no zoom-dependent row (only the zoom dropdown's presets are checked), so a new zoom is no change.
+    const state = { ...readCommandState(runtime), zoom: 1 };
     if (shown !== null && shown.text === text && sameState(shown.state, state)) {
       return; // a drag notifies on every move: nothing changed that the menu shows
     }
