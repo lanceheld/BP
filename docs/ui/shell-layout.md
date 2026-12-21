@@ -36,7 +36,7 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
    - Design is selected on load. In 10a, clicking a tab, or pressing Left/Right/Home/End on one, selects it (automatic activation, see section 6) and only changes which tab has `aria-selected="true"`. This is UI-only state (React state, not in the document model, not persisted). No mode behavior yet: Prototype and Share change nothing else on screen. Real behavior is later work.
 2. Center: document name, a `<span aria-label="Document name">` with default text `Untitled`, 14px regular `--bp-color-text-primary`, centered, single line, ellipsis when truncated, max width 40% of the window (`--bp-size-doc-title-max-width`). Static text in 10a (renaming comes with documents work).
 3. Right zone, right-aligned, gap 8px:
-   - Zoom readout: text `100%` (accessible name `Zoom, 100%` so the value is announced; since #14 slice 14a both follow the live zoom, [canvas-navigation.md](canvas-navigation.md) section 3), 14px, in a 76px-wide button-like box (`--bp-size-zoom-readout-width`, widened from 56px in 10c to fit the 16px caret icon, and from 72px in #14 slice 14c to fit `6400%`; 28px high, radius `--bp-radius-md`, right-aligned text with a small down-caret, the `chevron-down` icon). Since slice 14c it is the zoom dropdown's menu button (`aria-haspopup="menu"`, not `aria-disabled`): it opens a menu of the zoom commands and preset levels, [canvas-navigation.md](canvas-navigation.md) section 6. In 10a it was inert (`aria-disabled="true"`, focusable but doing nothing); a Workspace rendered without the runtime still shows that inert readout.
+   - Zoom readout: the live zoom (`100%` on load), 14px, in a box 76px wide (`--bp-size-zoom-readout-width`) and 28px high, radius `--bp-radius-md`. Since #14 slice 14e the box holds two controls: a text field that shows the zoom and takes a typed percentage, and a caret button (the `chevron-down` icon) that opens the zoom dropdown. Their look, names and behavior are [canvas-navigation.md](canvas-navigation.md) section 6b; the dropdown is section 6. A Workspace rendered without the runtime shows the same box, inert.
    - Preview button: 28x28, radius 4px, shows a play triangle (the `cmd-preview` icon; a plain triangle is a generic shape, not a copied asset). `aria-label="Preview"`. Inert (`aria-disabled="true"`), real behavior in #46. Icon: `cmd-preview` ([icons.md](icons.md)).
    - Mobile preview button: 28x28, same treatment, a simple phone outline (the `cmd-preview-device` icon). `aria-label="Preview on device"`. Inert (`aria-disabled="true"`). Icon: `cmd-preview-device` ([icons.md](icons.md)).
    - Inert states: hover background `--bp-color-chrome-hover` only; no pressed state; no pointer cursor change from default.
@@ -58,39 +58,41 @@ Background `--bp-color-chrome`. Three zones in a 3-column grid (`1fr auto 1fr`) 
 
 ## 5. ARIA landmarks and test ids
 
-| Region                    | Element and role                                                      | `data-testid`           |
-| ------------------------- | --------------------------------------------------------------------- | ----------------------- |
-| Whole shell               | `<div>` root                                                          | `workspace`             |
-| App bar                   | `<header role="banner">`                                              | `app-bar`               |
-| Mode tabs container       | `<div role="tablist" aria-label="Mode">`                              | `mode-tabs`             |
-| Design tab                | `<button role="tab" aria-selected>`                                   | `mode-tab-design`       |
-| Prototype tab             | `<button role="tab" aria-selected>`                                   | `mode-tab-prototype`    |
-| Share tab                 | `<button role="tab" aria-selected>`                                   | `mode-tab-share`        |
-| Document name             | `<span aria-label="Document name">`                                   | `doc-title`             |
-| Zoom readout              | `<button aria-label="Zoom, 100%">` text `100%`                        | `zoom-readout`          |
-| Windows/Linux menu button | `<button aria-label="Menu" ...>` (not rendered on macOS)              | `app-menu-button`       |
-| Preview                   | `<button aria-label="Preview">`                                       | `preview-button`        |
-| Mobile preview            | `<button aria-label="Preview on device">`                             | `mobile-preview-button` |
-| Toolbar column            | `<div>` wrapper (no role) around the tools and panel toggles          | `toolbar-column`        |
-| Toolbar                   | `<div role="toolbar" aria-label="Tools" aria-orientation="vertical">` | `toolbar`               |
-| Left panel                | `<aside aria-label="Panels">` (landmark `complementary`)              | `left-panel`            |
-| Canvas area               | `<main aria-label="Canvas">`                                          | `canvas-area`           |
-| Inspector                 | `<aside aria-label="Properties">` (landmark `complementary`)          | `inspector`             |
-| Inspector empty state     | `<div>` inside inspector                                              | `inspector-empty`       |
+| Region                    | Element and role                                                       | `data-testid`           |
+| ------------------------- | ---------------------------------------------------------------------- | ----------------------- |
+| Whole shell               | `<div>` root                                                           | `workspace`             |
+| App bar                   | `<header role="banner">`                                               | `app-bar`               |
+| Mode tabs container       | `<div role="tablist" aria-label="Mode">`                               | `mode-tabs`             |
+| Design tab                | `<button role="tab" aria-selected>`                                    | `mode-tab-design`       |
+| Prototype tab             | `<button role="tab" aria-selected>`                                    | `mode-tab-prototype`    |
+| Share tab                 | `<button role="tab" aria-selected>`                                    | `mode-tab-share`        |
+| Document name             | `<span aria-label="Document name">`                                    | `doc-title`             |
+| Zoom readout              | `<div>` box, no role ([canvas-navigation.md](canvas-navigation.md) 6b) | `zoom-readout`          |
+| Zoom field                | `<input type="text" aria-label="Zoom">` value `100%`                   | `zoom-readout-input`    |
+| Zoom menu button          | `<button aria-label="Zoom menu, 100%">`, the caret                     | `zoom-menu-button`      |
+| Windows/Linux menu button | `<button aria-label="Menu" ...>` (not rendered on macOS)               | `app-menu-button`       |
+| Preview                   | `<button aria-label="Preview">`                                        | `preview-button`        |
+| Mobile preview            | `<button aria-label="Preview on device">`                              | `mobile-preview-button` |
+| Toolbar column            | `<div>` wrapper (no role) around the tools and panel toggles           | `toolbar-column`        |
+| Toolbar                   | `<div role="toolbar" aria-label="Tools" aria-orientation="vertical">`  | `toolbar`               |
+| Left panel                | `<aside aria-label="Panels">` (landmark `complementary`)               | `left-panel`            |
+| Canvas area               | `<main aria-label="Canvas">`                                           | `canvas-area`           |
+| Inspector                 | `<aside aria-label="Properties">` (landmark `complementary`)           | `inspector`             |
+| Inspector empty state     | `<div>` inside inspector                                               | `inspector-empty`       |
 
 The left panel slice (10b) adds more test ids: `panel-toggles`, `panel-toggle-*`, `left-panel-header`, `left-panel-title`, `left-panel-body`, `left-panel-empty` and `left-panel-resizer`. Section 11 is their source.
 
 Notes: a `<nav>` with `role="toolbar"` overrides its role; use `<div role="toolbar">` instead to avoid the conflict (a toolbar is not a navigation landmark). The two `<aside>` elements each have a distinct label so they are distinguishable. There is exactly one `banner` and one `main`. Tabs have `aria-controls` omitted in 10a (no tab panels yet); add it when modes have panels. The hidden left panel is `hidden`, so it is excluded from the accessibility tree while closed, but the test id must still be present in the DOM (`toBeAttached`).
 
-**E2E Layout landmarks test** asserts: each testid above is attached; `app-bar` role banner; `mode-tabs` has three `role=tab`; `mode-tab-design` has `aria-selected=true`; clicking `mode-tab-share` flips selection (share true, design false); `doc-title` has text `Untitled`; `zoom-readout` has text `100%`; `inspector-empty` is visible; at 1440x900 the bounding boxes match section 1 (app bar height 40, toolbar width 48, inspector width 240, canvas area 1152x860).
+**E2E Layout landmarks test** asserts: each testid above is attached; `app-bar` role banner; `mode-tabs` has three `role=tab`; `mode-tab-design` has `aria-selected=true`; clicking `mode-tab-share` flips selection (share true, design false); `doc-title` has text `Untitled`; `zoom-readout-input` has the value `100%` ([canvas-navigation.md](canvas-navigation.md) section 6b); `inspector-empty` is visible; at 1440x900 the bounding boxes match section 1 (app bar height 40, toolbar width 48, inspector width 240, canvas area 1152x860).
 
 ## 6. Keyboard focus and focus ring
 
-Tab order: mode tabs (a single tab stop on the selected tab, roving tabindex) -> zoom readout -> preview -> mobile preview -> toolbar (empty in 10a, skipped) -> canvas area (tabindex 0 on `main` so the canvas is reachable; the canvas itself later handles keys) -> inspector (no focusable content in 10a, skipped). Left panel is hidden so it is skipped; 10b inserts the panel toggles after the tools and the open panel's resizer before the canvas (section 11).
+Tab order: mode tabs (a single tab stop on the selected tab, roving tabindex) -> zoom field -> zoom menu button ([canvas-navigation.md](canvas-navigation.md) section 6b) -> preview -> mobile preview -> toolbar (empty in 10a, skipped) -> canvas area (tabindex 0 on `main` so the canvas is reachable; the canvas itself later handles keys) -> inspector (no focusable content in 10a, skipped). Left panel is hidden so it is skipped; 10b inserts the panel toggles after the tools and the open panel's resizer before the canvas (section 11).
 
 Tablist keys (WAI-ARIA tabs, automatic activation): Left/Right move to the previous/next tab with wraparound and select it; Home/End go to first/last. Selecting by arrow key moves focus with it.
 
-Focus ring: `outline: var(--bp-focus-ring)` with `outline-offset: var(--bp-focus-ring-offset)`, shown on `:focus-visible` only (keyboard focus, not mouse clicks), never removed without replacement. Ring color `--bp-color-focus-ring` is 4.2:1 on chrome and 4.5:1 on white (needs 3:1). For tabs and any control touching a region edge use `outline-offset: -2px` (`--bp-focus-ring-offset-inset`) so it is not clipped. On the selected tab the offset is `-4px` so the ring sits just above the 2px accent underline and both stay visible.
+Focus ring: `outline: var(--bp-focus-ring)` with `outline-offset: var(--bp-focus-ring-offset)`, shown on `:focus-visible` only (keyboard focus, not mouse clicks; the zoom field, a text field, shows it on any focus, [canvas-navigation.md](canvas-navigation.md) section 6b), never removed without replacement. Ring color `--bp-color-focus-ring` is 4.2:1 on chrome and 4.5:1 on white (needs 3:1). For tabs and any control touching a region edge use `outline-offset: -2px` (`--bp-focus-ring-offset-inset`) so it is not clipped. On the selected tab the offset is `-4px` so the ring sits just above the 2px accent underline and both stay visible.
 
 ## 7. Font loading
 
@@ -370,7 +372,7 @@ Adds the hamburger menu button for non-macOS platforms and the screenshot baseli
 - Absent on the macOS desktop app while its native bar is shown: not rendered at all (not hidden), so `app-menu-button` has count 0 there.
 - States: rest icon `--bp-color-text-secondary`; hover fill `--bp-color-chrome-hover`, icon `--bp-color-text-primary`; focus-visible ring per section 6 with offset `-2px`; pressed fill `--bp-color-chrome-pressed` is reserved for #11 (inert in 10d, like the other inert buttons: hover fill only, no pressed state, default cursor). When #11 opens the menu: fill `--bp-color-chrome-pressed` while `aria-expanded="true"`.
 - Inert behavior in 10d: click, Enter and Space do nothing (no handler, no navigation). Focusable and in the tab order.
-- Keyboard focus order (Windows/Linux): hamburger -> selected mode tab -> zoom readout -> preview -> mobile preview -> (unchanged from section 6). On macOS the first stop is the selected tab as before. Opening shortcut (Alt/F10 menu mnemonics) is #11/#12.
+- Keyboard focus order (Windows/Linux): hamburger -> selected mode tab -> zoom field -> zoom menu button -> preview -> mobile preview -> (unchanged from section 6). On macOS the first stop is the selected tab as before. Opening shortcut (Alt/F10 menu mnemonics) is #11/#12.
 - Contrast: text-secondary on chrome 6.3:1 and primary on hover about 11:1 (section 9); icon needs 3:1, passes.
 - Strings: `Menu` joins the i18n catalog list (section 10).
 
