@@ -12,7 +12,7 @@ describe('createViewStore', () => {
 
   it('sets the viewport, clamping the zoom, and tells listeners once per change', () => {
     const store = createViewStore();
-    const listener = vi.fn();
+    const listener = vi.fn<() => void>();
     const stop = store.subscribe(listener);
     store.setViewport({ zoom: 2, panX: 10, panY: -4 });
     expect(store.getState().viewport).toEqual({ zoom: 2, panX: 10, panY: -4 });
@@ -36,7 +36,7 @@ describe('createViewStore', () => {
 
   it('keeps the canvas size, ignoring repeats and sizes that are not positive', () => {
     const store = createViewStore();
-    const listener = vi.fn();
+    const listener = vi.fn<() => void>();
     store.subscribe(listener);
     store.setSize({ width: 800, height: 600 });
     store.setSize({ width: 800, height: 600 });

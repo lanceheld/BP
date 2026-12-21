@@ -10,7 +10,7 @@ import {
   type RendererOptions,
   type Viewport,
 } from '@bp/render';
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 
 /** How long a lost WebGL context may take to come back before the canvas is rebuilt. */
 export const CONTEXT_RESTORE_TIMEOUT_MS = 2000;
@@ -92,7 +92,9 @@ export function CanvasView({
   const [generation, setGeneration] = useState(0);
   // Read through a ref, so that a new callback doesn't restart the renderer.
   const onResizeRef = useRef(onResize);
-  onResizeRef.current = onResize;
+  useLayoutEffect(() => {
+    onResizeRef.current = onResize;
+  }, [onResize]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

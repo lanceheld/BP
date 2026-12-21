@@ -201,11 +201,8 @@ describe('nextZoomStep', () => {
       fc.property(fc.double({ min: MIN_ZOOM, max: MAX_ZOOM, noNaN: true }), fc.constantFrom(1, -1), (z, dir) => {
         const next = nextZoomStep(z, dir as 1 | -1);
         expect(ZOOM_STEPS).toContain(next);
-        if (dir === 1) {
-          expect(next > z || next === MAX_ZOOM).toBe(true);
-        } else {
-          expect(next < z || next === MIN_ZOOM).toBe(true);
-        }
+        const onward = dir === 1 ? next > z || next === MAX_ZOOM : next < z || next === MIN_ZOOM;
+        expect(onward).toBe(true);
       }),
     );
   });
@@ -213,6 +210,7 @@ describe('nextZoomStep', () => {
 
 describe('zoom anchored at the view center', () => {
   it('keeps the document point at the center of the canvas fixed', () => {
+    expect.hasAssertions();
     fc.assert(
       fc.property(arbViewport, fc.constantFrom(1, -1), (v, dir) => {
         const center = viewCenter({ width: 1152, height: 860 });
@@ -273,19 +271,19 @@ describe('fitRect', () => {
         fc.record({
           x: fc.double({ min: -1e5, max: 1e5, noNaN: true }),
           y: fc.double({ min: -1e5, max: 1e5, noNaN: true }),
-          width: fc.double({ min: 1, max: 1e5, noNaN: true }),
-          height: fc.double({ min: 1, max: 1e5, noNaN: true }),
+          width: fc.double({ min: 1, max: 1e4, noNaN: true }),
+          height: fc.double({ min: 1, max: 1e4, noNaN: true }),
         }),
         (rect) => {
           const v = fitRect(rect, size);
-          if (v.zoom > MIN_ZOOM) {
-            const tl = documentToScreen(v, rect);
-            const br = documentToScreen(v, { x: rect.x + rect.width, y: rect.y + rect.height });
-            expect(tl.x).toBeGreaterThanOrEqual(-1e-6);
-            expect(tl.y).toBeGreaterThanOrEqual(-1e-6);
-            expect(br.x).toBeLessThanOrEqual(1000 + 1e-6);
-            expect(br.y).toBeLessThanOrEqual(600 + 1e-6);
-          }
+          const tl = documentToScreen(v, rect);
+          const br = documentToScreen(v, { x: rect.x + rect.width, y: rect.y + rect.height });
+          // Sizes up to 10,000 fit above the lowest zoom (520 / 10,000 > 2.5%), so the whole rect must show.
+          expect(v.zoom).toBeGreaterThan(MIN_ZOOM);
+          expect(tl.x).toBeGreaterThanOrEqual(-1e-6);
+          expect(tl.y).toBeGreaterThanOrEqual(-1e-6);
+          expect(br.x).toBeLessThanOrEqual(1000 + 1e-6);
+          expect(br.y).toBeLessThanOrEqual(600 + 1e-6);
         },
       ),
     );
