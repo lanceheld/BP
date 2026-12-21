@@ -7,7 +7,7 @@ import type { ViewStore } from './viewStore';
 /** The element that holds the canvas; the pan cursor is set on it as `data-bp-pan`. */
 export const CANVAS_HOST_SELECTOR = '.bp-canvas-host';
 
-/** `ready` while Space is held over a canvas that can pan, `active` during a pan. */
+/** `ready` while Space is held and focus lets it pan (on every canvas host, wherever the pointer is), `active` during a pan. */
 export type PanCursor = 'ready' | 'active';
 
 export interface CanvasNavigationOptions {
@@ -144,6 +144,10 @@ export function connectCanvasNavigation(win: Window, { view, blocked }: CanvasNa
     if (pan === null || event.pointerId !== pan.pointerId) {
       return;
     }
+    if (blocked()) {
+      endPan(); // a dialog or menu opened mid-drag (a key such as Mod+O): the canvas doesn't move behind it
+      return;
+    }
     const dx = event.clientX - pan.last.x;
     const dy = event.clientY - pan.last.y;
     pan.last = { x: event.clientX, y: event.clientY };
@@ -194,7 +198,9 @@ export function connectCanvasNavigation(win: Window, { view, blocked }: CanvasNa
   };
 
   const listeners: [string, EventListener, AddEventListenerOptions][] = [
-    ['wheel', onWheel as EventListener, { passive: false }],
+    // Capture, added on mount: it runs before an open context menu's own wheel listener, which closes the menu, so a
+    // wheel that closes a menu only closes it (it sees the menu still open and moves nothing).
+    ['wheel', onWheel as EventListener, { capture: true, passive: false }],
     ['gesturestart', onGestureStart, { passive: false }],
     ['gesturechange', onGestureChange, { passive: false }],
     ['gestureend', onGestureEnd, { passive: false }],

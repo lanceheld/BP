@@ -108,6 +108,14 @@ describe('Safari’s pinch (gesture events)', () => {
     expect(vp().zoom).toBe(1);
   });
 
+  it('ignores gestures that start outside the canvas', () => {
+    const outside = new Event('gesturestart', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(outside);
+    expect(outside.defaultPrevented).toBe(false);
+    gesture('gesturechange', { scale: 2 });
+    expect(vp().zoom).toBe(1);
+  });
+
   it('does nothing while blocked, or for a bad scale', () => {
     blocked = true;
     gesture('gesturestart');
@@ -163,6 +171,29 @@ describe('dragging', () => {
     expect(vp()).toEqual({ zoom: 1, panX: 0, panY: 0 });
   });
 
+  it('ends a pan when a dialog or menu opens mid-drag', () => {
+    press('pointerdown', canvas, { button: 1, clientX: 0, clientY: 0 });
+    press('pointermove', canvas, { clientX: 10, clientY: 0 });
+    blocked = true;
+    press('pointermove', canvas, { clientX: 50, clientY: 50 });
+    expect(vp().panX).toBe(10);
+    expect(host.dataset.bpPan).toBeUndefined();
+    blocked = false;
+    press('pointermove', canvas, { clientX: 90, clientY: 90 });
+    expect(vp().panX).toBe(10);
+  });
+
+  it('releases the pointer capture when a pan ends', () => {
+    const captured = new Set<number>();
+    host.setPointerCapture = (id: number) => void captured.add(id);
+    host.hasPointerCapture = (id: number) => captured.has(id);
+    host.releasePointerCapture = (id: number) => void captured.delete(id);
+    press('pointerdown', canvas, { button: 1, clientX: 0, clientY: 0, pointerId: 7 });
+    expect(captured.has(7)).toBe(true);
+    press('pointerup', canvas, { button: 1, clientX: 0, clientY: 0, pointerId: 7 });
+    expect(captured.size).toBe(0);
+  });
+
   it('ends a pan when the window loses focus', () => {
     press('pointerdown', canvas, { button: 1, clientX: 0, clientY: 0 });
     window.dispatchEvent(new Event('blur'));
@@ -194,6 +225,12 @@ describe('Space', () => {
     const button = document.createElement('button');
     document.body.append(button);
     expect(key('keydown', button).defaultPrevented).toBe(false);
+  });
+
+  it('ignores the release of Space it never took', () => {
+    key('keydown', document.body, { ctrlKey: true });
+    key('keyup', document.body);
+    expect(host.dataset.bpPan).toBeUndefined();
   });
 
   it('ignores Space with a modifier, and while blocked', () => {

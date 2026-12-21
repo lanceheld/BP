@@ -67,6 +67,16 @@ test('scrolling over the canvas pans it, sideways with Shift', async ({ page }) 
   v = await settled(page);
   expect(v.panX).toBeCloseTo(-80, 0);
   expect(v.panY).toBeCloseTo(-120, 0);
+
+  // Shift turns a vertical wheel into a sideways pan (a mouse on Windows and Linux). Some browsers swap the deltas
+  // themselves; either way the pan is sideways only.
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, 50);
+  await page.keyboard.up('Shift');
+  await expect.poll(async () => (await stored(page)).panX).toBeLessThan(-80);
+  v = await settled(page);
+  expect(v.panX).toBeCloseTo(-130, 0);
+  expect(v.panY).toBeCloseTo(-120, 0);
 });
 
 test('Ctrl+scroll (and a pinch, which browsers send the same way) zooms at the cursor', async ({ page }) => {
@@ -171,4 +181,37 @@ test('the wheel does nothing while a dialog is open', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await running;
+  // The same wheel pans once the dialog is gone, so the one above reached the canvas's place and was refused.
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await stored(page)).panY).toBeLessThan(0);
+});
+
+test('the wheel does nothing while the app menu is open, which leaves the canvas reachable', async ({ page }) => {
+  const box = await canvasBox(page);
+  await page.getByTestId('app-menu-button').click();
+  await expect(page.getByTestId('app-menu-panel-root')).toBeVisible();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 120);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  expect(await stored(page)).toEqual({ zoom: 1, panX: 0, panY: 0 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('app-menu-panel-root')).toHaveCount(0);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await stored(page)).panY).toBeLessThan(0);
+});
+
+test('a wheel over the canvas closes an open context menu and moves nothing', async ({ page }) => {
+  const box = await canvasBox(page);
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  await expect(page.getByTestId('context-menu-panel-root')).toBeVisible();
+  await page.mouse.move(at.x - 200, at.y - 100); // off the menu (it opens to the right and below), on the canvas
+  await page.mouse.wheel(0, 120);
+  await expect(page.getByTestId('context-menu-panel-root')).toHaveCount(0);
+  expect(await stored(page)).toEqual({ zoom: 1, panX: 0, panY: 0 });
+  // The next wheel pans.
+  await page.mouse.wheel(0, 120);
+  await expect.poll(async () => (await stored(page)).panY).toBeLessThan(0);
 });
