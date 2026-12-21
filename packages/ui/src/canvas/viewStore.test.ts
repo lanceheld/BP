@@ -46,6 +46,13 @@ describe('createViewStore', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('resets to 100% with no pan, keeping the size', () => {
+    const store = createViewStore({ zoom: 3, panX: 9, panY: 9 });
+    store.setSize({ width: 800, height: 600 });
+    store.reset();
+    expect(store.getState()).toEqual({ viewport: DEFAULT_VIEWPORT, size: { width: 800, height: 600 } });
+  });
+
   it('starts at a given viewport', () => {
     expect(createViewStore({ zoom: 0.5, panX: 1, panY: 2 }).getState().viewport).toEqual({
       zoom: 0.5,

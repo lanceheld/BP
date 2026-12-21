@@ -25,7 +25,7 @@ function shownPage(doc: BpDocument) {
   return doc.pages[0];
 }
 
-/** Where keyboard and menu zooms are anchored: the canvas center, or the document origin before the canvas has a size. */
+/** Where keyboard and menu zooms are anchored: the canvas center, or its top-left corner before it has a size. */
 function anchor(view: ViewState) {
   return view.size === null ? { x: 0, y: 0 } : viewCenter(view.size);
 }
@@ -63,21 +63,27 @@ function visibleRoots(doc: BpDocument): NodeId[] {
   return (shownPage(doc)?.children ?? []).filter((id) => nodeVisible(doc, id));
 }
 
-/** Whether the shown page has anything visible for Zoom to Fit to fit. */
+/** Whether the shown page has anything visible for Zoom to Fit to fit. Stops at the first one: it runs on every edit. */
 export function hasVisibleContent(doc: BpDocument): boolean {
-  return visibleRoots(doc).length > 0;
+  return (shownPage(doc)?.children ?? []).some((id) => nodeVisible(doc, id));
 }
 
 /** Zoom to Fit: everything visible on the shown page, centered. `null` with nothing to fit or no canvas size yet. */
 export function zoomFit(view: ViewState, doc: BpDocument): Viewport | null {
-  const box = view.size === null ? null : unionBounds(doc, visibleRoots(doc));
-  return box === null || view.size === null ? null : fitRect(box, view.size);
+  if (view.size === null) {
+    return null;
+  }
+  const box = unionBounds(doc, visibleRoots(doc));
+  return box === null ? null : fitRect(box, view.size);
 }
 
 /** Zoom to Selection: the selected objects, centered. `null` with no selection, no bounds or no canvas size yet. */
 export function zoomSelection(view: ViewState, doc: BpDocument, ids: readonly NodeId[]): Viewport | null {
-  const box = view.size === null ? null : unionBounds(doc, ids);
-  return box === null || view.size === null ? null : fitRect(box, view.size);
+  if (view.size === null) {
+    return null;
+  }
+  const box = unionBounds(doc, ids);
+  return box === null ? null : fitRect(box, view.size);
 }
 
 /** The zoom as the app bar shows it: whole percents, and one decimal below 10% (`2.5%`, `6.3%`, `150%`). */

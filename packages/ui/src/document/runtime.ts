@@ -54,6 +54,9 @@ export interface DocumentRuntime {
 
 const MAX_LOGGED_STACK = 2000;
 
+/** The file commands that put another document in the window. Save, Save As and Revert keep the view. */
+const RESETS_VIEW: ReadonlySet<FileCommandId> = new Set<FileCommandId>(['file.new', 'file.open', 'file.close']);
+
 const COMMANDS: Readonly<Record<FileCommandId, (session: DocumentSession) => Promise<SessionResult>>> = {
   'file.new': (session) => session.newDocument(),
   'file.open': (session) => session.open(),
@@ -140,8 +143,13 @@ export function createDocumentRuntime(
             platform: platform.kind,
           }),
         });
-      } else if (id === 'file.close' && result.status === 'done') {
-        await platform.window.close(); // on the web, the blank document stays
+      } else if (result.status === 'done') {
+        if (RESETS_VIEW.has(id)) {
+          view.reset(); // another document: back to 100% (docs/ui/canvas-navigation.md section 1)
+        }
+        if (id === 'file.close') {
+          await platform.window.close(); // on the web, the blank document stays
+        }
       }
     } catch (error) {
       const text = error instanceof Error ? (error.stack ?? error.message) : String(error);

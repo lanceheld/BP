@@ -245,7 +245,7 @@ export const CANVAS_SELECTION_MENU: readonly MenuEntry[] = [
   labelled('file.export.selected', 'Export Selected…'),
 ];
 
-/** The canvas context menu with nothing selected. Every item is planned, so in slice 11d all of it is disabled. */
+/** The canvas context menu with nothing selected. All planned except the Zoom submenu, built in #14 slice 14a. */
 export const CANVAS_EMPTY_MENU: readonly MenuEntry[] = [
   cmd('edit.paste'),
   cmd('edit.selectAll'),

@@ -42,7 +42,7 @@ describe('zoomStep and zoomTo', () => {
     expect(zoomTo(at(3, 7, 9), 1).zoom).toBe(1);
   });
 
-  it('anchor at the document origin before the canvas has a size', () => {
+  it('anchor at the canvas’s top-left corner before the canvas has a size', () => {
     expect(zoomStep(at(1, 0, 0, null), 1)).toEqual({ zoom: 1.5, panX: 0, panY: 0 });
   });
 
@@ -63,6 +63,14 @@ describe('zoomFit', () => {
     expect((tl.x + br.x) / 2).toBeCloseTo(500, 9);
     expect(tl.y).toBeCloseTo(FIT_PADDING_PX, 9);
     expect(br.y).toBeCloseTo(600 - FIT_PADDING_PX, 9);
+  });
+
+  it('fits loose top-level objects too, not only artboards', () => {
+    const loose = createNode('rectangle', { id: 'r', strokes: [], transform: [1, 0, 0, 1, 900, 0] });
+    const doc = docWith(board('a', 0, 0, 100, 100), loose);
+    const v = zoomFit(at(1), doc)!;
+    expect(v.zoom).toBeCloseTo((1000 - 2 * FIT_PADDING_PX) / 1000, 12);
+    expect(documentToScreen(v, { x: 500, y: 50 }).x).toBeCloseTo(500, 9);
   });
 
   it('leaves out hidden objects', () => {

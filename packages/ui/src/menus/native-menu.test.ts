@@ -128,6 +128,29 @@ describe('connectNativeMenu', () => {
     expect(execCommand).not.toHaveBeenCalled();
   });
 
+  it('follows the zoom: Zoom In off at the highest zoom, Zoom Out at the lowest, and no resend in between (#14)', () => {
+    const { runtime, shows, find, click } = setup();
+    expect(find('view.zoomIn').enabled).toBe(true);
+    expect(find('view.zoomOut').enabled).toBe(true);
+    expect(find('view.zoomFit').enabled).toBe(false); // an empty page
+
+    runtime.view.setViewport({ zoom: 64, panX: 0, panY: 0 });
+    expect(find('view.zoomIn').enabled).toBe(false);
+    expect(find('view.zoomOut').enabled).toBe(true);
+    click('view.zoomOut'); // from the menu bar: through runCommand
+    expect(runtime.view.getState().viewport.zoom).toBe(48);
+    expect(find('view.zoomIn').enabled).toBe(true);
+
+    const count = shows.length;
+    runtime.view.setViewport({ zoom: 2, panX: 5, panY: 5 });
+    runtime.view.setViewport({ zoom: 3, panX: 0, panY: 0 });
+    expect(shows).toHaveLength(count); // no enablement changed
+
+    runtime.view.setViewport({ zoom: 0.025, panX: 0, panY: 0 });
+    expect(find('view.zoomOut').enabled).toBe(false);
+    expect(find('view.zoomIn').enabled).toBe(true);
+  });
+
   it('updates the three panel labels whenever the panel changes, by any route (shell-layout.md 11.8.4)', () => {
     const { runtime, shows, find, click } = setup();
     const labels = () => ['layers', 'assets', 'plugins'].map((id) => find(`view.panel.${id}`).label);

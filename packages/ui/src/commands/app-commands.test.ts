@@ -606,6 +606,19 @@ describe('zoom commands on a real runtime (#14, slice 14a)', () => {
     expect(runCommand('view.zoomOut', runtime)).toBe(false);
   });
 
+  it('are reset to 100% by New, Open and Close, and kept by Save', async () => {
+    const { runtime } = setup();
+    const zoomed = { zoom: 3, panX: 40, panY: -20 };
+    for (const id of ['file.new', 'file.open', 'file.close'] as const) {
+      runtime.view.setViewport(zoomed);
+      await runtime.run(id);
+      expect(zoom(runtime), id).toEqual({ zoom: 1, panX: 0, panY: 0 });
+    }
+    runtime.view.setViewport(zoomed);
+    await runtime.run('file.save');
+    expect(zoom(runtime)).toEqual(zoomed);
+  });
+
   it('do nothing while a dialog is open', () => {
     const { runtime } = setup();
     runtime.dialogs.showError(INTERNAL_ERROR);
