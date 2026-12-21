@@ -161,9 +161,14 @@ test('the wheel does nothing while a dialog is open', async ({ page }) => {
     },
     artboard('board', 0, 0, 100, 100),
   );
-  void page.evaluate(() => window.__bpTest!.document.run('file.new'));
-  await expect(page.getByRole('alertdialog', { name: 'Save your changes?' })).toBeVisible();
+  // Not awaited in the page: `run` waits for the prompt. Esc below cancels it, and then it resolves.
+  const running = page.evaluate(() => window.__bpTest!.document.run('file.new'));
+  const dialog = page.getByRole('alertdialog', { name: 'Save your changes?' });
+  await expect(dialog).toBeVisible();
   await page.mouse.move(box.x + 300, box.y + 300);
   await page.mouse.wheel(0, 120);
   expect(await stored(page)).toEqual({ zoom: 1, panX: 0, panY: 0 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await running;
 });
