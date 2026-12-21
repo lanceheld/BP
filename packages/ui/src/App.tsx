@@ -9,6 +9,7 @@ import { connectCanvasNavigation } from './canvas/navigation';
 import type { CanvasHandle } from './canvas/CanvasView';
 import { AppMenu } from './menus/AppMenu';
 import { CanvasContextMenu } from './menus/CanvasContextMenu';
+import { ZoomMenu } from './menus/ZoomMenu';
 import { connectNativeMenu } from './menus/native-menu';
 import { createDocumentRuntime } from './document/runtime';
 import { windowTitle } from './document/window-title';
@@ -73,7 +74,11 @@ function DocumentApp(canvas: CanvasProps) {
   const onContextMenuOpenChange = useCallback((open: boolean) => {
     contextMenuOpen.current = open;
   }, []);
-  const isMenuOpen = useCallback(() => appMenuOpen.current || contextMenuOpen.current, []);
+  const zoomMenuOpen = useRef(false);
+  const onZoomMenuOpenChange = useCallback((open: boolean) => {
+    zoomMenuOpen.current = open;
+  }, []);
+  const isMenuOpen = useCallback(() => appMenuOpen.current || contextMenuOpen.current || zoomMenuOpen.current, []);
   const canvasHandle = useRef<CanvasHandle>(null);
 
   // Set in the `e2e` mode once the keymap hooks load (ADR 0020 §7).
@@ -150,6 +155,7 @@ function DocumentApp(canvas: CanvasProps) {
         edited={state.edited}
         leftPanel={runtime.leftPanel}
         view={runtime.view}
+        zoomMenu={<ZoomMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onZoomMenuOpenChange} />}
         menu={showMenu && <AppMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onMenuOpenChange} />}
       >
         <DocumentCanvas {...canvas} runtime={runtime} handleRef={canvasHandle} />

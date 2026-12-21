@@ -19,6 +19,7 @@ const CLEAN: CommandState = {
   canZoomIn: true,
   canZoomOut: true,
   hasContent: false,
+  zoom: 1,
 };
 
 /** [command, macOS key, Windows and Linux key]. Mod is Cmd on macOS and Ctrl elsewhere. */

@@ -77,7 +77,11 @@ export interface MenuPopupOptions {
   /** The root panel's `aria-label`. */
   label: string;
   /** `${testId}-panel-root`, `${testId}-item-edit.delete`. */
-  testId: 'app-menu' | 'context-menu';
+  testId: 'app-menu' | 'context-menu' | 'zoom-menu';
+  /** The root panel's `data-testid`, where it isn't `${testId}-panel-root`. */
+  rootTestId?: string;
+  /** The role of a row that has a check: `menuitemcheckbox` (default), or `menuitemradio` for a choice of one. */
+  checkRole?: 'menuitemcheckbox' | 'menuitemradio';
   /** Where focus goes when the menu closes by itself, and before a command runs. */
   focusTarget(reason: 'dismiss' | 'command', openedBy: MenuOpener): HTMLElement | null;
   /** A press here isn't outside the menu: the hamburger's button. */
@@ -586,6 +590,8 @@ export function useMenuPopup(options: MenuPopupOptions): MenuPopup {
             panel={panel}
             domId={panelDomId(panel.id)}
             testId={testId}
+            rootTestId={options.rootTestId}
+            checkRole={options.checkRole ?? 'menuitemcheckbox'}
             os={os}
             desktop={desktop}
             active={active}
@@ -632,6 +638,8 @@ interface MenuPanelProps {
   panel: PanelModel;
   domId: string;
   testId: string;
+  rootTestId: string | undefined;
+  checkRole: 'menuitemcheckbox' | 'menuitemradio';
   os: OsId;
   desktop: boolean;
   active: { depth: number; key: string } | null;
@@ -653,7 +661,8 @@ interface MenuPanelProps {
 
 /** One panel: the root or an open submenu. */
 function MenuPanel(props: MenuPanelProps) {
-  const { panel, domId, testId, os, desktop, active, openPath, panelEls, rowEls, placeRoot } = props;
+  const { panel, domId, testId, rootTestId, checkRole, os, desktop, active, openPath, panelEls, rowEls, placeRoot } =
+    props;
   const ref = useRef<HTMLDivElement>(null);
   const checkable = panel.items.some((node) => node.kind === 'item' && node.checked !== null);
 
@@ -696,7 +705,7 @@ function MenuPanel(props: MenuPanelProps) {
       className="bp-menu-panel"
       data-bp-menu-panel=""
       data-checkable={checkable ? 'true' : undefined}
-      data-testid={`${testId}-panel-${panel.id}`}
+      data-testid={panel.id === ROOT && rootTestId !== undefined ? rootTestId : `${testId}-panel-${panel.id}`}
       onKeyDown={(event) => props.onKeyDown(event, panel)}
       // Our menu, not text: no browser menu on a right-click here (docs/ui/context-menus.md section 6).
       onContextMenu={(event) => event.preventDefault()}
@@ -725,7 +734,7 @@ function MenuPanel(props: MenuPanelProps) {
                 rowEls.current.set(node.id, element);
               }
             }}
-            role={checked === null ? 'menuitem' : 'menuitemcheckbox'}
+            role={checked === null ? 'menuitem' : checkRole}
             tabIndex={isActive ? 0 : -1}
             aria-disabled={disabled ? 'true' : undefined}
             aria-checked={checked ?? undefined}

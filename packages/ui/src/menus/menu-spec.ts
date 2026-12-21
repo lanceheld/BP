@@ -18,7 +18,7 @@ import type { OsId } from '../shell/platform';
  * replaces the command's own, only where that depends on the parent menu ("Selected…" outside Export ▸; ADR 0019 §1).
  */
 export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
-  | { kind: 'command'; id: AppCommandId; label?: PerOs<string> }
+  | { kind: 'command'; id: AppCommandId; label?: PerOs<string>; radio?: true }
   | { kind: 'submenu'; id: string; label: PerOs<string>; items: readonly MenuEntry[] }
   | { kind: 'separator' }
   | { kind: 'system'; role: SystemRole }
@@ -33,6 +33,8 @@ const cmd = (id: AppCommandId, os?: 'mac' | 'other', host?: 'desktop'): MenuEntr
   ...(os && { os }),
   ...(host && { host }),
 });
+/** A row that shows the command's check (a preset level in the zoom dropdown). */
+const radio = (id: AppCommandId): MenuEntry => ({ kind: 'command', id, radio: true });
 const sys = (role: SystemRole): MenuEntry => ({ kind: 'system', role, os: 'mac' });
 const sep: MenuEntry = { kind: 'separator' };
 const sub = (id: string, label: PerOs<string>, items: readonly MenuEntry[], os?: 'mac' | 'other'): MenuEntry => ({
@@ -263,6 +265,21 @@ export const CANVAS_EMPTY_MENU: readonly MenuEntry[] = [
   ]),
 ];
 
+/** The zoom dropdown on the app bar's readout (docs/ui/canvas-navigation.md section 6): one panel, no submenus. */
+export const ZOOM_MENU: readonly MenuEntry[] = [
+  cmd('view.zoomIn'),
+  cmd('view.zoomOut'),
+  sep,
+  cmd('view.zoomFit'),
+  cmd('view.zoomSelection'),
+  sep,
+  radio('view.zoom25'),
+  radio('view.zoom50'),
+  radio('view.zoom100'),
+  radio('view.zoom200'),
+  radio('view.zoom400'),
+];
+
 /** Separators at an end of a list, or next to another, are dropped. */
 function tidy(nodes: MenuNode[]): MenuNode[] {
   const out: MenuNode[] = [];
@@ -319,7 +336,7 @@ export function resolveMenu(
                 : entry.label[group],
           keys: shortcutFor(entry.id, os),
           enabled: isEnabled(entry.id, state),
-          checked: !isPlanned(command) && command.checked ? command.checked(state) : null,
+          checked: entry.radio === true && !isPlanned(command) && command.checked ? command.checked(state) : null,
         });
         break;
       }

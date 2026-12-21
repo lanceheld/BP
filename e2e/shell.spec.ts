@@ -137,11 +137,10 @@ test.describe('workspace shell', () => {
     await expect(share).toHaveAttribute('aria-selected', 'false');
   });
 
-  test('zoom, preview and mobile preview are inert but focusable', async ({ page }) => {
+  test('preview and mobile preview are inert but focusable; the zoom readout is a menu button', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
     for (const [id, name] of [
-      ['zoom-readout', 'Zoom, 100%'],
       ['preview-button', 'Preview'],
       ['mobile-preview-button', 'Preview on device'],
     ] as const) {
@@ -155,6 +154,12 @@ test.describe('workspace shell', () => {
       await page.keyboard.press('Enter');
       await page.keyboard.press('Space');
     }
+    // Since #14 slice 14c the readout is the zoom dropdown's button, not inert.
+    const readout = page.getByTestId('zoom-readout');
+    await expect(readout).toHaveAccessibleName('Zoom, 100%');
+    await expect(readout).not.toHaveAttribute('aria-disabled', /.*/);
+    await expect(readout).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(readout).toHaveAttribute('aria-expanded', 'false');
     // Nothing changed: still Design, no new UI, no errors.
     await expect(page.getByTestId('mode-tab-design')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('zoom-readout')).toHaveText('100%');

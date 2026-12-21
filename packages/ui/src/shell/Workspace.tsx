@@ -36,6 +36,8 @@ export interface WorkspaceProps {
   leftPanel?: LeftPanelStore;
   /** The canvas's pan and zoom, which the zoom readout shows (the runtime's). Read on the first render only. */
   view?: ViewStore;
+  /** The zoom readout as the zoom dropdown's button (the runtime's). Without it, the readout is inert. */
+  zoomMenu?: ReactNode;
 }
 
 const PANEL_ICONS: Record<PanelId, IconId> = {
@@ -69,6 +71,7 @@ export function Workspace({
   menu,
   leftPanel,
   view,
+  zoomMenu,
 }: WorkspaceProps) {
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
@@ -173,16 +176,18 @@ export function Workspace({
         </div>
         <DocumentTitle name={documentName} edited={edited} os={os} />
         <div className="bp-app-bar-actions">
-          <button
-            type="button"
-            aria-label={`Zoom, ${zoom}`}
-            aria-disabled="true"
-            className="bp-app-bar-button bp-zoom-readout"
-            data-testid="zoom-readout"
-          >
-            <span>{zoom}</span>
-            <Icon id="chevron-down" size="sm" />
-          </button>
+          {zoomMenu ?? (
+            <button
+              type="button"
+              aria-label={`Zoom, ${zoom}`}
+              aria-disabled="true"
+              className="bp-app-bar-button bp-zoom-readout"
+              data-testid="zoom-readout"
+            >
+              <span>{zoom}</span>
+              <Icon id="chevron-down" size="sm" />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Preview"
