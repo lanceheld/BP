@@ -24,7 +24,8 @@ const COMMANDS = [
   'view.zoom400',
 ];
 const PRESETS = ['view.zoom25', 'view.zoom50', 'view.zoom100', 'view.zoom200', 'view.zoom400'];
-const button = () => screen.getByTestId('zoom-readout');
+const button = () => screen.getByTestId('zoom-menu-button');
+const field = () => screen.getByTestId<HTMLInputElement>('zoom-readout-input');
 const panel = () => screen.getByTestId('zoom-menu-panel');
 const row = (command: string) => screen.getByTestId(`zoom-menu-item-${command}`);
 const key = (element: Element, k: string, init: KeyboardEventInit = {}) =>
@@ -88,10 +89,10 @@ describe('the readout button', () => {
     expect(button().getAttribute('aria-expanded')).toBe('false');
     expect(button().hasAttribute('aria-controls')).toBe(false);
     expect(button().hasAttribute('aria-disabled')).toBe(false);
-    expect(button().getAttribute('aria-label')).toBe('Zoom, 100%');
+    expect(button().getAttribute('aria-label')).toBe('Zoom menu, 100%');
     act(() => runtime.view.setViewport({ zoom: 2 / 3, panX: 0, panY: 0 }));
-    expect(button().textContent).toBe('67%');
-    expect(button().getAttribute('aria-label')).toBe('Zoom, 67%');
+    expect(field().value).toBe('67%');
+    expect(button().getAttribute('aria-label')).toBe('Zoom menu, 67%');
     expect(button().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 
@@ -238,7 +239,7 @@ describe('choosing a row', () => {
     expect(zoom()).toBe(2);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('main'));
-    expect(button().textContent).toBe('200%');
+    expect(field().value).toBe('200%');
   });
 
   it('by keyboard, runs the command and leaves focus on the button', () => {
@@ -249,7 +250,7 @@ describe('choosing a row', () => {
     expect(zoom()).toBe(1.5);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(button());
-    expect(button().getAttribute('aria-label')).toBe('Zoom, 150%');
+    expect(button().getAttribute('aria-label')).toBe('Zoom menu, 150%');
   });
 
   it('press, drag and release on another row runs that row', () => {

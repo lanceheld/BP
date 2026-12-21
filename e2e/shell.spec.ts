@@ -20,6 +20,8 @@ test.describe('workspace shell', () => {
       'mode-tab-share',
       'doc-title',
       'zoom-readout',
+      'zoom-readout-input',
+      'zoom-menu-button',
       'preview-button',
       'mobile-preview-button',
       'toolbar',
@@ -44,7 +46,7 @@ test.describe('workspace shell', () => {
     await expect(page.getByRole('complementary', { name: 'Panels' })).toHaveCount(0);
 
     await expect(page.getByTestId('doc-title')).toHaveText('Untitled');
-    await expect(page.getByTestId('zoom-readout')).toHaveText('100%');
+    await expect(page.getByTestId('zoom-readout-input')).toHaveValue('100%');
     await expect(page.getByTestId('inspector-empty')).toBeVisible();
     await expect(page.getByTestId('inspector-empty')).toContainText('No selection');
 
@@ -154,15 +156,15 @@ test.describe('workspace shell', () => {
       await page.keyboard.press('Enter');
       await page.keyboard.press('Space');
     }
-    // Since #14 slice 14c the readout is the zoom dropdown's button, not inert.
-    const readout = page.getByTestId('zoom-readout');
-    await expect(readout).toHaveAccessibleName('Zoom, 100%');
-    await expect(readout).not.toHaveAttribute('aria-disabled', /.*/);
-    await expect(readout).toHaveAttribute('aria-haspopup', 'menu');
-    await expect(readout).toHaveAttribute('aria-expanded', 'false');
+    // Since #14 slice 14c the readout's button opens the zoom dropdown, not inert.
+    const zoomButton = page.getByTestId('zoom-menu-button');
+    await expect(zoomButton).toHaveAccessibleName('Zoom menu, 100%');
+    await expect(zoomButton).not.toHaveAttribute('aria-disabled', /.*/);
+    await expect(zoomButton).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(zoomButton).toHaveAttribute('aria-expanded', 'false');
     // Nothing changed: still Design, no new UI, no errors.
     await expect(page.getByTestId('mode-tab-design')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('zoom-readout')).toHaveText('100%');
+    await expect(page.getByTestId('zoom-readout-input')).toHaveValue('100%');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(errors).toEqual([]);
   });

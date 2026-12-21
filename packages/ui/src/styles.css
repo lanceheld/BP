@@ -217,14 +217,45 @@ body {
 }
 
 .bp-zoom-readout {
-  box-sizing: border-box;
+  display: flex;
   width: var(--bp-size-zoom-readout-width);
-  justify-content: flex-end;
-  gap: var(--bp-space-2);
-  padding: 0 var(--bp-space-3);
+  height: var(--bp-size-control-height);
 }
 
-.bp-zoom-readout[aria-expanded='true'] {
+.bp-zoom-input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--bp-space-2);
+  border: 0;
+  border-radius: var(--bp-radius-md) 0 0 var(--bp-radius-md);
+  background: transparent;
+  color: var(--bp-color-text-primary);
+  font: var(--bp-font-weight-regular) var(--bp-font-size-app-bar) / var(--bp-line-height-app-bar) var(--bp-font-family);
+  text-align: right;
+  cursor: text;
+}
+
+.bp-zoom-input:hover {
+  background: var(--bp-color-chrome-hover);
+}
+
+/* A text field shows its ring after a click as after Tab. */
+.bp-zoom-input:focus {
+  background: var(--bp-color-chrome-raised);
+  outline: var(--bp-focus-ring);
+  outline-offset: var(--bp-focus-ring-offset-inset);
+}
+
+.bp-zoom-menu-button {
+  flex: none;
+  width: var(--bp-space-6);
+  border-radius: 0 var(--bp-radius-md) var(--bp-radius-md) 0;
+}
+
+.bp-zoom-menu-button[aria-expanded='true'] {
   background: var(--bp-color-chrome-pressed);
 }
 

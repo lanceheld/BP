@@ -2,7 +2,17 @@ import { createDocument, createNode, type BpDocument, type Node } from '@bp/mode
 import { documentToScreen, FIT_PADDING_PX, MAX_ZOOM, MIN_ZOOM } from '@bp/render';
 import { describe, expect, it } from 'vitest';
 import type { ViewState } from './viewStore';
-import { canZoomIn, canZoomOut, formatZoom, hasVisibleContent, zoomFit, zoomSelection, zoomStep, zoomTo } from './zoom';
+import {
+  canZoomIn,
+  canZoomOut,
+  formatZoom,
+  hasVisibleContent,
+  parseZoom,
+  zoomFit,
+  zoomSelection,
+  zoomStep,
+  zoomTo,
+} from './zoom';
 
 const SIZE = { width: 1000, height: 600 };
 const at = (zoom: number, panX = 0, panY = 0, size: ViewState['size'] = SIZE): ViewState => ({
@@ -122,5 +132,55 @@ describe('formatZoom', () => {
     [64, '6400%'],
   ])('%s shows as %s', (zoom, text) => {
     expect(formatZoom(zoom)).toBe(text);
+  });
+});
+
+describe('parseZoom (canvas-navigation.md section 6b)', () => {
+  it.each([
+    ['150', 1.5],
+    ['150%', 1.5],
+    ['150 %', 1.5],
+    ['  150 %  ', 1.5],
+    ['33.5', 0.335],
+    ['33,5', 0.335],
+    ['33,25%', 0.3325],
+    ['.5', 0.005],
+    [',5', 0.005],
+    ['33.', 0.33],
+    ['007', 0.07],
+    ['1600', 16],
+  ])('accepts %j', (text, zoom) => {
+    expect(parseZoom(text)).toBeCloseTo(zoom, 12);
+  });
+
+  it.each([
+    '',
+    '   ',
+    '%',
+    'abc',
+    '-5',
+    '+5',
+    '0',
+    '0%',
+    '0.0',
+    '0,00',
+    '1e3',
+    '%50',
+    '50%%',
+    '1,600',
+    '33,',
+    '.',
+    '1.2.3',
+    '1 000',
+    '1.600,5',
+    'Infinity',
+    '0x10',
+  ])('rejects %j', (text) => {
+    expect(parseZoom(text)).toBeNull();
+  });
+
+  it('leaves clamping to applying: 1 gives 2.5% and 9999 gives 6400%', () => {
+    expect(zoomTo(at(1), parseZoom('1')!).zoom).toBe(MIN_ZOOM);
+    expect(zoomTo(at(1), parseZoom('9999')!).zoom).toBe(MAX_ZOOM);
   });
 });

@@ -44,7 +44,8 @@ async function setup(page: Page, os: Os): Promise<void> {
 
 const drawn = (page: Page): Promise<Viewport> => hooks(page, (h) => h.viewport());
 const stored = (page: Page) => hooks(page, (h) => h.document.view());
-const readout = (page: Page) => page.getByTestId('zoom-readout');
+const field = (page: Page) => page.getByTestId('zoom-readout-input');
+const menuButton = (page: Page) => page.getByTestId('zoom-menu-button');
 
 /** Presses `keys` with the canvas focused, then waits for the frame. */
 async function press(page: Page, keys: Keys, os: Os): Promise<void> {
@@ -58,8 +59,8 @@ async function expectZoom(page: Page, zoom: number, text: string): Promise<Viewp
   const view = await stored(page);
   const v = await drawn(page);
   expect({ zoom: view.zoom, panX: view.panX, panY: view.panY }).toEqual(v);
-  await expect(readout(page)).toHaveText(text);
-  await expect(readout(page)).toHaveAccessibleName(`Zoom, ${text}`);
+  await expect(field(page)).toHaveValue(text);
+  await expect(menuButton(page)).toHaveAccessibleName(`Zoom menu, ${text}`);
   return v;
 }
 

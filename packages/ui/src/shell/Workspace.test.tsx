@@ -23,6 +23,8 @@ const TEST_IDS = [
   'mode-tab-share',
   'doc-title',
   'zoom-readout',
+  'zoom-readout-input',
+  'zoom-menu-button',
   'preview-button',
   'mobile-preview-button',
   'toolbar',
@@ -70,7 +72,7 @@ describe('Workspace', () => {
     render(<Workspace />);
     expect(screen.getByTestId('doc-title').textContent).toBe('Untitled');
     expect(screen.getByTestId('doc-title').getAttribute('aria-label')).toBe('Document name');
-    expect(screen.getByTestId('zoom-readout').textContent).toBe('100%');
+    expect(screen.getByTestId<HTMLInputElement>('zoom-readout-input').value).toBe('100%');
   });
 
   describe('document name', () => {
@@ -151,7 +153,7 @@ describe('Workspace', () => {
   it('renders an aria-hidden svg icon in each wired button and keeps the names', () => {
     render(<Workspace />);
     const wired: [string, string, string][] = [
-      ['zoom-readout', 'chevron-down', 'Zoom, 100%'],
+      ['zoom-menu-button', 'chevron-down', 'Zoom menu, 100%'],
       ['preview-button', 'cmd-preview', 'Preview'],
       ['mobile-preview-button', 'cmd-preview-device', 'Preview on device'],
       ['panel-toggle-assets', 'panel-assets', 'Assets'],
@@ -177,7 +179,7 @@ describe('Workspace', () => {
   it('keeps the zoom, preview and device preview buttons inert', () => {
     render(<Workspace />);
     const buttons: [string, string][] = [
-      ['zoom-readout', 'Zoom, 100%'],
+      ['zoom-menu-button', 'Zoom menu, 100%'],
       ['preview-button', 'Preview'],
       ['mobile-preview-button', 'Preview on device'],
     ];
@@ -189,20 +191,26 @@ describe('Workspace', () => {
       fireEvent.click(button);
     }
     expect(selected()).toEqual(['Design']);
-    expect(screen.getByTestId('zoom-readout').textContent).toBe('100%');
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Zoom' });
+    expect(field).toBe(screen.getByTestId('zoom-readout-input'));
+    expect(field.readOnly).toBe(true);
+    expect(field.getAttribute('aria-disabled')).toBe('true');
+    expect(field.value).toBe('100%');
   });
 
   it('shows the live zoom in the readout and its name (#14; canvas-navigation.md section 3)', () => {
     const view = createViewStore();
     render(<Workspace view={view} />);
-    const readout = screen.getByTestId('zoom-readout');
+    const field = screen.getByTestId<HTMLInputElement>('zoom-readout-input');
+    const button = screen.getByTestId('zoom-menu-button');
     act(() => view.setViewport({ zoom: 2 / 3, panX: 0, panY: 0 }));
-    expect(readout.textContent).toBe('67%');
-    expect(readout.getAttribute('aria-label')).toBe('Zoom, 67%');
+    expect(field.value).toBe('67%');
+    expect(button.getAttribute('aria-label')).toBe('Zoom menu, 67%');
     act(() => view.setViewport({ zoom: 0.025, panX: 0, panY: 0 }));
-    expect(readout.textContent).toBe('2.5%');
-    expect(readout.getAttribute('aria-label')).toBe('Zoom, 2.5%');
-    expect(readout.getAttribute('aria-disabled')).toBe('true');
+    expect(field.value).toBe('2.5%');
+    expect(button.getAttribute('aria-label')).toBe('Zoom menu, 2.5%');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(field.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('shows the empty inspector state', () => {

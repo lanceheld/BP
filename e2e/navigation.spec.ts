@@ -95,7 +95,7 @@ test('Ctrl+scroll (and a pinch, which browsers send the same way) zooms at the c
   const after = docAt(v, cursor);
   expect(after.x).toBeCloseTo(before.x, 6);
   expect(after.y).toBeCloseTo(before.y, 6);
-  await expect(page.getByTestId('zoom-readout')).toHaveText('128%');
+  await expect(page.getByTestId('zoom-readout-input')).toHaveValue('128%');
 
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, 100);
@@ -103,7 +103,7 @@ test('Ctrl+scroll (and a pinch, which browsers send the same way) zooms at the c
   await expect.poll(async () => (await stored(page)).zoom).toBeLessThan(1.01);
   v = await settled(page);
   expect(v.zoom).toBeCloseTo(1, 6);
-  await expect(page.getByTestId('zoom-readout')).toHaveText('100%');
+  await expect(page.getByTestId('zoom-readout-input')).toHaveValue('100%');
 });
 
 test('Space-drag pans, with the hand cursors, and letting go of Space ends it (#12 modifier drags)', async ({

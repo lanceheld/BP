@@ -92,37 +92,37 @@ The panel buttons keep their names, `title` and test ids; only the aria-hidden g
 
 ### 2.4 Common UI glyphs (16px)
 
-| id              | Accessible label (when standalone) | Drawing                                                                          | In shell                                                                       |
-| --------------- | ---------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `chevron-down`  | Expand                             | V shape, 8px wide, 4px tall.                                                     | yes: replaces `<span class="bp-zoom-caret">` in `zoom-readout` (Workspace.tsx) |
-| `chevron-up`    | Collapse                           | Inverted V.                                                                      | no                                                                             |
-| `chevron-right` | Expand                             | Right-pointing `>`.                                                              | yes: submenu arrow in the in-app menu (`AppMenu.tsx`)                          |
-| `chevron-left`  | Collapse                           | Left-pointing `<`.                                                               | no                                                                             |
-| `close`         | Close                              | Two crossing diagonal strokes, 10px square.                                      | no                                                                             |
-| `add`           | Add                                | Plus: one horizontal and one vertical stroke, 10px.                              | no                                                                             |
-| `remove`        | Remove                             | Single horizontal stroke, 10px.                                                  | no                                                                             |
-| `more`          | More                               | Three small filled dots in a row (horizontal ellipsis).                          | no                                                                             |
-| `lock`          | Lock                               | Padlock: rounded body with an arched shackle, closed.                            | no                                                                             |
-| `unlock`        | Unlock                             | `lock` with the shackle open on one side.                                        | no                                                                             |
-| `eye`           | Show                               | Almond-shaped outline with a circle in the middle.                               | no                                                                             |
-| `eye-off`       | Hide                               | `eye` crossed by a diagonal stroke.                                              | no                                                                             |
-| `search`        | Search                             | Circle outline with a short diagonal handle (smaller than `tool-zoom`, no plus). | no                                                                             |
-| `check`         | Selected                           | Short tick: down-right then up-right.                                            | no                                                                             |
-| `trash`         | Delete                             | Bin with a lid line and a small handle on top, two vertical lines in the body.   | no                                                                             |
+| id              | Accessible label (when standalone) | Drawing                                                                          | In shell                                                               |
+| --------------- | ---------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `chevron-down`  | Expand                             | V shape, 8px wide, 4px tall.                                                     | yes: the caret button `zoom-menu-button` (ZoomMenu.tsx, Workspace.tsx) |
+| `chevron-up`    | Collapse                           | Inverted V.                                                                      | no                                                                     |
+| `chevron-right` | Expand                             | Right-pointing `>`.                                                              | yes: submenu arrow in the in-app menu (`AppMenu.tsx`)                  |
+| `chevron-left`  | Collapse                           | Left-pointing `<`.                                                               | no                                                                     |
+| `close`         | Close                              | Two crossing diagonal strokes, 10px square.                                      | no                                                                     |
+| `add`           | Add                                | Plus: one horizontal and one vertical stroke, 10px.                              | no                                                                     |
+| `remove`        | Remove                             | Single horizontal stroke, 10px.                                                  | no                                                                     |
+| `more`          | More                               | Three small filled dots in a row (horizontal ellipsis).                          | no                                                                     |
+| `lock`          | Lock                               | Padlock: rounded body with an arched shackle, closed.                            | no                                                                     |
+| `unlock`        | Unlock                             | `lock` with the shackle open on one side.                                        | no                                                                     |
+| `eye`           | Show                               | Almond-shaped outline with a circle in the middle.                               | no                                                                     |
+| `eye-off`       | Hide                               | `eye` crossed by a diagonal stroke.                                              | no                                                                     |
+| `search`        | Search                             | Circle outline with a short diagonal handle (smaller than `tool-zoom`, no plus). | no                                                                     |
+| `check`         | Selected                           | Short tick: down-right then up-right.                                            | no                                                                     |
+| `trash`         | Delete                             | Bin with a lid line and a small handle on top, two vertical lines in the body.   | no                                                                     |
 
 16px glyphs are the 24px drawings scaled in CSS; keep them to three strokes or fewer (except `trash`) so they stay legible at 1px stroke weight. `Show`/`Hide` and `Lock`/`Unlock` are standalone defaults; in context the owning button uses the action label (for example `Hide layer`, see section 3).
 
 ### 2.5 Summary of what the shell uses now
 
-| Icon id              | Replaces                            | Where                                  |
-| -------------------- | ----------------------------------- | -------------------------------------- |
-| `cmd-preview`        | `.bp-shape-play` span               | `preview-button`, Workspace.tsx        |
-| `cmd-preview-device` | `.bp-shape-phone` span              | `mobile-preview-button`, Workspace.tsx |
-| `cmd-menu`           | (new, Windows/Linux only)           | `app-menu-button`, Workspace.tsx       |
-| `chevron-down`       | `.bp-zoom-caret` span               | `zoom-readout`, Workspace.tsx          |
-| `panel-assets`       | letter `A` (`PANEL_GLYPHS.assets`)  | `panel-toggle-assets`, Workspace.tsx   |
-| `panel-layers`       | letter `L` (`PANEL_GLYPHS.layers`)  | `panel-toggle-layers`, Workspace.tsx   |
-| `panel-plugins`      | letter `P` (`PANEL_GLYPHS.plugins`) | `panel-toggle-plugins`, Workspace.tsx  |
+| Icon id              | Replaces                            | Where                                           |
+| -------------------- | ----------------------------------- | ----------------------------------------------- |
+| `cmd-preview`        | `.bp-shape-play` span               | `preview-button`, Workspace.tsx                 |
+| `cmd-preview-device` | `.bp-shape-phone` span              | `mobile-preview-button`, Workspace.tsx          |
+| `cmd-menu`           | (new, Windows/Linux only)           | `app-menu-button`, Workspace.tsx                |
+| `chevron-down`       | `.bp-zoom-caret` span               | `zoom-menu-button`, ZoomMenu.tsx, Workspace.tsx |
+| `panel-assets`       | letter `A` (`PANEL_GLYPHS.assets`)  | `panel-toggle-assets`, Workspace.tsx            |
+| `panel-layers`       | letter `L` (`PANEL_GLYPHS.layers`)  | `panel-toggle-layers`, Workspace.tsx            |
+| `panel-plugins`      | letter `P` (`PANEL_GLYPHS.plugins`) | `panel-toggle-plugins`, Workspace.tsx           |
 
 The now-unused CSS rules (`.bp-shape-play`, `.bp-shape-phone`, `.bp-zoom-caret`, `.bp-panel-toggle-visual` letter styling) are removed in the same PR. Mode tabs stay text only.
 

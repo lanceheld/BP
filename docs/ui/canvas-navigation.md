@@ -1,6 +1,6 @@
 # Canvas navigation, issue #14
 
-Look and interaction spec for moving around the canvas: the zoom commands, the zoom readout, pointer panning and zooming, the zoom dropdown and the Zoom tool. Written in our own words. **Slice 14a** (sections 1 to 4) built the view state, the zoom commands and the live readout; **slice 14b** (section 5) the pointer navigation. **Slice 14c** (section 6) the zoom dropdown. The later slices are listed in section 7.
+Look and interaction spec for moving around the canvas: the zoom commands, the zoom readout, pointer panning and zooming, the zoom dropdown and the Zoom tool. Written in our own words. **Slice 14a** (sections 1 to 4) built the view state, the zoom commands and the live readout; **slice 14b** (section 5) the pointer navigation. **Slice 14c** (section 6) the zoom dropdown, and **slice 14e** (sections 6b and 6c) typing a zoom into the readout. The later slices are listed in section 7.
 
 We have no XD captures. The zoom steps, the fit padding, the readout's number format and where keyboard zooms are anchored are **judgment, not measured**, and listed for Lance's side-by-side check in section 8. The keys are the keymap's ([ADR 0020](../adr/0020-keymap.md)).
 
@@ -33,7 +33,7 @@ All six are off while a dialog is open, as every command is. The keys are skippe
 ## 3. The zoom readout
 
 - The app bar's readout (shell-layout.md section 1) shows the live zoom: whole percents (`100%`, `67%`, `6400%`), and one decimal below 10% (`8.3%`, `2.5%`), with trailing zeros dropped (`5%`).
-- Its accessible name follows it: `Zoom, 67%`.
+- Its accessible name follows it: `Zoom, 67%`. (Superseded by section 6b since slice 14e: the field is named `Zoom` and the caret button `Zoom menu, 67%`.)
 - Slice 14a left it **inert** (`aria-disabled="true"`, nothing on activation). Slice 14c makes it the zoom dropdown's button (section 6), and widens its box to 76px (`--bp-size-zoom-readout-width`): four-digit zooms (`1200%` to `6400%`) are about 39px wide in Source Sans 3 at 14px, which ran about 3px into the left padding at 72px.
 - A zoom from the keyboard isn't announced to screen readers (only the readout's name changes). Slice 14c decides this in section 6 (no live region).
 
@@ -87,7 +87,7 @@ The readout becomes a **menu button**: it opens a menu of the zoom commands and 
 - The panel: left edge on the button's left edge, top edge at the bottom of the app bar (`--bp-size-app-bar-height`), no gap, width at least `--bp-size-menu-min-width` (so it is wider than the 76px button, and runs to the right of it). If it would pass the right window edge it moves left to stay `--bp-space-3` inside. Z-index, surface, shadow and no animation as app-menu.md section 2.
 - **Token:** `--bp-size-zoom-readout-width` changes from 72px to 76px. The 76px fits `1200%` to `6400%` in 14px text plus the 16px caret. No other new token.
 
-**Editable readout: not in this slice.** XD's readout is, as far as we know, a field where one types a percentage. Typing needs an input mode (select all on click, Enter applies, Escape reverts, bad input reverts, clamp to 2.5% to 6400%, anchored at the center), its own focus and key rules, and a different ARIA role (a combobox). It is **slice 14e**, a follow-up; in 14c the readout is a plain button. When 14e lands, a click on the number edits it and a click on the caret opens this menu.
+**Editable readout:** slice 14c's readout is one plain button. Slice 14e (section 6b) splits it into a text field and a caret button. From then on, what this section and 6a say about "the button" (menu behavior, keys, focus, ARIA) applies to the caret button, and section 6b says where the two differ.
 
 **Pointer:**
 
@@ -113,7 +113,7 @@ The readout becomes a **menu button**: it opens a menu of the zoom commands and 
 
 **ARIA:**
 
-- Button (the existing `data-testid="zoom-readout"`): `aria-haspopup="menu"`, `aria-expanded="true|false"`, `aria-controls` the panel's id when open. Its name stays `Zoom, {percent}` (section 3). The visible caret is `aria-hidden`.
+- Button (the existing `data-testid="zoom-readout"`): `aria-haspopup="menu"`, `aria-expanded="true|false"`, `aria-controls` the panel's id when open. Its name stays `Zoom, {percent}` (section 3). (Since slice 14e section 6b supersedes this: the caret button, `zoom-menu-button`, is named `Zoom menu, {percent}`.) The visible caret is `aria-hidden`.
 - Panel: `role="menu"`, `aria-label="Zoom"`, `aria-orientation="vertical"`, `tabindex="-1"`, `data-testid="zoom-menu-panel"`. Rows: `role="menuitem"` (`menuitemradio` with `aria-checked` for presets), `aria-disabled`, `aria-keyshortcuts` as in the hamburger, `data-testid="zoom-menu-item-<command id>"` (the new commands: `view.zoom25` and so on). Separators `role="separator"`; the shortcut and the check mark are `aria-hidden`.
 - **Live region: none.** A polite region would announce every wheel and pinch step and spam a screen reader. A zoom picked in the dropdown is already read: focus returns to the button and its name is the new level. A key-only zoom stays silent apart from the name change (a known gap for #55, the accessibility pass, to revisit with a debounced announcement).
 - Strings for #54: `Zoom`, `25%`, `50%`, `100%`, `200%`, `400%` (the percent format is section 3's).
@@ -132,10 +132,77 @@ The readout becomes a **menu button**: it opens a menu of the zoom commands and 
   - the hamburger and the dropdown are never both open; a right-click on the canvas while the dropdown is open only closes it;
   - the width: the button is 76px wide, and at 6400% the text doesn't overflow its box.
 
+## 6b. The editable readout (slice 14e)
+
+The readout becomes two controls in one box: a **text field** that shows the zoom and takes a typed percentage, and a **caret button** that opens the dropdown of section 6. This section supersedes the readout's element, name and test id in section 3, section 6 and shell-layout.md sections 2, 5 and 6.
+
+**Layout and look**
+
+- The box keeps its place and size: `--bp-size-zoom-readout-width` (76px) by `--bp-size-control-height` (28px), no gap inside it.
+- The caret button is on the right, `--bp-space-6` (24px) wide, the smallest comfortable target, with the 16px `chevron-down` centered. The field takes the remaining 52px: right-aligned text in the app bar font, `--bp-space-2` (4px) padding on both sides, which leaves 44px for `6400%` (about 39px). No new token.
+- At rest both parts are transparent with no border, so the box looks as it did. Each part has its own hover fill, `--bp-color-chrome-hover`. The field has the text (I-beam) cursor; the button keeps the default cursor.
+- While the field has focus its fill is `--bp-color-chrome-raised` (hover doesn't change it) and it has the focus ring, `--bp-focus-ring` at the inset offset, after a click as after Tab. Text selection is the system's.
+- The button keeps section 6's pressed fill while the menu is open, and its own focus ring. Corner radius `--bp-radius-md` on the box's outer corners only.
+
+**Elements and ARIA**
+
+| Element      | Role and attributes                                                                                                                     | `data-testid`        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| The box      | `<div>`, no role, not focusable                                                                                                         | `zoom-readout`       |
+| Field        | `<input type="text" aria-label="Zoom" inputmode="decimal" maxlength="8">`, with autocomplete, autocorrect and spell check off           | `zoom-readout-input` |
+| Caret button | `<button aria-label="Zoom menu, 67%">` with section 6's `aria-haspopup`, `aria-expanded` and `aria-controls`; the icon is `aria-hidden` | `zoom-menu-button`   |
+
+- A textbox and a separate menu button, **not a combobox**: a combobox's popup is a list of values for the field (`listbox`, `grid`, `tree` or `dialog`, not `menu`), and our menu also holds commands. Two plain controls are simpler and announce correctly.
+- The field's value is the zoom, so its name is just `Zoom`. The button's name carries the level, so it is still read when focus returns to the button after a keyboard-chosen row (section 6, no live region).
+- Tab order: field, then caret button, then Preview. Neither is a roving group.
+- `zoom-readout` stays on the box, so geometry tests keep their meaning. Text, name, menu and focus assertions move to the two new ids (section 6c).
+- The dropdown is placed from the **box's** left edge, as before. A pointerdown on the field while the menu is open is an outside click: it only closes the menu.
+- A `Workspace` rendered without the runtime shows the same box, inert: the field `readonly`, both parts `aria-disabled="true"`.
+
+**Editing**
+
+- When the field doesn't have focus it shows the live zoom in section 3's format, `%` included.
+- Focusing it (click or Tab) selects the whole text. The mouseup of that first click must not collapse the selection. A later click while focused places the caret, and double-click selects, as in any text field.
+- The text is **edited** once it differs from what the field last showed by itself. Text that isn't edited is never applied, so focusing and leaving can't change the zoom (a 66.67% zoom shown as `67%` stays 66.67%).
+- **Accepted input:** optional spaces, a number, optional spaces, an optional `%`, optional spaces. The number is digits with an optional decimal part after a point, or after a comma followed by one or two digits (so `1,600` is rejected, not read as 1.6%); `.5` and `33.` are fine. So `150`, `150%`, `150 %`, `33.5` and `33,5` work.
+- **Invalid:** empty, not of that form (letters, signs, exponents, `%` first) or zero. The field reverts to the live zoom and nothing else happens: no error message, no `aria-invalid`.
+- **Applying:** any other value sets `value / 100` about the canvas center, as `view.zoom100` does (`zoomTo`), clamped to 2.5% to 6400% (`1` gives 2.5%, `9999` gives 6400%). It isn't snapped to the ladder. The field then shows the resulting zoom in the display format (`33.5` shows as `34%`, the zoom stays 33.5%).
+
+| While the field has focus                  | Does                                                                                                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enter                                      | Apply if edited and valid, otherwise revert. Either way, focus moves to the canvas area `main`, so zoom keys and Space work at once. Ignored during IME composition and as a key repeat |
+| Escape                                     | Revert to the live zoom, focus to `main`. Nothing is applied, and the key goes no further (it doesn't also deselect)                                                                    |
+| Tab, Shift+Tab                             | The browser's own focus move; leaving applies or reverts (below)                                                                                                                        |
+| Up, Down, Alt+Down, Home, End, Left, Right | The browser's own caret movement. Arrows don't step the zoom, and Alt+Down doesn't open the menu                                                                                        |
+
+- **Leaving the field** (Tab, a click elsewhere, F10, a click on the caret) applies an edited, valid value and otherwise reverts. Typing and then clicking the canvas is a normal way to finish; Escape is the way to cancel. Focus goes where the user sent it. A click on the caret applies first, so the menu shows the new level checked.
+- Two cases are not "leaving": when the **window** loses focus, the field keeps its text and applies nothing, and editing carries on when the window returns; when a **modal dialog** takes focus, the field reverts.
+
+**Keys while the field has focus**
+
+- It is a text field (app-menu.md section 9): single-key shortcuts and Mod shortcuts are skipped, so letters, Delete and Cmd/Ctrl+A, C, V, X and Z edit the text. File commands keep their keys and work as everywhere; they neither apply nor discard the typed text.
+- Cmd/Ctrl+=, +, - and 0 are prevented and do nothing, so a zoom key pressed here never zooms the whole UI in a browser or WebView. In the macOS desktop app the native View menu's zoom keys still run their commands.
+- Space types a space and doesn't pan.
+
+**When the zoom changes during editing** (wheel or pinch over the canvas, a native menu key): a field that isn't edited follows the live zoom and stays fully selected. An edited one keeps what was typed; Enter or leaving applies it over the new zoom, and Escape reverts to the new zoom.
+
+Strings for #54: `Zoom` and `Zoom menu, {percent}`; `{percent}` is section 3's format.
+
+## 6c. Tests (slice 14e)
+
+- Unit:
+  - the parser, a pure function beside `formatZoom` (`zoom.test.ts`): each accepted form above, each invalid one (empty, `abc`, `-5`, `+5`, `0`, `0.0`, `1e3`, `%50`, `1,600`), and `1` and `9999` clamped when applied;
+  - the component (`ZoomMenu.test.tsx`, or a test beside a new component): the value and both names follow the zoom; focus selects all; Enter applies about the center and focuses `main`; Escape reverts, focuses `main` and applies nothing; leaving applies a valid edit and reverts an invalid one; an unedited Enter or blur keeps the exact zoom; window blur keeps the draft; a dialog reverts it; an external zoom change updates an unedited field and not an edited one; Cmd/Ctrl+0 in the field is prevented and runs nothing; a pointerdown on the field with the menu open only closes it;
+  - existing tests: in `ZoomMenu.test.tsx` the menu button is `zoom-menu-button`, its name `Zoom menu, {percent}`, and text assertions read the field's value; in `Workspace.test.tsx` the test-id list gains the two ids, text assertions read the value, the icon and name rows use `zoom-menu-button`, and the inert cases check both parts.
+- E2E:
+  - `e2e/zoom-menu.spec.ts`: the `readout` helper splits into the field (value) and the button (click, keys, focus, ARIA); the 76px and 6400% checks stay on the box, and the field's text isn't clipped (`scrollWidth <= clientWidth`);
+  - `zoom.spec.ts`, `navigation.spec.ts` and `shell.spec.ts`: text assertions on `zoom-readout` become value assertions on `zoom-readout-input`;
+  - new: click the field, type `150`, Enter: the renderer says 150%, the canvas center is fixed, focus is on `main`; `33,5` then Tab applies and focus is on the caret; `abc` then Enter and `200` then Escape change nothing; `9999` gives 6400%; type `50` and click the canvas: 50%; Space in the field doesn't pan; open the menu from the caret after typing and the typed level is applied.
+
 ## 7. Later slices
 
 - **14d, the Zoom tool (Z):** click zooms in, Alt/Option-click zooms out, a dragged rectangle zooms to that area. Needs the tools of #15.
-- **14e, the editable readout:** type a percentage into the readout (Enter applies, Escape reverts, invalid input reverts, clamped to 2.5% to 6400%, about the canvas center), with the caret opening the dropdown. Depends on 14c.
+- **14e, the editable readout:** built; see section 6b (tests in 6c).
 
 ## 8. For Lance's side-by-side check
 
@@ -162,5 +229,6 @@ The readout becomes a **menu button**: it opens a menu of the zoom commands and 
 - Space after a click on a panel button (Windows and Linux): the button keeps focus, so Space presses it instead of panning. A fix could pan when the button's focus isn't `:focus-visible`.
 - Zoom dropdown (slice 14c): the menu's contents and order (Zoom In, Zoom Out, Zoom to Fit, Zoom to Selection, then 25%, 50%, 100%, 200%, 400%), XD's real preset list, and whether its fit row is called "Zoom to Fit All".
 - Whether XD marks the current preset, and whether it lists shortcuts in the dropdown.
-- Whether XD's readout is an editable field (here that is slice 14e, so in 14c clicking the number opens the menu).
+- Whether XD's readout is an editable field, and whether its caret is a separate target (here both, from slice 14e).
+- Editable readout (slice 14e): that one click selects the whole value; that leaving the field applies what was typed; that Enter and Escape move focus to the canvas; that Up and Down don't step the zoom; whether XD accepts decimals and a comma, shows `%` while editing, and clamps (rather than rejects) an out-of-range value; the field's hover, fill and focus ring.
 - That a screen reader isn't told of keyboard-only zooms (no live region).

@@ -3,7 +3,7 @@ import { createViewStore, type ViewStore } from '../canvas/viewStore';
 import { formatZoom } from '../canvas/zoom';
 import { PANEL_COMMANDS } from '../commands/app-commands';
 import { ariaKeyshortcuts, formatKeys, shortcutFor } from '../commands/shortcuts';
-import { CONTEXT_MENU_KEYS, UNTITLED } from '../document/strings';
+import { CONTEXT_MENU_KEYS, UNTITLED, ZOOM_FIELD_LABEL, zoomMenuButtonName } from '../document/strings';
 import { DocumentTitle } from './DocumentTitle';
 import { LeftPanel } from './LeftPanel';
 import { createLeftPanelStore, type LeftPanelStore } from './leftPanelStore';
@@ -36,7 +36,7 @@ export interface WorkspaceProps {
   leftPanel?: LeftPanelStore;
   /** The canvas's pan and zoom, which the zoom readout shows (the runtime's). Read on the first render only. */
   view?: ViewStore;
-  /** The zoom readout as the zoom dropdown's button (the runtime's). Without it, the readout is inert. */
+  /** The zoom readout with its field and dropdown (the runtime's). Without it, the readout is inert. */
   zoomMenu?: ReactNode;
 }
 
@@ -177,16 +177,26 @@ export function Workspace({
         <DocumentTitle name={documentName} edited={edited} os={os} />
         <div className="bp-app-bar-actions">
           {zoomMenu ?? (
-            <button
-              type="button"
-              aria-label={`Zoom, ${zoom}`}
-              aria-disabled="true"
-              className="bp-app-bar-button bp-zoom-readout"
-              data-testid="zoom-readout"
-            >
-              <span>{zoom}</span>
-              <Icon id="chevron-down" size="sm" />
-            </button>
+            <div className="bp-zoom-readout" data-testid="zoom-readout">
+              <input
+                type="text"
+                readOnly
+                aria-label={ZOOM_FIELD_LABEL}
+                aria-disabled="true"
+                className="bp-zoom-input"
+                data-testid="zoom-readout-input"
+                value={zoom}
+              />
+              <button
+                type="button"
+                aria-label={zoomMenuButtonName(zoom)}
+                aria-disabled="true"
+                className="bp-app-bar-button bp-zoom-menu-button"
+                data-testid="zoom-menu-button"
+              >
+                <Icon id="chevron-down" size="sm" />
+              </button>
+            </div>
           )}
           <button
             type="button"
