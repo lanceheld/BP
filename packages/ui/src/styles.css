@@ -20,6 +20,15 @@ body,
   height: 100%;
 }
 
+/* Space held: the canvas can be dragged; during a pan (Space or the middle button) it is being dragged (#14). */
+.bp-canvas-host[data-bp-pan='ready'] {
+  cursor: grab;
+}
+
+.bp-canvas-host[data-bp-pan='active'] {
+  cursor: grabbing;
+}
+
 .bp-canvas-error {
   position: absolute;
   inset: 0;

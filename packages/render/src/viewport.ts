@@ -148,3 +148,42 @@ export function fitRect(rect: Rect, size: ViewSize, padding: number = FIT_PADDIN
     panY: center.y - (rect.y + rect.height / 2) * zoom,
   };
 }
+
+/** CSS pixels per line for a wheel event in line mode (`deltaMode` 1), as Firefox sends for a mouse wheel. */
+export const WHEEL_LINE_PX = 16;
+
+/** How strongly a zoom wheel step scales: the zoom changes by `exp(-delta × rate)` (judgment, unverified against XD). */
+export const WHEEL_ZOOM_RATE = 0.01;
+
+/** The largest wheel delta one event may zoom by, so a mouse notch (about 100 px) zooms by about 28%, not 2.7×. */
+export const WHEEL_ZOOM_MAX_DELTA = 25;
+
+/** A wheel event's deltas in CSS pixels: `deltaMode` 0 is pixels, 1 lines, 2 pages (`pageHeight` CSS px each). */
+export function wheelDeltaPx(
+  event: { readonly deltaX: number; readonly deltaY: number; readonly deltaMode: number },
+  pageHeight: number,
+): Point {
+  const unit = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? pageHeight : 1;
+  const x = event.deltaX * unit;
+  const y = event.deltaY * unit;
+  return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0 };
+}
+
+/**
+ * The viewport after a pan by wheel (two-finger scroll or a mouse wheel): the content moves opposite to the deltas, as a
+ * page scrolls. With Shift and no horizontal delta, the vertical delta pans sideways (a mouse wheel on Windows and Linux).
+ */
+export function wheelPan(viewport: Viewport, delta: Point, shift: boolean): Viewport {
+  const sideways = shift && delta.x === 0;
+  return panBy(viewport, sideways ? -delta.y : -delta.x, sideways ? 0 : -delta.y);
+}
+
+/**
+ * The viewport after a zoom by wheel (a pinch, which browsers send as a wheel with Ctrl, or Cmd/Ctrl+scroll), anchored at
+ * `screen`: scrolling down or pinching in zooms out. The delta is clamped to {@link WHEEL_ZOOM_MAX_DELTA} and the zoom to
+ * the range.
+ */
+export function wheelZoom(viewport: Viewport, screen: Point, deltaY: number): Viewport {
+  const d = Math.max(-WHEEL_ZOOM_MAX_DELTA, Math.min(WHEEL_ZOOM_MAX_DELTA, Number.isFinite(deltaY) ? deltaY : 0));
+  return zoomAt(viewport, screen, viewport.zoom * Math.exp(-d * WHEEL_ZOOM_RATE));
+}
