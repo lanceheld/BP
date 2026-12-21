@@ -1,15 +1,16 @@
-// The zoom dropdown on the app bar's readout (docs/ui/canvas-navigation.md section 6, issue #14 slice 14c): a menu button
-// that opens one panel of zoom commands and preset levels. The panel and its behaviour are `useMenuPopup`, as for the
+// The app bar's zoom readout (docs/ui/canvas-navigation.md sections 6 and 6b, issue #14 slices 14c and 14e): the text
+// field (`ZoomField`) and, on its caret, a menu button that opens one panel of zoom commands and preset levels. The panel and its behaviour are `useMenuPopup`, as for the
 // hamburger and the context menu.
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { formatZoom } from '../canvas/zoom';
 import type { DocumentRuntime } from '../document/runtime';
-import { ZOOM_MENU_LABEL } from '../document/strings';
+import { ZOOM_MENU_LABEL, zoomMenuButtonName } from '../document/strings';
 import { Icon } from '../icons';
 import type { OsId } from '../shell/platform';
 import { placeRoot, type Size } from './menu-geometry';
 import { useMenuPopup, type MenuOpener } from './menu-popup';
 import { ZOOM_MENU } from './menu-spec';
+import { ZoomField } from './ZoomField';
 
 export interface ZoomMenuProps {
   runtime: DocumentRuntime;
@@ -21,8 +22,9 @@ export interface ZoomMenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-/** The readout button and, while it is open, the panel. */
+/** The readout's field and caret button and, while it is open, the panel. */
 export function ZoomMenu({ runtime, os, desktop, onOpenChange }: ZoomMenuProps) {
+  const boxRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const { view } = runtime;
   const getZoom = () => view.getState().viewport.zoom;
@@ -51,12 +53,13 @@ export function ZoomMenu({ runtime, os, desktop, onOpenChange }: ZoomMenuProps) 
         by,
         start,
         place: (size: Size, viewport: Size) => {
-          const button = buttonRef.current?.getBoundingClientRect();
-          const bar = buttonRef.current?.closest('header')?.getBoundingClientRect();
+          // From the whole readout's left edge, not the caret's.
+          const box = boxRef.current?.getBoundingClientRect();
+          const bar = boxRef.current?.closest('header')?.getBoundingClientRect();
           return placeRoot(
-            button === undefined
+            box === undefined
               ? { left: 0, top: 0, right: 76, bottom: 40 }
-              : { left: button.left, top: button.top, right: button.right, bottom: bar?.bottom ?? button.bottom },
+              : { left: box.left, top: box.top, right: box.right, bottom: bar?.bottom ?? box.bottom },
             size,
             viewport,
           );
@@ -121,26 +124,28 @@ export function ZoomMenu({ runtime, os, desktop, onOpenChange }: ZoomMenuProps) 
 
   return (
     <>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-label={`Zoom, ${zoom}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? popup.rootId : undefined}
-        className="bp-app-bar-button bp-zoom-readout"
-        data-testid="zoom-readout"
-        onClick={onButtonClick}
-        onKeyDown={onButtonKeyDown}
-        onKeyUp={(event) => {
-          if (event.key === ' ') {
-            event.preventDefault(); // Firefox clicks on the key's release
-          }
-        }}
-      >
-        <span>{zoom}</span>
-        <Icon id="chevron-down" size="sm" />
-      </button>
+      <div ref={boxRef} className="bp-zoom-readout" data-testid="zoom-readout">
+        <ZoomField runtime={runtime} os={os} />
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-label={zoomMenuButtonName(zoom)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? popup.rootId : undefined}
+          className="bp-app-bar-button bp-zoom-menu-button"
+          data-testid="zoom-menu-button"
+          onClick={onButtonClick}
+          onKeyDown={onButtonKeyDown}
+          onKeyUp={(event) => {
+            if (event.key === ' ') {
+              event.preventDefault(); // Firefox clicks on the key's release
+            }
+          }}
+        >
+          <Icon id="chevron-down" size="sm" />
+        </button>
+      </div>
       {popup.panels}
     </>
   );

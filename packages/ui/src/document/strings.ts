@@ -90,6 +90,12 @@ export const DELETE_REFUSED = {
 /** The zoom dropdown's `aria-label` (docs/ui/canvas-navigation.md section 6). */
 export const ZOOM_MENU_LABEL = 'Zoom';
 
+/** The zoom readout's text field (section 6b). */
+export const ZOOM_FIELD_LABEL = 'Zoom';
+const ZOOM_MENU_BUTTON_NAME = 'Zoom menu, {percent}';
+/** The readout's caret button, which carries the level; `percent` is `formatZoom`'s. */
+export const zoomMenuButtonName = (percent: string): string => ZOOM_MENU_BUTTON_NAME.replace('{percent}', percent);
+
 /** The canvas context menu's `aria-label`, the same for both trees (docs/ui/context-menus.md section 9). */
 export const CONTEXT_MENU_LABEL = 'Canvas';
 /** The keys that open it from the canvas area, announced on `main` (space-separated alternatives). */

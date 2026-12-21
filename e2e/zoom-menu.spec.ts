@@ -61,7 +61,10 @@ async function setup(page: Page): Promise<void> {
 
 const drawn = (page: Page): Promise<Viewport> => hooks(page, (h) => h.viewport());
 const stored = (page: Page) => hooks(page, (h) => h.document.view());
-const readout = (page: Page) => page.getByTestId('zoom-readout');
+/** The readout: the box, its text field (the value) and its caret button (the menu). */
+const readoutBox = (page: Page) => page.getByTestId('zoom-readout');
+const field = (page: Page) => page.getByTestId('zoom-readout-input');
+const menuButton = (page: Page) => page.getByTestId('zoom-menu-button');
 const panel = (page: Page) => page.getByTestId('zoom-menu-panel');
 const row = (page: Page, id: string) => page.getByTestId(`zoom-menu-item-${id}`);
 const hamburgerButton = (page: Page) => page.getByTestId('app-menu-button');
@@ -79,8 +82,8 @@ async function expectZoom(page: Page, zoom: number, text: string): Promise<Viewp
   const view = await stored(page);
   const v = await drawn(page);
   expect({ zoom: view.zoom, panX: view.panX, panY: view.panY }).toEqual(v);
-  await expect(readout(page)).toHaveText(text);
-  await expect(readout(page)).toHaveAccessibleName(`Zoom, ${text}`);
+  await expect(field(page)).toHaveValue(text);
+  await expect(menuButton(page)).toHaveAccessibleName(`Zoom menu, ${text}`);
   return v;
 }
 
@@ -97,14 +100,14 @@ async function expectCenter(page: Page, center: { x: number; y: number }): Promi
 }
 
 async function openByClick(page: Page): Promise<void> {
-  await readout(page).click();
+  await menuButton(page).click();
   await expect(panel(page)).toBeVisible();
-  await expect(readout(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
 }
 
 async function expectClosed(page: Page): Promise<void> {
   await expect(panel(page)).toHaveCount(0);
-  await expect(readout(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
 }
 
 async function box(locator: Locator): Promise<Rect> {
@@ -127,14 +130,14 @@ test.describe('zoom dropdown', () => {
   });
 
   test('opens on a click with the rows in order and 100% checked, and a second click closes it', async ({ page }) => {
-    await expect(readout(page)).toHaveAttribute('aria-haspopup', 'menu');
-    await expect(readout(page)).toHaveAttribute('aria-expanded', 'false');
-    await expect(readout(page)).not.toHaveAttribute('aria-disabled', /.*/);
+    await expect(menuButton(page)).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(menuButton(page)).not.toHaveAttribute('aria-disabled', /.*/);
     await openByClick(page);
 
     await expect(panel(page)).toHaveAttribute('role', 'menu');
     await expect(panel(page)).toHaveAttribute('aria-label', 'Zoom');
-    await expect(readout(page)).toHaveAttribute('aria-controls', (await panel(page).getAttribute('id'))!);
+    await expect(menuButton(page)).toHaveAttribute('aria-controls', (await panel(page).getAttribute('id'))!);
 
     const rows = panel(page).locator('[role^="menuitem"]');
     expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(
@@ -164,7 +167,7 @@ test.describe('zoom dropdown', () => {
       }
     }
 
-    await readout(page).click();
+    await menuButton(page).click();
     await expectClosed(page);
   });
 
@@ -223,7 +226,7 @@ test.describe('zoom dropdown', () => {
   }) => {
     await page.evaluate(() => window.__bpTest!.setViewport({ zoom: 2, panX: 0, panY: 0 }));
     await idle(page);
-    await readout(page).focus();
+    await menuButton(page).focus();
 
     // Enter opens with the first row (Zoom In) focused; Down moves to Zoom Out.
     await page.keyboard.press('Enter');
@@ -234,7 +237,7 @@ test.describe('zoom dropdown', () => {
     await page.keyboard.press('Enter');
     await expectClosed(page);
     await expectZoom(page, 1.5, '150%');
-    await expect(readout(page)).toBeFocused();
+    await expect(menuButton(page)).toBeFocused();
 
     // Enter, then Enter on the first row: Zoom In, back to 200%.
     await page.keyboard.press('Enter');
@@ -242,7 +245,7 @@ test.describe('zoom dropdown', () => {
     await page.keyboard.press('Enter');
     await expectClosed(page);
     await expectZoom(page, 2, '200%');
-    await expect(readout(page)).toBeFocused();
+    await expect(menuButton(page)).toBeFocused();
 
     // Up opens with the last row focused: 400%, then 200%, then 100%.
     await page.keyboard.press('ArrowUp');
@@ -253,16 +256,16 @@ test.describe('zoom dropdown', () => {
     await page.keyboard.press('Enter');
     await expectClosed(page);
     await expectZoom(page, 1, '100%');
-    await expect(readout(page)).toBeFocused();
+    await expect(menuButton(page)).toBeFocused();
   });
 
   test('Space and Down open the menu on the first row', async ({ page }) => {
-    await readout(page).focus();
+    await menuButton(page).focus();
     await page.keyboard.press('Space');
     await expect(row(page, 'view.zoomIn')).toBeFocused();
     await page.keyboard.press('Escape');
     await expectClosed(page);
-    await expect(readout(page)).toBeFocused();
+    await expect(menuButton(page)).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(row(page, 'view.zoomIn')).toBeFocused();
   });
@@ -344,9 +347,9 @@ test.describe('zoom dropdown', () => {
     await openByClick(page);
     await page.keyboard.press('Escape');
     await expectClosed(page);
-    await expect(readout(page)).toBeFocused();
+    await expect(menuButton(page)).toBeFocused();
 
-    await readout(page).focus();
+    await menuButton(page).focus();
     await page.keyboard.press('Enter');
     await expect(panel(page)).toBeVisible();
     await page.keyboard.press('Tab');
@@ -390,12 +393,12 @@ test.describe('zoom dropdown', () => {
     await expect(panel(page)).toHaveCount(0);
 
     // The other way: a click on the readout only closes the hamburger.
-    await readout(page).click();
+    await menuButton(page).click();
     await expect(hamburgerPanel(page)).toHaveCount(0);
     await frames(page);
     await expectClosed(page);
 
-    await readout(page).click();
+    await menuButton(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(hamburgerPanel(page)).toHaveCount(0);
 
@@ -416,27 +419,27 @@ test.describe('zoom dropdown', () => {
     // The next right-click opens the context menu, which the dropdown then closes.
     await page.mouse.click(area.x + 1100, area.y + 700, { button: 'right' });
     await expect(contextPanel(page)).toBeVisible();
-    await readout(page).click();
+    await menuButton(page).click();
     await expect(contextPanel(page)).toHaveCount(0);
     await frames(page);
     await expectClosed(page);
   });
 
-  test('the panel sits at the bottom of the app bar, left-aligned with the button when it fits', async ({ page }) => {
+  test('the panel sits at the bottom of the app bar, left-aligned with the readout when it fits', async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 900 });
     await expect.poll(async () => (await stored(page)).width).toBeGreaterThan(1000);
     const bar = await box(page.locator('header').first());
     expect(bar.height).toBe(APP_BAR_HEIGHT);
     await openByClick(page);
-    const button = await box(readout(page));
+    const readout = await box(readoutBox(page));
     const p = await box(panel(page));
     expect(p.y).toBeCloseTo(bar.y + bar.height, 1); // no gap
     expect(p.y).toBeCloseTo(APP_BAR_HEIGHT, 1);
     expect(p.width).toBeGreaterThanOrEqual(MENU_MIN_WIDTH);
-    expect(p.width).toBeGreaterThan(button.width);
+    expect(p.width).toBeGreaterThan(readout.width);
     const vw = 1920;
-    // Left on the button's left edge unless that would pass the right window edge by less than 8px.
-    const expected = Math.min(button.x, vw - SPACE_3 - p.width);
+    // Left on the readout's left edge unless that would pass the right window edge by less than 8px.
+    const expected = Math.min(readout.x, vw - SPACE_3 - p.width);
     expect(p.x).toBeCloseTo(expected, 1);
     expect(p.x + p.width).toBeLessThanOrEqual(vw - SPACE_3 + 0.5);
   });
@@ -446,44 +449,48 @@ test.describe('zoom dropdown', () => {
     await expect.poll(async () => (await stored(page)).width).toBeGreaterThan(0);
     await idle(page);
     await openByClick(page);
-    const button = await box(readout(page));
+    const readout = await box(readoutBox(page));
     const p = await box(panel(page));
     expect(p.y).toBeCloseTo(APP_BAR_HEIGHT, 1);
     expect(p.x).toBeGreaterThanOrEqual(0);
     expect(p.x + p.width).toBeLessThanOrEqual(520 - SPACE_3 + 0.5);
-    expect(p.x).toBeCloseTo(Math.min(button.x, 520 - SPACE_3 - p.width), 1);
-    // The button is near the right edge, so the panel does not start at the button's left edge.
-    expect(button.x + p.width).toBeGreaterThan(520 - SPACE_3);
-    expect(p.x).toBeLessThan(button.x);
+    expect(p.x).toBeCloseTo(Math.min(readout.x, 520 - SPACE_3 - p.width), 1);
+    // The readout is near the right edge, so the panel does not start at its left edge.
+    expect(readout.x + p.width).toBeGreaterThan(520 - SPACE_3);
+    expect(p.x).toBeLessThan(readout.x);
   });
 
-  test('the button is 76px wide and its text does not overflow at 6400%', async ({ page }) => {
-    const initial = await box(readout(page));
+  test('the readout is 76px wide and its text is not clipped at 6400%', async ({ page }) => {
+    const initial = await box(readoutBox(page));
     expect(initial.width).toBe(READOUT_WIDTH);
     await page.evaluate(() => window.__bpTest!.setViewport({ zoom: 64, panX: 0, panY: 0 }));
     await idle(page);
-    await expect(readout(page)).toHaveText('6400%');
+    await expect(field(page)).toHaveValue('6400%');
 
-    const b = await box(readout(page));
+    const b = await box(readoutBox(page));
     expect(b.width).toBe(READOUT_WIDTH);
-    const fits = await readout(page).evaluate((button) => {
-      const text = button.querySelector('span')!;
+    const fits = await readoutBox(page).evaluate((readout) => {
+      const input = readout.querySelector('input')!;
+      const button = readout.querySelector('button')!;
       const icon = button.querySelector('svg')!;
-      const t = text.getBoundingClientRect();
+      const t = input.getBoundingClientRect();
+      const c = button.getBoundingClientRect();
       const i = icon.getBoundingClientRect();
-      const r = button.getBoundingClientRect();
+      const r = readout.getBoundingClientRect();
       return {
-        buttonOverflow: button.scrollWidth - button.clientWidth,
-        textOverflow: text.scrollWidth - text.clientWidth,
-        textLeft: t.left - r.left,
-        iconRight: r.right - i.right,
-        textBeforeIcon: i.left - t.right,
+        boxOverflow: readout.scrollWidth - readout.clientWidth,
+        textOverflow: input.scrollWidth - input.clientWidth,
+        fieldLeft: t.left - r.left,
+        fieldBeforeCaret: c.left - t.right,
+        caretRight: r.right - c.right,
+        iconInside: Math.min(i.left - c.left, c.right - i.right),
       };
     });
-    expect(fits.buttonOverflow).toBeLessThanOrEqual(0);
+    expect(fits.boxOverflow).toBeLessThanOrEqual(0);
     expect(fits.textOverflow).toBeLessThanOrEqual(0);
-    expect(fits.textLeft).toBeGreaterThanOrEqual(0);
-    expect(fits.iconRight).toBeGreaterThanOrEqual(0);
-    expect(fits.textBeforeIcon).toBeGreaterThanOrEqual(0);
+    expect(fits.fieldLeft).toBeGreaterThanOrEqual(0);
+    expect(fits.fieldBeforeCaret).toBeGreaterThanOrEqual(0);
+    expect(fits.caretRight).toBeGreaterThanOrEqual(0);
+    expect(fits.iconInside).toBeGreaterThanOrEqual(0);
   });
 });
