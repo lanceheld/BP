@@ -609,11 +609,14 @@ describe('zoom commands on a real runtime (#14, slice 14a)', () => {
   it('are reset to 100% by New, Open and Close, and kept by Save', async () => {
     const { runtime } = setup();
     const zoomed = { zoom: 3, panX: 40, panY: -20 };
+    const after: Record<string, unknown> = {};
     for (const id of ['file.new', 'file.open', 'file.close'] as const) {
       runtime.view.setViewport(zoomed);
       await runtime.run(id);
-      expect(zoom(runtime), id).toEqual({ zoom: 1, panX: 0, panY: 0 });
+      after[id] = zoom(runtime);
     }
+    const reset = { zoom: 1, panX: 0, panY: 0 };
+    expect(after).toEqual({ 'file.new': reset, 'file.open': reset, 'file.close': reset });
     runtime.view.setViewport(zoomed);
     await runtime.run('file.save');
     expect(zoom(runtime)).toEqual(zoomed);

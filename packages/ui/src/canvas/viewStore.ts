@@ -18,7 +18,7 @@ export interface ViewStore {
   setViewport(viewport: Viewport): void;
   /** The canvas reports its CSS size here. Does nothing when it is the same or not positive. */
   setSize(size: ViewSize): void;
-  /** Back to 100% with no pan (a new or opened document); the size stays. */
+  /** Back to 100% with no pan (after New, Open or Close); the size stays. */
   reset(): void;
 }
 
