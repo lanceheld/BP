@@ -86,7 +86,6 @@ export function zoomSelection(view: ViewState, doc: BpDocument, ids: readonly No
   return box === null ? null : fitRect(box, view.size);
 }
 
-/** The zoom as the app bar shows it: whole percents, and one decimal below 10% (`2.5%`, `6.3%`, `150%`). */
 /**
  * The zoom typed into the readout, as a factor (`150%` is 1.5), or `null` when it isn't accepted
  * (docs/ui/canvas-navigation.md section 6b). A percentage, `%` optional, with a decimal point, or a decimal comma
@@ -101,6 +100,7 @@ export function parseZoom(text: string): number | null {
   return percent > 0 ? percent / 100 : null;
 }
 
+/** The zoom as the app bar shows it: whole percents, and one decimal below 10% (`2.5%`, `6.3%`, `150%`). */
 export function formatZoom(zoom: number): string {
   const percent = zoom * 100;
   if (percent < 10) {
