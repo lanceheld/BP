@@ -15,6 +15,12 @@ import {
   screenToDocument,
   viewCenter,
   viewMatrix,
+  WHEEL_LINE_PX,
+  WHEEL_ZOOM_MAX_DELTA,
+  WHEEL_ZOOM_RATE,
+  wheelDeltaPx,
+  wheelPan,
+  wheelZoom,
   ZOOM_STEPS,
   zoomAt,
   type Viewport,
@@ -286,6 +292,53 @@ describe('fitRect', () => {
           expect(br.y).toBeLessThanOrEqual(600 + 1e-6);
         },
       ),
+    );
+  });
+});
+
+describe('wheel navigation', () => {
+  it('converts wheel deltas to CSS pixels by mode', () => {
+    expect(wheelDeltaPx({ deltaX: 3, deltaY: -4, deltaMode: 0 }, 800)).toEqual({ x: 3, y: -4 });
+    expect(wheelDeltaPx({ deltaX: 0, deltaY: 3, deltaMode: 1 }, 800)).toEqual({ x: 0, y: 3 * WHEEL_LINE_PX });
+    expect(wheelDeltaPx({ deltaX: 0, deltaY: -1, deltaMode: 2 }, 800)).toEqual({ x: 0, y: -800 });
+    expect(wheelDeltaPx({ deltaX: Number.NaN, deltaY: Infinity, deltaMode: 0 }, 800)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('pans opposite to the scroll, and sideways with Shift when there is no horizontal delta', () => {
+    const v = { zoom: 2, panX: 10, panY: 20 };
+    expect(wheelPan(v, { x: 5, y: 30 }, false)).toEqual({ zoom: 2, panX: 5, panY: -10 });
+    expect(wheelPan(v, { x: 0, y: 30 }, true)).toEqual({ zoom: 2, panX: -20, panY: 20 });
+    expect(wheelPan(v, { x: 7, y: 30 }, true)).toEqual({ zoom: 2, panX: 3, panY: -10 });
+  });
+
+  it('zooms out on a positive delta and in on a negative one, keeping the point under the cursor', () => {
+    const v = { zoom: 1, panX: 0, panY: 0 };
+    const cursor = { x: 300, y: 200 };
+    const out = wheelZoom(v, cursor, 10);
+    expect(out.zoom).toBeCloseTo(Math.exp(-10 * WHEEL_ZOOM_RATE), 12);
+    expect(wheelZoom(v, cursor, -10).zoom).toBeCloseTo(Math.exp(10 * WHEEL_ZOOM_RATE), 12);
+    const p = screenToDocument(out, cursor);
+    near(p.x, 300);
+    near(p.y, 200);
+  });
+
+  it('clamps a large delta, so a mouse notch zooms by a bounded step, and clamps the zoom', () => {
+    const v = { zoom: 1, panX: 0, panY: 0 };
+    expect(wheelZoom(v, { x: 0, y: 0 }, 100).zoom).toBeCloseTo(Math.exp(-WHEEL_ZOOM_MAX_DELTA * WHEEL_ZOOM_RATE), 12);
+    expect(wheelZoom(v, { x: 0, y: 0 }, Number.NaN)).toEqual(v);
+    expect(wheelZoom({ zoom: MAX_ZOOM, panX: 0, panY: 0 }, { x: 0, y: 0 }, -25).zoom).toBe(MAX_ZOOM);
+    expect(wheelZoom({ zoom: MIN_ZOOM, panX: 0, panY: 0 }, { x: 0, y: 0 }, 25).zoom).toBe(MIN_ZOOM);
+  });
+
+  it('keeps any document point under the cursor fixed for any zoom step', () => {
+    expect.hasAssertions();
+    fc.assert(
+      fc.property(arbViewport, arbPoint, fc.double({ min: -25, max: 25, noNaN: true }), (v, cursor, d) => {
+        const before = screenToDocument(v, cursor);
+        const after = screenToDocument(wheelZoom(v, cursor, d), cursor);
+        near(after.x, before.x, 1e-6);
+        near(after.y, before.y, 1e-6);
+      }),
     );
   });
 });

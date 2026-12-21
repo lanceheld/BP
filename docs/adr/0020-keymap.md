@@ -161,7 +161,7 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
 ## Deferred to later slices
 
 - The Plugins panel key (not in XD's table _(source)_): unbound; Plugins is reached by its button and the View menu. (The panel toggles themselves are built in 12b, below.)
-- Arrow and Shift+arrow nudge (sets `repeat`), Space pan, modifier drags (Shift, Alt/Option, Cmd), Option-hover measuring: with #14, #17, #18 and #19.
+- Arrow and Shift+arrow nudge (sets `repeat`), Space pan, modifier drags (Shift, Alt/Option, Cmd), Option-hover measuring: with #14, #17, #18 and #19. Space pan landed with #14 slice 14b, outside the keymap (`canvas/navigation.ts`, canvas-navigation.md section 5).
 - Tooltips with shortcut labels (#15; the three panel toggles got theirs in 12b), the Keyboard Shortcuts window (`help.shortcuts`), the full parity pass against XD's published list for the Path/Pen, Text and preview groups, and the `text` context (#23).
 - User customization (XD had none).
 - **Bound keys with a menu or dialog open** (UI/UX's note on the PR): today they are neither prevented nor run, so Mod+R reloads and Mod+0, Mod+Equal and Mod+Minus zoom the page while an in-app menu or the unsaved-changes prompt is up, against the reason §6 gives for preventing planned keys. A candidate for a later slice: outside text entry, prevent (but don't run) bound keys while a menu or dialog is open. The System Architect weighs in there.

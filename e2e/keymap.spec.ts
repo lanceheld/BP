@@ -354,9 +354,9 @@ for (const os of OSES) {
   });
 }
 
-// #12 "Modifier drags: Shift constrains, Alt/Option duplicates or draws from center, Space pans". No tool draws, moves or
-// pans with the mouse yet (ADR 0020 "Deferred to later slices"): Space pan comes with #14, the tool framework with #15,
-// drawing from the center and constraining with #16 and #17, Shift-constrained move and Alt-drag duplicate with #18,
-// and Alt-hover measuring with #19. The helper is ready: `drag(page, from, to, { modifiers })` in support/canvas.ts. Each
-// of those issues replaces its part of this placeholder with real tests.
-test.fixme('modifier drags: Shift constrains, Alt/Option duplicates or draws from center, Space pans', () => {});
+// #12 "Modifier drags: Shift constrains, Alt/Option duplicates or draws from center, Space pans". Space pan landed with
+// #14 slice 14b and is tested in navigation.spec.ts. No tool draws or moves with the mouse yet (ADR 0020 "Deferred to
+// later slices"): the tool framework comes with #15, drawing from the center and constraining with #16 and #17,
+// Shift-constrained move and Alt-drag duplicate with #18, and Alt-hover measuring with #19. The helper is ready:
+// `drag(page, from, to, { modifiers })` in support/canvas.ts. Each of those issues replaces its part of this placeholder.
+test.fixme('modifier drags: Shift constrains, Alt/Option duplicates or draws from center', () => {});

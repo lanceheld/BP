@@ -5,6 +5,7 @@ import { DocumentDialogs } from './document/DocumentDialogs';
 import { DownloadToast } from './document/DownloadToast';
 import { runCommand } from './commands/app-commands';
 import { listenForShortcuts, type KeyDispatch } from './commands/shortcut-listener';
+import { connectCanvasNavigation } from './canvas/navigation';
 import type { CanvasHandle } from './canvas/CanvasView';
 import { AppMenu } from './menus/AppMenu';
 import { CanvasContextMenu } from './menus/CanvasContextMenu';
@@ -88,6 +89,16 @@ function DocumentApp(canvas: CanvasProps) {
         onDispatch: import.meta.env.MODE === 'e2e' ? (dispatch) => recordKey.current?.(dispatch) : undefined,
       }),
     [runtime, os, isMenuOpen],
+  );
+
+  // Pan and zoom with the pointer and Space (docs/ui/canvas-navigation.md section 5).
+  useEffect(
+    () =>
+      connectCanvasNavigation(window, {
+        view: runtime.view,
+        blocked: () => isMenuOpen() || runtime.dialogs.getState() !== null,
+      }),
+    [runtime, isMenuOpen],
   );
 
   useEffect(() => platform.window.onCloseRequested(() => runtime.closeRequested()), [platform, runtime]);
