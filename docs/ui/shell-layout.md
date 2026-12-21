@@ -168,7 +168,7 @@ Do not use plain accent `#1473e6` for small text on chrome (4.2:1); use `--bp-co
 - 10c: original SVG icon set (tools, commands, panels), replacing the CSS-drawn play and phone shapes. Spec: [icons.md](icons.md).
 - 10d: Windows/Linux hamburger variant and baseline screenshots at 1440x900, specified in section 12.
 - 10e: side-by-side comparison and sign-off (#56).
-- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom, {percent}` (a template since #14 slice 14a, and `{percent}` alone, formatted as canvas-navigation.md section 3 says), `Menu`, `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`. Icon-button labels come from the tables in [icons.md](icons.md) section 2.
+- Strings to catalog when i18n (#54) lands: tab labels (Design, Prototype, Share), `Mode`, `Document name`, `Untitled`, `Zoom`, `Zoom menu, {percent}` (since #14 slice 14e; `{percent}` is formatted as [canvas-navigation.md](canvas-navigation.md) section 3 says, and the field's value is `{percent}` alone), `Menu`, `Preview`, `Preview on device`, `Tools`, `Panels`, `Canvas`, `Properties`, `No selection`, `Select an object to see its properties.`, `Design canvas`. Icon-button labels come from the tables in [icons.md](icons.md) section 2.
 - Later: Preview behavior (#46), mode behaviors, document rename, inspector sections (#20), toolbar tools (#15), dark theme.
 
 ## Needs Lance to check against XD
