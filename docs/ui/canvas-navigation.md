@@ -33,7 +33,7 @@ All six are off while a dialog is open, as every command is. The keys are skippe
 ## 3. The zoom readout
 
 - The app bar's readout (shell-layout.md section 1) shows the live zoom: whole percents (`100%`, `67%`, `6400%`), and one decimal below 10% (`8.3%`, `2.5%`), with trailing zeros dropped (`5%`).
-- Its accessible name follows it: `Zoom, 67%`.
+- Its accessible name follows it: `Zoom, 67%`. (Superseded by section 6b since slice 14e: the field is named `Zoom` and the caret button `Zoom menu, 67%`.)
 - Slice 14a left it **inert** (`aria-disabled="true"`, nothing on activation). Slice 14c makes it the zoom dropdown's button (section 6), and widens its box to 76px (`--bp-size-zoom-readout-width`): four-digit zooms (`1200%` to `6400%`) are about 39px wide in Source Sans 3 at 14px, which ran about 3px into the left padding at 72px.
 - A zoom from the keyboard isn't announced to screen readers (only the readout's name changes). Slice 14c decides this in section 6 (no live region).
 
@@ -113,7 +113,7 @@ The readout becomes a **menu button**: it opens a menu of the zoom commands and 
 
 **ARIA:**
 
-- Button (the existing `data-testid="zoom-readout"`): `aria-haspopup="menu"`, `aria-expanded="true|false"`, `aria-controls` the panel's id when open. Its name stays `Zoom, {percent}` (section 3). The visible caret is `aria-hidden`.
+- Button (the existing `data-testid="zoom-readout"`): `aria-haspopup="menu"`, `aria-expanded="true|false"`, `aria-controls` the panel's id when open. Its name stays `Zoom, {percent}` (section 3). (Since slice 14e section 6b supersedes this: the caret button, `zoom-menu-button`, is named `Zoom menu, {percent}`.) The visible caret is `aria-hidden`.
 - Panel: `role="menu"`, `aria-label="Zoom"`, `aria-orientation="vertical"`, `tabindex="-1"`, `data-testid="zoom-menu-panel"`. Rows: `role="menuitem"` (`menuitemradio` with `aria-checked` for presets), `aria-disabled`, `aria-keyshortcuts` as in the hamburger, `data-testid="zoom-menu-item-<command id>"` (the new commands: `view.zoom25` and so on). Separators `role="separator"`; the shortcut and the check mark are `aria-hidden`.
 - **Live region: none.** A polite region would announce every wheel and pinch step and spam a screen reader. A zoom picked in the dropdown is already read: focus returns to the button and its name is the new level. A key-only zoom stays silent apart from the name change (a known gap for #55, the accessibility pass, to revisit with a debounced announcement).
 - Strings for #54: `Zoom`, `25%`, `50%`, `100%`, `200%`, `400%` (the percent format is section 3's).
@@ -202,7 +202,7 @@ Strings for #54: `Zoom` and `Zoom menu, {percent}`; `{percent}` is section 3's f
 ## 7. Later slices
 
 - **14d, the Zoom tool (Z):** click zooms in, Alt/Option-click zooms out, a dragged rectangle zooms to that area. Needs the tools of #15.
-- **14e, the editable readout:** specified in sections 6b and 6c. Depends on 14c.
+- **14e, the editable readout:** built; see section 6b (tests in 6c).
 
 ## 8. For Lance's side-by-side check
 
