@@ -13,14 +13,14 @@ We have no XD captures. The zoom steps, the fit padding, the readout's number fo
 
 ## 2. The zoom commands
 
-| Command           | Mac / Windows and Linux key | Does                                                                                            | Enabled when                          |
-| ----------------- | --------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Zoom In           | Cmd/Ctrl+= (also Shift+=)   | The next step up the zoom ladder, about the canvas center                                       | The zoom is below 6400%               |
-| Zoom Out          | Cmd/Ctrl+-                  | The next step down, about the canvas center                                                     | The zoom is above 2.5%                |
-| Zoom to Fit       | Cmd/Ctrl+0                  | Fits every visible top-level object of the page (artboards and loose objects), centered         | The page has a visible object         |
-| Zoom to Selection | Cmd/Ctrl+3                  | Fits the selected objects (hidden ones too, since they are selected), centered                  | Something is selected                 |
-| 100%              | Cmd/Ctrl+1                  | 100%, about the canvas center                                                                   | Always                                |
-| 200%              | Cmd/Ctrl+2                  | 200%, about the canvas center                                                                   | Always                                |
+| Command           | Mac / Windows and Linux key | Does                                                                                    | Enabled when                  |
+| ----------------- | --------------------------- | --------------------------------------------------------------------------------------- | ----------------------------- |
+| Zoom In           | Cmd/Ctrl+= (also Shift+=)   | The next step up the zoom ladder, about the canvas center                               | The zoom is below 6400%       |
+| Zoom Out          | Cmd/Ctrl+-                  | The next step down, about the canvas center                                             | The zoom is above 2.5%        |
+| Zoom to Fit       | Cmd/Ctrl+0                  | Fits every visible top-level object of the page (artboards and loose objects), centered | The page has a visible object |
+| Zoom to Selection | Cmd/Ctrl+3                  | Fits the selected objects (hidden ones too, since they are selected), centered          | Something is selected         |
+| 100%              | Cmd/Ctrl+1                  | 100%, about the canvas center                                                           | Always                        |
+| 200%              | Cmd/Ctrl+2                  | 200%, about the canvas center                                                           | Always                        |
 
 All six are off while a dialog is open, as every command is. The keys are skipped in text fields and while a menu is open (app-menu.md section 9).
 

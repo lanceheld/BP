@@ -47,6 +47,10 @@ describe('createViewStore', () => {
   });
 
   it('starts at a given viewport', () => {
-    expect(createViewStore({ zoom: 0.5, panX: 1, panY: 2 }).getState().viewport).toEqual({ zoom: 0.5, panX: 1, panY: 2 });
+    expect(createViewStore({ zoom: 0.5, panX: 1, panY: 2 }).getState().viewport).toEqual({
+      zoom: 0.5,
+      panX: 1,
+      panY: 2,
+    });
   });
 });

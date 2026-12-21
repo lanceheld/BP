@@ -80,8 +80,30 @@ export interface ViewSize {
  * side-by-side check confirms it (docs/ui/canvas-navigation.md).
  */
 export const ZOOM_STEPS: readonly number[] = Object.freeze([
-  0.025, 0.03125, 1 / 24, 0.0625, 1 / 12, 0.125, 1 / 6, 0.25, 1 / 3, 0.5, 2 / 3, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32,
-  48, 64,
+  0.025,
+  0.03125,
+  1 / 24,
+  0.0625,
+  1 / 12,
+  0.125,
+  1 / 6,
+  0.25,
+  1 / 3,
+  0.5,
+  2 / 3,
+  1,
+  1.5,
+  2,
+  3,
+  4,
+  6,
+  8,
+  12,
+  16,
+  24,
+  32,
+  48,
+  64,
 ]);
 
 /** How far apart two zooms may be and still count as the same step (a zoom read back from a fit, say). */

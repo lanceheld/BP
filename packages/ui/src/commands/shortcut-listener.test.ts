@@ -196,16 +196,16 @@ describe('listenForShortcuts', () => {
     const { run, log } = listen();
     const group = keydown(letter('g'));
     const tool = keydown({ key: 'v', code: 'KeyV' });
-    const zoom = keydown(letter('=', { code: 'Equal' }));
+    const grid = keydown(letter("'", { code: 'Quote' }));
 
-    [group, tool, zoom].forEach((event) => document.body.dispatchEvent(event));
+    [group, tool, grid].forEach((event) => document.body.dispatchEvent(event));
 
     expect(run).not.toHaveBeenCalled();
-    expect([group, tool, zoom].map((event) => event.defaultPrevented)).toEqual([true, true, true]);
+    expect([group, tool, grid].map((event) => event.defaultPrevented)).toEqual([true, true, true]);
     expect(log).toEqual([
       { id: 'object.group', keys: 'Mod+G', outcome: 'planned' },
       { id: 'tool.select', keys: 'V', outcome: 'planned' },
-      { id: 'view.zoomIn', keys: 'Mod+Equal', outcome: 'planned' },
+      { id: 'view.squareGrid', keys: 'Mod+Quote', outcome: 'planned' },
     ]);
   });
 

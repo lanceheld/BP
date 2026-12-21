@@ -137,7 +137,18 @@ describe('isEnabled', () => {
     [
       'with a selection',
       { selectionCount: 2 },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.delete', 'view.zoomSelection', ...PANELS, ...ZOOMS],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        'edit.delete',
+        'view.zoomSelection',
+        ...PANELS,
+        ...ZOOMS,
+      ],
     ],
     [
       'busy: file commands off, editing and panels not',
@@ -147,17 +158,49 @@ describe('isEnabled', () => {
     [
       'content on the page: Zoom to Fit',
       { hasContent: true },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'view.zoomFit', ...PANELS, ...ZOOMS],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        'view.zoomFit',
+        ...PANELS,
+        ...ZOOMS,
+      ],
     ],
     [
       'at the highest zoom: no Zoom In',
       { canZoomIn: false },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', ...PANELS, 'view.zoomOut', 'view.zoom100', 'view.zoom200'],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        ...PANELS,
+        'view.zoomOut',
+        'view.zoom100',
+        'view.zoom200',
+      ],
     ],
     [
       'at the lowest zoom: no Zoom Out',
       { canZoomOut: false },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', ...PANELS, 'view.zoomIn', 'view.zoom100', 'view.zoom200'],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        ...PANELS,
+        'view.zoomIn',
+        'view.zoom100',
+        'view.zoom200',
+      ],
     ],
     [
       'a dialog is open: everything off',
@@ -545,6 +588,7 @@ describe('zoom commands on a real runtime (#14, slice 14a)', () => {
     expect(runCommand('view.zoomFit', runtime)).toBe(true);
     expect(zoom(runtime).zoom).toBeCloseTo(520 / 812, 12);
 
+    runtime.editor.setSelection({ ids: [] }); // `node.insert` selected the artboard
     expect(runCommand('view.zoomSelection', runtime)).toBe(false);
     runtime.editor.setSelection({ ids: ['a'] });
     runCommand('view.zoom100', runtime);

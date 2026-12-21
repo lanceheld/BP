@@ -2,16 +2,7 @@ import { createDocument, createNode, type BpDocument, type Node } from '@bp/mode
 import { documentToScreen, FIT_PADDING_PX, MAX_ZOOM, MIN_ZOOM } from '@bp/render';
 import { describe, expect, it } from 'vitest';
 import type { ViewState } from './viewStore';
-import {
-  canZoomIn,
-  canZoomOut,
-  formatZoom,
-  hasVisibleContent,
-  zoomFit,
-  zoomSelection,
-  zoomStep,
-  zoomTo,
-} from './zoom';
+import { canZoomIn, canZoomOut, formatZoom, hasVisibleContent, zoomFit, zoomSelection, zoomStep, zoomTo } from './zoom';
 
 const SIZE = { width: 1000, height: 600 };
 const at = (zoom: number, panX = 0, panY = 0, size: ViewState['size'] = SIZE): ViewState => ({
