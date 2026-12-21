@@ -63,6 +63,8 @@ export interface CanvasViewProps {
   readonly selection?: readonly NodeId[];
   /** Hit testing and the selection box for the owner (the canvas context menu). */
   readonly handleRef?: Ref<CanvasHandle>;
+  /** Called with the canvas's CSS size whenever it is sized, so that zooms can be anchored at its center (#14). */
+  readonly onResize?: (size: { readonly width: number; readonly height: number }) => void;
 }
 
 function defaultCreate(ck: CanvasKit, canvas: HTMLCanvasElement, options: RendererOptions): Renderer {
@@ -79,6 +81,7 @@ export function CanvasView({
   viewport,
   selection,
   handleRef,
+  onResize,
 }: CanvasViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
@@ -87,6 +90,9 @@ export function CanvasView({
   const [active, setActive] = useState<ActiveRenderer | null>(null);
   // Bumping it remounts the canvas, which is the way out of a context that never came back.
   const [generation, setGeneration] = useState(0);
+  // Read through a ref, so that a new callback doesn't restart the renderer.
+  const onResizeRef = useRef(onResize);
+  onResizeRef.current = onResize;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -144,7 +150,7 @@ export function CanvasView({
           onContextRestored: () => clearTimeout(restoreTimer),
         });
         rendererRef.current = renderer;
-        stopWatching = watchSize(canvas, renderer);
+        stopWatching = watchSize(canvas, renderer, (size) => onResizeRef.current?.(size));
         setStatus('ready');
         const created = renderer;
         const fontApplied = font.then((bytes) => {
@@ -264,9 +270,13 @@ export function CanvasView({
 /**
  * Keeps the renderer sized to the element in device pixels: a `ResizeObserver` (with the exact
  * `devicePixelContentBoxSize` where the browser has it) plus a `matchMedia` watch for a window moving to a
- * screen with another pixel ratio. Returns a function that stops both.
+ * screen with another pixel ratio. Each size goes to `onSize` too, in CSS px. Returns a function that stops both.
  */
-function watchSize(canvas: HTMLCanvasElement, renderer: Renderer): () => void {
+function watchSize(
+  canvas: HTMLCanvasElement,
+  renderer: Renderer,
+  onSize: (size: { width: number; height: number }) => void,
+): () => void {
   const apply = (css?: { width: number; height: number }, device?: { width: number; height: number }): void => {
     const width = css?.width ?? canvas.clientWidth;
     const height = css?.height ?? canvas.clientHeight;
@@ -279,6 +289,7 @@ function watchSize(canvas: HTMLCanvasElement, renderer: Renderer): () => void {
         Math.abs(device.width - width * dpr) <= 1 &&
         Math.abs(device.height - height * dpr) <= 1;
       renderer.resize(width, height, dpr, plausible ? device : undefined);
+      onSize({ width, height });
     }
   };
   const cleanups: (() => void)[] = [];

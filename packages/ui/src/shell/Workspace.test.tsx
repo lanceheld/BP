@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { PlatformMenuBar } from '@bp/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { createViewStore } from '../canvas/viewStore';
 import { Workspace } from './Workspace';
 import { createFakePlatform } from '../testing/fake-platform';
 
@@ -189,6 +190,19 @@ describe('Workspace', () => {
     }
     expect(selected()).toEqual(['Design']);
     expect(screen.getByTestId('zoom-readout').textContent).toBe('100%');
+  });
+
+  it('shows the live zoom in the readout and its name (#14; canvas-navigation.md section 3)', () => {
+    const view = createViewStore();
+    render(<Workspace view={view} />);
+    const readout = screen.getByTestId('zoom-readout');
+    act(() => view.setViewport({ zoom: 2 / 3, panX: 0, panY: 0 }));
+    expect(readout.textContent).toBe('67%');
+    expect(readout.getAttribute('aria-label')).toBe('Zoom, 67%');
+    act(() => view.setViewport({ zoom: 0.025, panX: 0, panY: 0 }));
+    expect(readout.textContent).toBe('2.5%');
+    expect(readout.getAttribute('aria-label')).toBe('Zoom, 2.5%');
+    expect(readout.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('shows the empty inspector state', () => {

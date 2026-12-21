@@ -1,5 +1,5 @@
 import type { Matrix } from '@bp/model';
-import { multiply, scale } from './matrix';
+import { multiply, scale, type Rect } from './matrix';
 
 /** Pan and zoom of the canvas view. Pan is in CSS pixels. */
 export interface Viewport {
@@ -66,4 +66,63 @@ export function zoomAt(viewport: Viewport, screen: Point, zoom: number): Viewpor
 /** Moves the view by `dx`, `dy` CSS pixels; the zoom is kept as given. */
 export function panBy(viewport: Viewport, dx: number, dy: number): Viewport {
   return { ...viewport, panX: viewport.panX + dx, panY: viewport.panY + dy };
+}
+
+/** A canvas size in CSS pixels. */
+export interface ViewSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The zoom levels that Zoom In and Zoom Out step through, lowest first (#14). It runs from {@link MIN_ZOOM} to
+ * {@link MAX_ZOOM}, halving and doubling around 100% with the usual in-between steps. Unverified against XD: Lance's
+ * side-by-side check confirms it (docs/ui/canvas-navigation.md).
+ */
+export const ZOOM_STEPS: readonly number[] = Object.freeze([
+  0.025, 0.03125, 1 / 24, 0.0625, 1 / 12, 0.125, 1 / 6, 0.25, 1 / 3, 0.5, 2 / 3, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32,
+  48, 64,
+]);
+
+/** How far apart two zooms may be and still count as the same step (a zoom read back from a fit, say). */
+const STEP_TOLERANCE = 1e-6;
+
+/**
+ * The next zoom in {@link ZOOM_STEPS} above (`direction` 1) or below (-1) `zoom`. A zoom between two steps goes to the
+ * nearer one in that direction; at the end of the ladder it stays at the end. NaN counts as 100%.
+ */
+export function nextZoomStep(zoom: number, direction: 1 | -1): number {
+  const z = clampZoom(zoom);
+  if (direction === 1) {
+    return ZOOM_STEPS.find((step) => step > z * (1 + STEP_TOLERANCE)) ?? MAX_ZOOM;
+  }
+  return [...ZOOM_STEPS].reverse().find((step) => step < z * (1 - STEP_TOLERANCE)) ?? MIN_ZOOM;
+}
+
+/** The middle of a canvas of `size` CSS pixels, where keyboard and menu zooms are anchored. */
+export function viewCenter(size: ViewSize): Point {
+  return { x: size.width / 2, y: size.height / 2 };
+}
+
+/** The space Zoom to Fit and Zoom to Selection leave around what they fit, in CSS pixels (unverified against XD). */
+export const FIT_PADDING_PX = 40;
+
+/**
+ * The viewport that shows `rect` (document coordinates) as large as it fits in a canvas of `size`, with `padding` CSS
+ * pixels on every side, and centered. The zoom is clamped. A rect with no width or no height fits by its other side;
+ * a single point keeps 100%. When the padding leaves no room, it is dropped.
+ */
+export function fitRect(rect: Rect, size: ViewSize, padding: number = FIT_PADDING_PX): Viewport {
+  const pad = size.width > 2 * padding && size.height > 2 * padding ? padding : 0;
+  const availW = Math.max(1, size.width - 2 * pad);
+  const availH = Math.max(1, size.height - 2 * pad);
+  const fits = [rect.width > 0 ? availW / rect.width : Infinity, rect.height > 0 ? availH / rect.height : Infinity];
+  const best = Math.min(...fits);
+  const zoom = clampZoom(Number.isFinite(best) ? best : 1);
+  const center = viewCenter(size);
+  return {
+    zoom,
+    panX: center.x - (rect.x + rect.width / 2) * zoom,
+    panY: center.y - (rect.y + rect.height / 2) * zoom,
+  };
 }

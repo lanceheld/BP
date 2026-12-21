@@ -1,4 +1,5 @@
 import { serialize } from '@bp/model';
+import { clampZoom, type Viewport } from '@bp/render';
 import type { FileCommandId } from './file-shortcuts';
 import type { DocumentRuntime } from './runtime';
 
@@ -18,6 +19,11 @@ export interface BpTestDocumentHooks {
   state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
   /** Waits for prompts, so don't await it in `page.evaluate` when one will show. */
   run(id: FileCommandId): Promise<void>;
+  /**
+   * The view store's pan and zoom and the canvas size it last reported (docs/ui/canvas-navigation.md), which the zoom
+   * commands start from; `width` and `height` are 0 before the canvas has a size.
+   */
+  view(): { zoom: number; panX: number; panY: number; width: number; height: number };
 }
 
 let current: { runtime: DocumentRuntime; hooks: BpTestDocumentHooks } | null = null;
@@ -42,6 +48,10 @@ export function registerDocumentRuntime(runtime: DocumentRuntime): () => void {
         return { name, edited, canRevert, busy, hasHandle: handle !== null };
       },
       run: (id) => runtime.run(id),
+      view() {
+        const { viewport, size } = runtime.view.getState();
+        return { ...viewport, width: size?.width ?? 0, height: size?.height ?? 0 };
+      },
     },
   };
   return () => {
@@ -49,6 +59,19 @@ export function registerDocumentRuntime(runtime: DocumentRuntime): () => void {
       current = null;
     }
   };
+}
+
+/**
+ * The canvas hooks' `setViewport` calls this, so that the zoom commands start from the viewport a spec set. Does nothing
+ * before `App` has registered its runtime (a render spec on a bare canvas), or for a viewport the store would change
+ * (a zoom outside the range, a pan that isn't finite): the store would then draw its own viewport over the spec's.
+ */
+export function syncViewport(viewport: Viewport): void {
+  const fits =
+    clampZoom(viewport.zoom) === viewport.zoom && Number.isFinite(viewport.panX) && Number.isFinite(viewport.panY);
+  if (fits) {
+    current?.runtime.view.setViewport(viewport);
+  }
 }
 
 /** Throws until `App` has registered its runtime. */

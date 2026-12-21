@@ -120,6 +120,7 @@ export function connectNativeMenu(
     runtime.session.subscribe(onStateChange),
     runtime.dialogs.subscribe(onStateChange),
     runtime.leftPanel.subscribe(onStateChange),
+    runtime.view.subscribe(onStateChange),
     () => document.removeEventListener('focusin', onFocusIn),
     () => document.removeEventListener('focusout', onFocusOut),
   ];

@@ -15,14 +15,20 @@ export {
   DEFAULT_VIEWPORT,
   deviceMatrix,
   documentToScreen,
+  FIT_PADDING_PX,
+  fitRect,
   MAX_ZOOM,
   MIN_ZOOM,
+  nextZoomStep,
   panBy,
   screenToDocument,
+  viewCenter,
   viewMatrix,
+  ZOOM_STEPS,
   zoomAt,
   type Point,
   type Viewport,
+  type ViewSize,
 } from './viewport';
 export { flattenPath, parsePathData, type PathCommand } from './geometry/path-data';
 export { estimateTextSize, localOutline, type Contour, type Outline, type TextMeasurer } from './geometry/outline';

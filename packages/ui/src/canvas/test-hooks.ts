@@ -1,6 +1,6 @@
 import { deserialize } from '@bp/model';
 import { keymapHooks, type BpTestKeymapHooks } from '../commands/keymap-test-hooks';
-import { documentHooks, type BpTestDocumentHooks } from '../document/test-hooks';
+import { documentHooks, syncViewport, type BpTestDocumentHooks } from '../document/test-hooks';
 import type { OverlayState, Renderer, ViewOptions, Viewport, WireAction } from '@bp/render';
 
 /** An artboard title as the last frame drew it, in CSS px. */
@@ -93,6 +93,10 @@ export interface BpTestHooks {
    * know about it, and its next change draws the editor's document again: use either this or `document`.
    */
   loadDocument(json: string): void;
+  /**
+   * Sets the renderer's viewport at once, and the view store's (the zoom commands start from it) once `App` has one and
+   * the zoom is inside the range; a zoom outside it is drawn but leaves the store as it was.
+   */
   setViewport(viewport: Viewport): void;
   /** Resolves once the chrome font has loaded (or failed) and no frame is pending. */
   whenIdle(): Promise<void>;
@@ -163,7 +167,10 @@ export function attachTestHooks(renderer: Renderer, fontSettled: Promise<unknown
       }
       require_().setDocument(result.doc, page.id);
     },
-    setViewport: (viewport) => require_().setViewport(viewport),
+    setViewport(viewport) {
+      require_().setViewport(viewport);
+      syncViewport(viewport);
+    },
     whenIdle: () => fontSettled.then(() => require_().whenIdle()),
     overlayTitles: () =>
       require_().overlayLayout.titles.map(({ id, text, x, baseline, width, box }) => ({

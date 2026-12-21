@@ -3,6 +3,16 @@ import type { DocumentRuntime } from '../document/runtime';
 import type { FileCommandId } from '../document/file-shortcuts';
 import { DELETE_REFUSED } from '../document/strings';
 import { PANEL_TITLES, type PanelId } from '../shell/leftPanelState';
+import {
+  canZoomIn,
+  canZoomOut,
+  hasVisibleContent,
+  zoomFit,
+  zoomSelection,
+  zoomStep,
+  zoomTo,
+} from '../canvas/zoom';
+import type { Viewport } from '@bp/render';
 
 /** `other` is Windows and Linux; browsers follow their OS. */
 export type PerOs<T> = T | { readonly mac: T; readonly other: T };
@@ -20,6 +30,11 @@ export interface CommandState {
   readonly selectionCount: number;
   /** The open left panel. */
   readonly openPanel: PanelId | null;
+  /** The zoom is below the highest (Zoom In) or above the lowest (Zoom Out). */
+  readonly canZoomIn: boolean;
+  readonly canZoomOut: boolean;
+  /** The shown page has something visible to fit (Zoom to Fit). */
+  readonly hasContent: boolean;
 }
 
 export interface BuiltCommand {
@@ -47,6 +62,22 @@ const panelCommand = (id: PanelId): BuiltCommand => ({
   label: (s) => `${s.openPanel === id ? 'Hide' : 'Show'} ${PANEL_TITLES[id]} Panel`,
   enabled: () => true, // `isEnabled` still turns it off while a dialog is open
   run: ({ leftPanel }) => leftPanel.togglePanel(id),
+});
+
+/** A zoom command (docs/ui/canvas-navigation.md section 2): sets the view store's viewport, if there is one to set. */
+const zoomCommand = (
+  label: string,
+  enabled: (s: CommandState) => boolean,
+  next: (runtime: DocumentRuntime) => Viewport | null,
+): BuiltCommand => ({
+  label,
+  enabled,
+  run(runtime) {
+    const viewport = next(runtime);
+    if (viewport !== null) {
+      runtime.view.setViewport(viewport);
+    }
+  },
 });
 
 const fileCommand = (
@@ -158,12 +189,24 @@ export const APP_COMMANDS = {
   'view.mode.design': todo('Design Mode', 11),
   'view.mode.prototype': todo('Prototype Mode', 42),
   'view.mode.share': todo('Share Mode', 48),
-  'view.zoomIn': todo('Zoom In', 14),
-  'view.zoomOut': todo('Zoom Out', 14),
-  'view.zoomFit': todo('Zoom to Fit', 14),
-  'view.zoomSelection': todo('Zoom to Selection', 14),
-  'view.zoom100': todo('100%', 14),
-  'view.zoom200': todo('200%', 14),
+  // Built in slice 14a (#14): anchored at the canvas center, or fitting content or the selection.
+  'view.zoomIn': zoomCommand('Zoom In', (s) => s.canZoomIn, ({ view }) => zoomStep(view.getState(), 1)),
+  'view.zoomOut': zoomCommand('Zoom Out', (s) => s.canZoomOut, ({ view }) => zoomStep(view.getState(), -1)),
+  'view.zoomFit': zoomCommand(
+    'Zoom to Fit',
+    (s) => s.hasContent,
+    ({ view, editor }) => zoomFit(view.getState(), editor.getState().document),
+  ),
+  'view.zoomSelection': zoomCommand(
+    'Zoom to Selection',
+    (s) => s.selectionCount > 0,
+    ({ view, editor }) => {
+      const { document, selection } = editor.getState();
+      return zoomSelection(view.getState(), document, selection.ids);
+    },
+  ),
+  'view.zoom100': zoomCommand('100%', () => true, ({ view }) => zoomTo(view.getState(), 1)),
+  'view.zoom200': zoomCommand('200%', () => true, ({ view }) => zoomTo(view.getState(), 2)),
   'view.layoutGrid': todo('Show / Hide Layout Grid', 19),
   'view.squareGrid': todo('Show / Hide Square Grid', 19),
   'view.guides.toggle': todo('Hide / Show All Guides', 19),
@@ -234,6 +277,7 @@ export function isPlanned(command: BuiltCommand | PlannedCommand): command is Pl
 export function readCommandState(runtime: DocumentRuntime): CommandState {
   const editor = runtime.editor.getState();
   const session = runtime.session.getState();
+  const view = runtime.view.getState();
   return {
     dialogOpen: runtime.dialogs.getState() !== null,
     busy: session.busy !== null,
@@ -244,6 +288,9 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
     redoLabel: editor.redoLabel,
     selectionCount: editor.selection.ids.length,
     openPanel: runtime.leftPanel.getState().open,
+    canZoomIn: canZoomIn(view),
+    canZoomOut: canZoomOut(view),
+    hasContent: hasVisibleContent(editor.document),
   };
 }
 

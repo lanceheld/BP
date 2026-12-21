@@ -41,6 +41,9 @@ const CLEAN: CommandState = {
   redoLabel: null,
   selectionCount: 0,
   openPanel: null,
+  canZoomIn: true,
+  canZoomOut: true,
+  hasContent: false,
 };
 /** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen, Cut, Copy, Paste. */
 const MAC_SYSTEM_KEYS: readonly Keys[] = [
