@@ -297,3 +297,80 @@ describe('a key that was held when the dialog opened', () => {
     expect(fireEvent.keyDown(screen.getByTestId('error-dialog-ok'), { key: 'Enter', repeat: true })).toBe(false);
   });
 });
+
+describe('restore prompt', () => {
+  const askRecover = (s: ReturnType<typeof setup>, name: string | null = 'Landing.bp') => {
+    let answer!: ReturnType<typeof s.dialogs.recover>;
+    act(() => {
+      answer = s.dialogs.recover({ name, savedAt: Date.now() - 5 * 60_000 });
+    });
+    return answer;
+  };
+  const describedBy = () => document.getElementById(dialog().getAttribute('aria-describedby') ?? '') as HTMLElement;
+
+  it('names the document and the time, with Restore focused', () => {
+    const s = setup();
+    void askRecover(s);
+
+    expect(dialog().dataset.testid).toBe('recovery-dialog');
+    expect(document.getElementById(dialog().getAttribute('aria-labelledby') ?? '')?.textContent).toBe(
+      'Restore your unsaved work?',
+    );
+    expect([...describedBy().querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      '“Landing.bp” had unsaved changes when Blank Page last closed or reloaded. A recovery copy was made 5 minutes ago.',
+      'If you discard it, the recovery copy is deleted for good. Files you saved aren’t changed.',
+    ]);
+    const time = screen.getByTestId('recovery-time');
+    expect(time.tagName).toBe('TIME');
+    expect(Number.isNaN(Date.parse(time.getAttribute('datetime') ?? ''))).toBe(false);
+    expect(describedBy().querySelector('bdi')?.textContent).toBe('Landing.bp');
+    expect(focused()).toBe('recovery-restore');
+  });
+
+  it('cleans the untrusted name, and calls a never-saved copy Untitled', () => {
+    const s = setup();
+    void askRecover(s, 'a\u202Egpj.bp');
+    expect(describedBy().querySelector('bdi')?.textContent).toBe('agpj.bp');
+    act(() => s.dialogs.answer(s.dialogs.getState()?.id as number, 'restore'));
+
+    void askRecover(s, null);
+    expect(describedBy().querySelector('bdi')?.textContent).toBe('Untitled');
+  });
+
+  it.each([
+    ['windows', ['recovery-restore', 'recovery-discard']],
+    ['linux', ['recovery-restore', 'recovery-discard']],
+    ['mac', ['recovery-discard', 'recovery-restore']],
+  ])('orders the buttons for %s', (os, order) => {
+    const s = setup({ os });
+    void askRecover(s);
+    expect(buttons()).toEqual(order);
+    expect(screen.getByTestId('recovery-discard').dataset.apart).toBe(os === 'mac' ? 'true' : undefined);
+    expect(screen.getByTestId('recovery-discard').dataset.look).toBe('danger');
+  });
+
+  it.each([
+    ['recovery-restore', 'restore'],
+    ['recovery-discard', 'discard'],
+  ])('%s answers %s', async (testId, expected) => {
+    const answer = askRecover(setup());
+    act(() => void fireEvent.click(screen.getByTestId(testId)));
+    await expect(answer).resolves.toBe(expected);
+    expect(screen.queryByTestId('recovery-dialog')).toBeNull();
+  });
+
+  it('Escape restores', async () => {
+    const answer = askRecover(setup());
+    expect(escape().defaultPrevented).toBe(true);
+    await expect(answer).resolves.toBe('restore');
+  });
+
+  it('restores when the browser closes it on its own', async () => {
+    const answer = askRecover(setup({ strict: true }));
+    await tasks();
+    expect(screen.getByTestId('recovery-dialog')).toBeTruthy();
+    act(() => dialog().close());
+    await tasks();
+    await expect(answer).resolves.toBe('restore');
+  });
+});

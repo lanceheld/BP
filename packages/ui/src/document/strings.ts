@@ -154,3 +154,22 @@ export const SPOKEN_KEYS = {
     ArrowRight: 'Right Arrow',
   },
 } as const;
+
+/** The restore prompt and recovery copies (docs/ui/recovery-prompt.md, ADR 0021). */
+export const RECOVERY = {
+  title: 'Restore your unsaved work?',
+  body: '“{name}” had unsaved changes when Blank Page last closed or reloaded. A recovery copy was made {when}.',
+  warning: 'If you discard it, the recovery copy is deleted for good. Files you saved aren’t changed.',
+  restore: 'Restore',
+  discard: 'Discard',
+  unreadable: 'Blank Page couldn’t restore your unsaved work. The recovery copy was damaged and has been removed.',
+  writeFailed: 'Blank Page can’t make recovery copies right now. Save your work to keep it.',
+  when: {
+    underAMinute: 'less than a minute ago',
+    oneMinute: '1 minute ago',
+    minutes: '{count} minutes ago',
+    today: 'today at {time}',
+    yesterday: 'yesterday at {time}',
+    earlier: 'on {date} at {time}',
+  },
+} as const;

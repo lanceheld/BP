@@ -5,6 +5,7 @@ import { windowTitle } from './window-title';
 const state = (name: string | null, edited: boolean): DocumentSessionState => ({
   name: name ?? 'Untitled',
   handle: name === null ? null : { name },
+  fileName: name,
   edited,
   canRevert: false,
   busy: null,
