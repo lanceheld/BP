@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES, PlatformFsError, type PlatformFsErrorCode } from '../fs';
+import { PlatformFsError, type PlatformFsErrorCode } from '../fs';
 
 /** `DOMException` names with a code of their own; every other failure is `io` (ADR 0014 §5). */
 const CODES: ReadonlyMap<string, PlatformFsErrorCode> = new Map([
@@ -30,11 +30,4 @@ export function toFsError(error: unknown, message: string): PlatformFsError {
   const detail =
     name === undefined ? String(error) : `${name}: ${String((error as { message?: unknown }).message ?? '')}`;
   return new PlatformFsError(CODES.get(name ?? '') ?? 'io', message, detail, { cause: error });
-}
-
-/** Throws `too_large` over `MAX_FILE_BYTES`. */
-export function checkSize(byteLength: number): void {
-  if (byteLength > MAX_FILE_BYTES) {
-    throw new PlatformFsError('too_large', 'File is over the size limit', `${byteLength} > ${MAX_FILE_BYTES} bytes`);
-  }
 }

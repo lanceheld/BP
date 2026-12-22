@@ -1,6 +1,6 @@
 /**
- * Recovery copies of unsaved work (ADR 0021). Adapters: `@bp/platform/web` (IndexedDB) and `@bp/platform/tauri` (none
- * until 9b). Failures reject with `PlatformFsError`.
+ * Recovery copies of unsaved work (ADR 0021). Adapters: `@bp/platform/web` (IndexedDB) and `@bp/platform/tauri` (files
+ * kept by Rust). Failures reject with `PlatformFsError`.
  */
 
 /** One recovery copy: a whole `.bp` file plus what the prompt shows. Untrusted when read back. */

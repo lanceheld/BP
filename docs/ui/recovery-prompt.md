@@ -1,4 +1,4 @@
-# Recovery prompt (issue #9, slice 9a)
+# Recovery prompt (issue #9, slices 9a and 9b)
 
 Look, wording and interaction spec for the dialog that offers to restore unsaved work at launch. It builds on [document-dialogs.md](document-dialogs.md): the same `DialogFrame`, button kinds, tokens, focus ring, fade, reduced motion and `<bdi>` name handling. Only the differences are listed here. No new tokens, CSS or icons. User-facing name is **Blank Page**.
 
@@ -6,8 +6,8 @@ XD offers to recover documents after a crash. We have no XD reference captures, 
 
 ## 1. When it appears
 
-- At launch (web load or reload), when a recovery copy holds unsaved work that no running window or tab owns. This covers a crash, a forced quit and a reload that dropped unsaved changes.
-- **Slice 9a is web only.** The desktop app keeps no copies yet, so nothing here happens on desktop (start, quit or forced quit, including quitting with the prompt open) until 9b.
+- At launch (starting the desktop app, or loading or reloading the web page), when a recovery copy holds unsaved work that no running window or tab owns. This covers a crash, a forced quit and a reload that dropped unsaved changes.
+- **Web and desktop** behave the same. On desktop, recovery copies are `.bp` files in the app's local data folder (ADR 0021, 9b).
 - The normal shell renders first, with the blank `Untitled` document; the dialog opens **over** it with the standard backdrop. No splash screen or separate window.
 - The blank document takes no edits until the check has finished and the prompt is answered. Autosave must not overwrite or delete the offered copy before then.
 - One dialog per launch. If there are several copies (web tabs), offer the newest and leave the others for later launches.

@@ -15,7 +15,7 @@ export function createTauriPlatform(invoke?: Invoke): Platform {
     kind: 'tauri',
     fs: createTauriFs(invoke),
     window: createTauriWindow(invoke),
-    recovery: createTauriRecovery(),
+    recovery: createTauriRecovery(invoke),
     menuBar: createTauriMenuBar(invoke),
   };
 }

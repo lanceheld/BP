@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::atomic::{has_extension, write_atomic_with, NoHooks, WriteOptions, MAX_FILE_BYTES};
 use crate::error::{FsError, FsErrorCode};
+use crate::ipc::is_bidi_control;
 use crate::read::read_limited;
 
 /// A dialog filter. `extensions` have no dot: `["bp"]`.
@@ -164,13 +165,13 @@ fn extensions_of(accept: &[FileType]) -> Vec<String> {
 /// Longest suggested name passed to the Save dialog, in bytes (the usual file-name limit).
 pub(crate) const MAX_NAME_BYTES: usize = 255;
 
-/// Makes a webview-supplied name safe to prefill: drops path separators and control
-/// characters (including NUL), trims whitespace, caps the length at `MAX_NAME_BYTES` on a
-/// character boundary, and falls back to "Untitled" when nothing usable is left.
+/// Makes a webview-supplied name safe to prefill: drops path separators, control characters
+/// (including NUL) and bidi controls, trims whitespace, caps the length at `MAX_NAME_BYTES` on
+/// a character boundary, and falls back to "Untitled" when only dots and spaces are left.
 pub(crate) fn sanitize_file_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .filter(|c| !matches!(c, '/' | '\\') && !c.is_control())
+        .filter(|&c| !matches!(c, '/' | '\\') && !c.is_control() && !is_bidi_control(c))
         .collect();
     let mut out = String::new();
     for c in cleaned.trim().chars() {
@@ -179,7 +180,7 @@ pub(crate) fn sanitize_file_name(name: &str) -> String {
         }
         out.push(c);
     }
-    if out.is_empty() || out == "." || out == ".." {
+    if out.chars().all(|c| c == '.' || c.is_whitespace()) {
         "Untitled".to_owned()
     } else {
         out
@@ -251,6 +252,25 @@ mod tests {
             ("..", "Untitled"),
             (".", "Untitled"),
             ("\0\0", "Untitled"),
+        ];
+        for &(input, expected) in table {
+            assert_eq!(sanitize_file_name(input), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_file_name_drops_bidi_controls_and_blanks_dots_and_spaces() {
+        let table: &[(&str, &str)] = &[
+            ("a\u{202e}pb.bp", "apb.bp"),
+            (
+                "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{2066}\u{2067}\u{2068}\u{2069}x",
+                "x",
+            ),
+            ("\u{202e}..", "Untitled"),
+            (". . ", "Untitled"),
+            ("...", "Untitled"),
+            ("..a", "..a"),
+            ("a\u{200d}b", "a\u{200d}b"),
         ];
         for &(input, expected) in table {
             assert_eq!(sanitize_file_name(input), expected, "{input:?}");

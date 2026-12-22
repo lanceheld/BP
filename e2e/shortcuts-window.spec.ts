@@ -392,7 +392,9 @@ test.describe('in the macOS desktop app', () => {
       Object.assign(window, { calls, __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 } });
     });
     await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
-    await expect.poll(async () => (await commands(page)).sort()).toEqual(['menu_set', 'window_guard_close']);
+    await expect
+      .poll(async () => (await commands(page)).sort())
+      .toEqual(['menu_set', 'recovery_claim', 'window_guard_close']);
     await appReady(page);
   }
 

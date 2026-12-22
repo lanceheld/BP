@@ -44,7 +44,7 @@ function toAccept(accept: readonly FileType[]): FileType[] {
 }
 
 /** Rebuilds `PlatformFsError` from Rust's `{ code, message, detail? }`; anything else is `io`. */
-function toError(cmd: string, error: unknown): PlatformFsError {
+export function toError(cmd: string, error: unknown): PlatformFsError {
   if (typeof error === 'object' && error !== null && 'code' in error && isPlatformFsErrorCode(error.code)) {
     const message = 'message' in error && typeof error.message === 'string' ? error.message : error.code;
     const detail = 'detail' in error && typeof error.detail === 'string' ? error.detail : undefined;
@@ -54,8 +54,8 @@ function toError(cmd: string, error: unknown): PlatformFsError {
   return new PlatformFsError('io', `${cmd} failed`, detail, { cause: error });
 }
 
-/** `fs_read` returns a raw `Response`, which arrives as an `ArrayBuffer`. */
-function toBytes(value: unknown): Uint8Array {
+/** A command that returns a raw `Response` (`cmd`) gives an `ArrayBuffer`. */
+export function toBytes(value: unknown, cmd = 'fs_read'): Uint8Array {
   if (value instanceof ArrayBuffer) {
     return new Uint8Array(value);
   }
@@ -65,7 +65,7 @@ function toBytes(value: unknown): Uint8Array {
   if (Array.isArray(value) && value.every((b) => typeof b === 'number')) {
     return Uint8Array.from(value);
   }
-  throw new PlatformFsError('io', 'fs_read returned no bytes', typeof value);
+  throw new PlatformFsError('io', `${cmd} returned no bytes`, typeof value);
 }
 
 export function createTauriFs(invoke: Invoke = coreInvoke): PlatformFs {

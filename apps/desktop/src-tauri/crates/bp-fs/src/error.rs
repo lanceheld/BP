@@ -132,7 +132,8 @@ pub(crate) mod win {
 }
 
 /// Maps an `io::Error` to a stable code. Raw OS codes are checked before `kind()`
-/// because `ErrorKind::StorageFull`/`ReadOnlyFilesystem` need Rust 1.83 (MSRV is 1.77).
+/// because they cover more than `ErrorKind::StorageFull` and `ReadOnlyFilesystem` (EDQUOT,
+/// the Windows locking codes).
 pub(crate) fn code_for(error: &io::Error) -> FsErrorCode {
     if let Some(code) = error.raw_os_error().and_then(code_for_raw) {
         return code;

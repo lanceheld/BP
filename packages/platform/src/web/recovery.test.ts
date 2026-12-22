@@ -250,6 +250,25 @@ describe('web recovery', () => {
     await expect(database(indexedDB).keys()).resolves.toEqual({ meta: [], bytes: [] });
   });
 
+  it('cleans the name it stores, and the name it reads back', async () => {
+    const { indexedDB, page } = origin();
+    const override = String.fromCodePoint(0x202e);
+    const first = page();
+    await first.recovery.write(copy(1, `Land${override}ing`));
+    await first.close();
+    const second = page();
+    const claimed = await second.recovery.claim();
+    expect(claimed?.copy.name).toBe('Landing.bp');
+    claimed?.release();
+    await settle();
+
+    // As another page or an extension could store it.
+    const bytes = new Uint8Array([1]);
+    await database(indexedDB).put({ id: 'id-1', name: `a${override}b.bp`, savedAt: 1, byteLength: 1, v: 1 }, bytes);
+
+    expect((await page().recovery.claim())?.copy.name).toBe('ab.bp');
+  });
+
   it('refuses bytes over the file limit', async () => {
     const { page } = origin();
     const huge = { byteLength: MAX_FILE_BYTES + 1 } as Uint8Array;
