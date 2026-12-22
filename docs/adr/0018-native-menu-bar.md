@@ -1,6 +1,6 @@
 # ADR 0018: The native macOS menu bar (#11, slice 11c)
 
-- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). The PR for slice 11c has the final status. §4 amended by [ADR 0020](0020-keymap.md) §6 (planned and disabled keys are prevented too). §1 amended by [ADR 0022](0022-recent-files.md) §6: the number of Open Recent rows changes the structure, and the bar sends `menu_set` again then (slice 9c-2). System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
+- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). The PR for slice 11c has the final status. §4 amended by [ADR 0020](0020-keymap.md) §6 (planned and disabled keys are prevented too). §1 amended by [ADR 0022](0022-recent-files.md) §6: the number of Open Recent rows changes the structure, and the bar sends `menu_set` again then, each time with a new channel (built in slice 9c-2; rebuilding while the menu is open is _(unchecked)_ on a Mac, checklist item 11). §3 amended by ADR 0022 As built (9c-2): a failed `menu_update` sends the whole bar again, and `show` rejects if that fails too, so `show` resolves only once Rust has the nodes. System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
 - **Issue:** #11; also the 11c items of #156 and #160. Builds on [ADR 0016](0016-window-close.md) §5 (Quit) and [ADR 0017](0017-menu-spec.md)
 
 ## Context
@@ -156,12 +156,13 @@ Before any macOS build reaches users, together with ADR 0016's list:
 8. In the Save As panel, with edits in the document: Cmd+Z, Shift+Cmd+Z and Backspace don't change the document (Undo, Redo and Delete are grey while it is open), and Cmd+X, C, V act on the name field. Cmd+A is known not to (§5). Also File > Open's panel.
 9. With a hung page: Quit with the mouse, then Cmd+Q. Note what each does in #154.
 10. With the canvas context menu open, and then the zoom dropdown: Cmd+Y and Backspace run nothing (the Layers panel doesn't toggle, the selection isn't deleted), and there is no beep. Arrow keys, Enter and Escape still work in the menu. ADR 0020 "Slice 12c" §A.
+11. **Open Recent (ADR 0022 §6, slice 9c-2), unchecked:** at launch the rows appear once the list is read. Save As a large document to a new name and open File > Open Recent while it writes: when the save ends the list grows by one and the bar is rebuilt (`menu_set`) while the menu is open. Nothing crashes, the menu closes or shows the new rows, and a click on a row opens the file its label named, or nothing. Two files named `Index.bp` show their folders; a file name with `&` shows the `&`.
 
 ## Risks
 
 - **All of the macOS behavior is untested.** The worst likely results are a command that runs twice (§4) and dead keys in text fields (§5). Items 2, 3 and 7 find both, and §7 covers a bar that doesn't appear.
 - **Non-US keyboards:** AppKit matches the typed character and the page has its own rules (ADR 0015 §3), so a key the page doesn't recognize may still reach the menu. It still runs once.
-- **The structure is fixed after the first `show`.** Recent files (#9) and plugins (#53) will need to send `menu_set` again.
+- **The structure changes with the number of recent files** (ADR 0022 §6, slice 9c-2): the bar is then rebuilt with `menu_set`. Plugins (#53) will need the same.
 
 ## Rejected
 
