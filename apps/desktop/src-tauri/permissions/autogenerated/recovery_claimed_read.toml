@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recovery-claimed-read"
+description = "Enables the recovery_claimed_read command without any pre-configured scope."
+commands.allow = ["recovery_claimed_read"]
+
+[[permission]]
+identifier = "deny-recovery-claimed-read"
+description = "Denies the recovery_claimed_read command without any pre-configured scope."
+commands.deny = ["recovery_claimed_read"]

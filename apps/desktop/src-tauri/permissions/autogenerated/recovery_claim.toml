@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recovery-claim"
+description = "Enables the recovery_claim command without any pre-configured scope."
+commands.allow = ["recovery_claim"]
+
+[[permission]]
+identifier = "deny-recovery-claim"
+description = "Denies the recovery_claim command without any pre-configured scope."
+commands.deny = ["recovery_claim"]

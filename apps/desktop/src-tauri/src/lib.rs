@@ -1,6 +1,7 @@
 //! Tauri shell for Blank Page. File access goes through four commands that wrap
 //! `bp_fs::FsService` (ADR 0013): paths come only from native dialogs shown here in Rust,
-//! and the frontend refers to files by grant id. Closing the window waits for the page's answer
+//! and the frontend refers to files by grant id. Recovery copies go through five `recovery_*`
+//! commands over `bp_fs::RecoveryStore`, in the app's own folder (ADR 0021 9b). Closing the window waits for the page's answer
 //! (ADR 0016; the decisions are in `close_guard`). Keep the code here free of logic: it is not
 //! covered by tests until the tauri-driver smoke test lands (#145).
 
@@ -12,13 +13,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bp_fs::{
-    parse_write_request, DialogProvider, FileType, FsError, FsErrorCode, FsService, GrantedFile,
-    Grants, WriteBody, GRANT_HEADER,
+    parse_recovery_write_request, parse_write_request, DialogProvider, FileType, FsError,
+    FsErrorCode, FsService, GrantedFile, Grants, RecoveryStore, SettleAction, WriteBody,
+    GRANT_HEADER, RECOVERY_NAME_HEADER, RECOVERY_SAVED_AT_HEADER,
 };
 use close_guard::{CloseAction, CloseGuard};
 use menu::MenuState;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
+use tauri::webview::PageLoadEvent;
 use tauri::{
     AppHandle, CloseRequestApi, Manager, State, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
@@ -188,6 +191,100 @@ async fn fs_write(window: WebviewWindow, request: Request<'_>) -> Result<(), Err
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaimDto {
+    name: Option<String>,
+    saved_at: f64,
+    byte_length: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SettleArg {
+    Adopt,
+    Release,
+    Remove,
+}
+
+impl From<SettleArg> for SettleAction {
+    fn from(action: SettleArg) -> Self {
+        match action {
+            SettleArg::Adopt => Self::Adopt,
+            SettleArg::Release => Self::Release,
+            SettleArg::Remove => Self::Remove,
+        }
+    }
+}
+
+/// Runs `call` on the blocking pool against the store, for the calling window's label.
+async fn with_recovery<T: Send + 'static>(
+    window: WebviewWindow,
+    call: impl FnOnce(&RecoveryStore, &str) -> Result<T, FsError> + Send + 'static,
+) -> Result<T, ErrorDto> {
+    blocking(move || Ok(call(&window.state::<RecoveryStore>(), window.label())?)).await
+}
+
+#[tauri::command]
+async fn recovery_claim(window: WebviewWindow) -> Result<Option<ClaimDto>, ErrorDto> {
+    let claim = with_recovery(window, |store, label| store.claim(label)).await?;
+    Ok(claim.map(|claim| ClaimDto {
+        name: claim.name,
+        // At most 8.64e15, which an f64 holds exactly.
+        saved_at: claim.saved_at as f64,
+        byte_length: claim.byte_length,
+    }))
+}
+
+#[tauri::command]
+async fn recovery_claimed_read(window: WebviewWindow) -> Result<Response, ErrorDto> {
+    let bytes = with_recovery(window, |store, label| store.claimed_read(label)).await?;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+async fn recovery_settle(window: WebviewWindow, action: SettleArg) -> Result<(), ErrorDto> {
+    with_recovery(window, |store, label| store.settle(label, action.into())).await
+}
+
+#[tauri::command]
+async fn recovery_write(window: WebviewWindow, request: Request<'_>) -> Result<(), ErrorDto> {
+    let header = |name| request.headers().get(name).map(|value| value.as_bytes());
+    let body = match request.body() {
+        InvokeBody::Raw(bytes) => WriteBody::Raw(bytes),
+        _ => WriteBody::NotRaw,
+    };
+    let write = parse_recovery_write_request(
+        header(RECOVERY_SAVED_AT_HEADER),
+        header(RECOVERY_NAME_HEADER),
+        body,
+    )?;
+    // As in `fs_write`: the body is borrowed, and moving it would copy up to 1 GiB.
+    tokio::task::block_in_place(|| {
+        window
+            .state::<RecoveryStore>()
+            .write(window.label(), &write)
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn recovery_clear(window: WebviewWindow) -> Result<(), ErrorDto> {
+    with_recovery(window, |store, label| store.clear(label)).await
+}
+
+/// The store in `app_local_data_dir()/recovery/`: local, so 1 GiB files never travel with a
+/// roaming profile.
+fn recovery_store(app: &AppHandle) -> RecoveryStore {
+    match app.path().app_local_data_dir() {
+        Ok(dir) => RecoveryStore::new(dir.join("recovery")),
+        Err(error) => {
+            eprintln!("Blank Page: no folder for recovery copies: {error}");
+            RecoveryStore::disabled()
+        }
+    }
+}
+
 /// How long the page has to answer a close request before the native dialog offers to close.
 const CLOSE_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -296,6 +393,14 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
                     let _ = window.set_title(&title);
                 }
             })
+            // A reloaded page claims the copy of the page it replaces (ADR 0021 9b.2).
+            .on_page_load(|window, payload| {
+                if payload.event() == PageLoadEvent::Started {
+                    window
+                        .state::<RecoveryStore>()
+                        .forget_window(window.label());
+                }
+            })
             .build()?;
     }
     Ok(())
@@ -313,11 +418,17 @@ pub fn run() {
         .setup(|app| {
             // Before the window and the page exist, so that Quit works from the start.
             menu::install_small_bar(app.handle())?;
+            app.manage(recovery_store(app.handle()));
             Ok(create_windows(app.handle())?)
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                on_close_requested(window, api);
+            match event {
+                WindowEvent::CloseRequested { api, .. } => on_close_requested(window, api),
+                // Its recovery copy, if it still has one, is left for the next launch.
+                WindowEvent::Destroyed => window
+                    .state::<RecoveryStore>()
+                    .forget_window(window.label()),
+                _ => {}
             }
         })
         .on_menu_event(menu::on_menu_event)
@@ -330,7 +441,12 @@ pub fn run() {
             window_close_handled,
             window_close,
             menu::menu_set,
-            menu::menu_update
+            menu::menu_update,
+            recovery_claim,
+            recovery_claimed_read,
+            recovery_settle,
+            recovery_write,
+            recovery_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running Blank Page");
@@ -367,7 +483,12 @@ mod tests {
                 "allow-window-close-handled",
                 "allow-window-close",
                 "allow-menu-set",
-                "allow-menu-update"
+                "allow-menu-update",
+                "allow-recovery-claim",
+                "allow-recovery-claimed-read",
+                "allow-recovery-settle",
+                "allow-recovery-write",
+                "allow-recovery-clear"
             ])
         );
     }
@@ -396,6 +517,30 @@ mod tests {
                 .collect::<std::collections::HashSet<_>>()
                 .len(),
             3
+        );
+    }
+
+    #[test]
+    fn settle_actions_and_claims_have_the_wire_form() {
+        for (wire, action) in [
+            ("adopt", SettleAction::Adopt),
+            ("release", SettleAction::Release),
+            ("remove", SettleAction::Remove),
+        ] {
+            let parsed: SettleArg = serde_json::from_value(serde_json::json!(wire)).unwrap();
+            assert_eq!(SettleAction::from(parsed), action);
+        }
+        for wire in ["Adopt", "delete", ""] {
+            assert!(serde_json::from_value::<SettleArg>(serde_json::json!(wire)).is_err());
+        }
+        let claim = ClaimDto {
+            name: None,
+            saved_at: 5.0,
+            byte_length: 7,
+        };
+        assert_eq!(
+            serde_json::to_string(&claim).unwrap(),
+            r#"{"name":null,"savedAt":5.0,"byteLength":7}"#
         );
     }
 

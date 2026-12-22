@@ -8,6 +8,8 @@ publish = false
 
 [workspace]
 members = [".", "crates/bp-fs"]
+# Without this, `cargo test` and `cargo clippy` here (as CI runs them) skip bp-fs's own tests.
+default-members = [".", "crates/bp-fs"]
 resolver = "2"
 
 [lib]
