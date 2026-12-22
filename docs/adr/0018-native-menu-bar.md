@@ -63,9 +63,9 @@ export interface PlatformMenuBar {
 
 `connectNativeMenu` subscribes to the editor, the session and the dialogs, outside React. Each notification costs one `readCommandState` and a field-by-field comparison (`sameState` moves from `AppMenu.tsx` to `app-commands.ts`). Only when a field changed does it call `resolveMenu` and `show`.
 
-The adapter sends `menu_set` the first time and after that only the items whose label or `enabled` changed, by id. **One call is in flight at a time;** states that arrive meanwhile replace each other, and the newest is compared with what was last sent successfully. A failed update is logged and is part of the next comparison. StrictMode's second effect sends nothing new. The menu may lag behind by one round trip, which is harmless: `runCommand` checks fresh state.
+The adapter sends `menu_set` the first time and after that only the items whose label or `enabled` changed, by id. **One call is in flight at a time;** states that arrive meanwhile replace each other, and the newest is compared with what was last sent successfully. A failed update is logged, and the whole bar is sent again with `menu_set`; if that fails too, `show` rejects (changed in slice 9c-2, ADR 0022 As built). StrictMode's second effect sends nothing new. The menu may lag behind by one round trip, which is harmless: `runCommand` checks fresh state.
 
-**A click** goes to `on_menu_event`, which sends the id on the channel. The page checks that it is a known `AppCommandId` (`runCommand` throws on others, #156) and calls `runCommand`. While the page hangs, clicks queue and run when it recovers, like closes (ADR 0016 §1).
+**A click** goes to `on_menu_event`, which sends the id on the channel. The page checks that it is a known `AppCommandId` (`runCommand` throws on others, #156) and calls `runCommand`; an Open Recent row goes to `runMenuItem` instead (ADR 0022 §6). While the page hangs, clicks queue and run when it recovers, like closes (ADR 0016 §1).
 
 **User activation doesn't matter here.** Only browser file pickers need it. On desktop, `fs_open_dialog` and `fs_save_dialog` show native dialogs from Rust _(source)_, so a command that starts from a channel message can open them.
 
