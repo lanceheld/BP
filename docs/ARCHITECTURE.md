@@ -121,7 +121,15 @@ export interface Platform {
     ): Promise<FileHandle | null>; // null handle = Save As
     readFile(handle: FileHandle): Promise<Uint8Array>;
     savesByDownload(handle: FileHandle | null): boolean; // saving there downloads a copy (null = Save As); for wording only (ADR 0015)
-    recent(): Promise<FileHandle[]>; // added by #9
+  };
+  // ADR 0022 (#9): files opened or saved lately, newest first, at most 10; ids cross into `ui`, never handles or paths.
+  recent: {
+    readonly supported: boolean; // false where nothing can ever be listed (no File System Access)
+    list(): Promise<readonly RecentFile[]>; // { id, name, location?, openedAt }
+    add(handle: FileHandle): Promise<readonly RecentFile[]>; // a download-only handle is ignored
+    open(id: string): Promise<FileHandle | null>; // web: asks for read permission, so call it from the click; null = declined
+    remove(id: string): Promise<readonly RecentFile[]>;
+    clear(): Promise<void>;
   };
   // ADR 0021 (#9): one recovery copy per window, a whole `.bp` file. Web: IndexedDB; desktop: files in the app's local data folder (9b).
   recovery: {
@@ -153,6 +161,7 @@ export interface Platform {
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013)                                                     | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
 | Autosave / recovery | `.bp` files in `app_local_data_dir()/recovery/`, one per window, owned through OS file locks, written by `recovery_*` commands (ADR 0021 9b) | IndexedDB, one copy per tab owned through Web Locks (ADR 0021)                                    |
+| Recent files        | Empty until slice 9c-2: then paths in `app_local_data_dir()/recent.txt`, reopened through `recent_*` commands as new grants (ADR 0022 §8)    | IndexedDB `bp-recent` holding `FileSystemFileHandle`s; Chromium only (ADR 0022 §2)                |
 | Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)                                                       | `beforeunload`                                                                                    |
 | Menus               | macOS: native menu bar (ADR 0018). Windows, Linux: hamburger menu in the page                                                                | Hamburger menu, rendered from the same spec (ADR 0017)                                            |
 | Canvas context menu | In-app panels on every OS, rendered from the same spec (ADR 0019)                                                                            | The same                                                                                          |
@@ -178,6 +187,7 @@ interface BpTestHooks {
     dispatch(type: string, args: unknown): void; // throws if refused
     json(): string;
     state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
+    recent(): string[]; // File > Open Recent's names, newest first (ADR 0022)
     run(id: FileCommandId): Promise<void>; // 'file.save', …; waits for prompts
   };
   loadDocument(json: string): void; // deserialize (validate + migrate), then draw the first page; bypasses the editor

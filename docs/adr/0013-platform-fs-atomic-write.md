@@ -1,6 +1,6 @@
 # ADR 0013: Platform file access: atomic write and native dialogs (#8, slice 8b)
 
-- **Status:** Proposed; `dialogs.confirm` dropped by [ADR 0014](0014-web-fs-document-session.md) (prompts are DOM dialogs in `ui`); `PlatformFs` extended by [ADR 0015](0015-document-ui-wiring.md) (`savesByDownload`); the capability in §3 extended by [ADR 0016](0016-window-close.md) (`window_*` commands)
+- **Status:** Proposed; `dialogs.confirm` dropped by [ADR 0014](0014-web-fs-document-session.md) (prompts are DOM dialogs in `ui`); `PlatformFs` extended by [ADR 0015](0015-document-ui-wiring.md) (`savesByDownload`); the capability in §3 extended by [ADR 0016](0016-window-close.md) (`window_*` commands); §1's deferred `recent()` done by [ADR 0022](0022-recent-files.md) as a top-level `Platform.recent`, not a member of `fs`
 - **Date:** 2026-12-15
 - **Issue:** #8 (slice 8b); builds on [ADR 0012](0012-bp-container-format.md); finalizes the `fs` part of ARCHITECTURE.md "Platform abstraction"
 - **Deciders:** System Architect persona; final approval by Lance on merge

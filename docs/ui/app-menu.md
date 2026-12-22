@@ -4,6 +4,8 @@ Look and interaction spec for the menu behind the app-bar button on Windows, Lin
 
 We have no XD reference captures and found no public source for XD's hamburger panel. **Everything below about how XD's menu looks or times its submenus is recollection or judgment, not a source we read**, and is listed for Lance in section 14. The keyboard model follows the WAI-ARIA Authoring Practices menu-button and menu patterns (a public source). Sizes are ours, measured against the existing tokens, to be checked in #56.
 
+File > Open Recent's rows, their ids and what choosing one does are in [open-recent.md](open-recent.md) (#9, slice 9c).
+
 ## 1. Where the button is
 
 | Build                                   | Button                                                                                    | Tree it opens                                                                                                                                                                |
