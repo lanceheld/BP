@@ -18,14 +18,14 @@ allow = ["MIT", "BSD-3-Clause", "Apache-2.0", "Zlib", "Unicode-3.0"]
 confidence-threshold = 0.93
 exceptions = [
     # MPL-2.0, per CONTRIBUTING "Third-party assets and licenses".
-    # Build-time only (Tauri's build and codegen parse HTML/CSS with these).
+    # Build-time only on Linux, macOS and Windows (Tauri's build and codegen parse HTML/CSS with these).
     { crate = "cssparser", allow = ["MPL-2.0"] },
     { crate = "cssparser-macros", allow = ["MPL-2.0"] },
     { crate = "dtoa-short", allow = ["MPL-2.0"] },
     { crate = "selectors", allow = ["MPL-2.0"] },
     # Ships in the app, unmodified.
     { crate = "option-ext", allow = ["MPL-2.0"] },
-    # Pending Lance's sign-off, see PR: this license is not on the allow-list.
+    # Pending Lance's sign-off (PR #185): this license is not on the allow-list.
     # Build-time only on Linux (system-deps -> cfg-expr -> target-lexicon).
     # { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
