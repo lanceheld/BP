@@ -4,6 +4,7 @@ import { artboard } from './support/doc';
 import { hooks } from './support/hooks';
 import { pressKeys, type Keys } from './support/keys';
 import { idle, open, pageErrors } from './support/page';
+import { appReady } from './support/ready';
 
 // The Keyboard Shortcuts window in the web build (issue #12, slice 12d; docs/ui/keyboard-shortcuts-window.md section 7).
 // The list is read against `__bpTest.keymap.bindings()`, and keys pressed under it against `__bpTest.keymap.log()`.
@@ -392,6 +393,7 @@ test.describe('in the macOS desktop app', () => {
     });
     await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
     await expect.poll(async () => (await commands(page)).sort()).toEqual(['menu_set', 'window_guard_close']);
+    await appReady(page);
   }
 
   const commands = (page: Page) => page.evaluate(() => (window as unknown as Desktop).calls.map((c) => c.cmd));

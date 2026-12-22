@@ -2,6 +2,7 @@ import { expect, test, type Dialog, type FileChooser, type Page, type TestInfo }
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { WEB_PORT } from './ports';
+import { appReady } from './support/ready';
 
 // New, Open, Save, Revert and Close in the web build (issue #8, slice 8d; ADR 0015 "Tests", docs/ui/document-dialogs.md).
 // The editor and session are the real ones, reached through `__bpTest.document`. `?os=` picks the modifier key and the
@@ -45,6 +46,7 @@ async function ready(page: Page): Promise<void> {
       return false;
     }
   });
+  await appReady(page);
 }
 
 const json = (page: Page) => page.evaluate(() => (window as unknown as TestWindow).__bpTest!.document.json());

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { WEB_PORT } from './ports';
+import { appReady } from './support/ready';
 
 const URL = `http://127.0.0.1:${WEB_PORT}/`;
 
@@ -7,7 +8,7 @@ const URL = `http://127.0.0.1:${WEB_PORT}/`;
 test.describe('workspace shell', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(URL);
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
   });
 
   test('layout landmarks are present', async ({ page }) => {
@@ -175,6 +176,7 @@ test.describe('app bar platform variant', () => {
   for (const os of ['windows', 'linux'] as const) {
     test(`?os=${os} shows the hamburger button`, async ({ page }) => {
       await page.goto(`${URL}?os=${os}`);
+      await appReady(page);
       await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
       const button = page.getByTestId('app-menu-button');
       await expect(button).toBeVisible();
@@ -197,7 +199,7 @@ test.describe('app bar platform variant', () => {
 
       // Focus order: the hamburger first, then the selected tab.
       await page.reload();
-      await expect(page.getByTestId('workspace')).toBeVisible();
+      await appReady(page);
       await page.keyboard.press('Tab');
       await expect(button).toBeFocused();
       await page.keyboard.press('Tab');
@@ -209,6 +211,7 @@ test.describe('app bar platform variant', () => {
   // app on macOS, which hides it, is covered by a render test: E2E runs the web build.
   test('?os=mac (web) shows the hamburger and tabs start at x=56', async ({ page }) => {
     await page.goto(`${URL}?os=mac`);
+    await appReady(page);
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', 'mac');
     await expect(page.getByTestId('app-menu-button')).toBeVisible();
     expect((await page.getByTestId('mode-tab-design').boundingBox())?.x).toBe(56);
@@ -221,6 +224,7 @@ test.describe('app bar platform variant', () => {
     // Playwright's Desktop Chrome profile reports a Windows user agent (userAgentData.platform is "Windows"),
     // so the expectation is derived from what the browser itself reports, not assumed to be linux.
     await page.goto(URL);
+    await appReady(page);
     const reported = await page.evaluate(() => {
       const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
       return (nav.userAgentData?.platform || nav.platform || nav.userAgent).toLowerCase();
@@ -228,6 +232,7 @@ test.describe('app bar platform variant', () => {
     const expected = /mac|iphone|ipad/.test(reported) ? 'mac' : reported.includes('win') ? 'windows' : 'linux';
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
     await page.goto(`${URL}?os=beos`);
+    await appReady(page);
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
     await expect(page.getByTestId('app-menu-button')).toHaveCount(1);
   });

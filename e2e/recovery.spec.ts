@@ -32,9 +32,10 @@ const recovery = (page: Page) => page.evaluate(() => (window as unknown as TestW
 async function ready(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     try {
-      return (window as unknown as TestWindow).__bpTest?.document.state() !== undefined;
+      const phase = (window as unknown as TestWindow).__bpTest?.document.recovery().phase;
+      return phase === 'ready' || document.querySelector('[data-testid="recovery-dialog"]') !== null;
     } catch {
-      return false;
+      return false; // the hooks aren't registered yet
     }
   });
 }
@@ -86,6 +87,22 @@ async function save(page: Page, browserName: string): Promise<void> {
   await expect(title(page)).toHaveAttribute('data-edited', 'false');
 }
 
+/** How many copies are stored. */
+const copies = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const open = indexedDB.open('bp-recovery');
+        open.onsuccess = () => {
+          const count = open.result.transaction('meta').objectStore('meta').count();
+          count.onsuccess = () => {
+            open.result.close();
+            resolve(count.result);
+          };
+        };
+      }),
+  );
+
 test.beforeEach(async ({ context, browserName }) => {
   await context.addInitScript((chromium) => {
     if (chromium) {
@@ -106,8 +123,11 @@ test('edit, reload without saving, restore: the same document, edited, under its
   await load(page);
   await edit(page, 'First');
   await save(page, browserName);
+  // The save deletes any copy of 'First'; once it is gone, no earlier write is still under way.
+  await expect.poll(() => copies(page)).toBe(0);
+  const { writes } = await recovery(page);
   const edited = await edit(page, 'Second');
-  await written(page);
+  await written(page, writes + 1);
 
   await page.clock.setFixedTime(new Date(NOW.getTime() + 5 * 60_000));
   await reload(page);
@@ -135,6 +155,7 @@ test('edit, reload without saving, restore: the same document, edited, under its
   // Not saved since, so it is offered again: the copy is this window's now.
   await written(page);
   await reload(page);
+  await expect(prompt(page)).toBeVisible();
   await page.keyboard.press('Escape'); // never discards
   await expect(prompt(page)).toHaveCount(0);
   expect(await json(page)).toBe(edited);
@@ -163,23 +184,7 @@ test('a saved document, then reload: no prompt', async ({ page, browserName }) =
   await save(page, browserName);
 
   // The copy is deleted right after the save, without a sign in the page.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            const open = indexedDB.open('bp-recovery');
-            open.onsuccess = () => {
-              const count = open.result.transaction('meta').objectStore('meta').count();
-              count.onsuccess = () => {
-                open.result.close();
-                resolve(count.result);
-              };
-            };
-          }),
-      ),
-    )
-    .toBe(0);
+  await expect.poll(() => copies(page)).toBe(0);
   await reload(page);
   await expectBlank(page);
 });

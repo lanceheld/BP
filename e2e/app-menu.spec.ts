@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { WEB_PORT } from './ports';
+import { appReady } from './support/ready';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', import.meta.url), 'utf8')) as {
   nodes: Record<string, Record<string, unknown>>;
@@ -38,6 +39,7 @@ async function load(page: Page, os = 'windows'): Promise<void> {
       return false;
     }
   });
+  await appReady(page);
 }
 
 const item = (page: Page, id: string) => page.getByTestId(`app-menu-item-${id}`);
