@@ -14,6 +14,8 @@ export type DialogRequest = { readonly id: number } & (
   | { readonly kind: 'unsaved'; readonly name: string; readonly before: 'new' | 'open' | 'close' }
   | { readonly kind: 'revert'; readonly name: string }
   | ({ readonly kind: 'error' } & Readonly<ErrorInfo>)
+  /** The Keyboard Shortcuts window: nothing to decide, so any answer only closes it. */
+  | { readonly kind: 'shortcuts' }
 );
 
 export interface DialogController extends SessionPrompts {
@@ -26,6 +28,8 @@ export interface DialogController extends SessionPrompts {
    */
   answer(id: number, answer: DialogAnswer): void;
   showError(error: ErrorInfo): void;
+  /** Opens the Keyboard Shortcuts window (docs/ui/keyboard-shortcuts-window.md). */
+  showShortcuts(): void;
 }
 
 export function createDialogController(): DialogController {
@@ -82,6 +86,10 @@ export function createDialogController(): DialogController {
     showError(error) {
       assertFree();
       set(Object.freeze({ ...error, id: ++lastId, kind: 'error' }));
+    },
+    showShortcuts() {
+      assertFree();
+      set(Object.freeze({ id: ++lastId, kind: 'shortcuts' }));
     },
   };
 }

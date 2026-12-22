@@ -1,5 +1,6 @@
 // How menus read and show keys (ADR 0017 §4). No React, no DOM. The keys are in the keymap files (ADR 0020).
 import type { Key, Keys } from '@bp/platform';
+import { SPOKEN_KEYS } from '../document/strings';
 import type { OsId } from '../shell/platform';
 import type { AppCommandId } from './app-commands';
 import { bindings, keymapGroup, type KeymapGroup } from './keymap';
@@ -70,6 +71,18 @@ export function formatKeys(keys: Keys, os: OsId): string {
     return shown.map((m) => MAC_SYMBOLS[m]).join('') + keyLabel;
   }
   return [...modifiers.map((m) => (m === 'Mod' ? 'Ctrl' : m)), keyLabel].join('+');
+}
+
+/**
+ * The keys spelled out, for a screen reader, which may skip or misread `⇧⌘` and `'`: "Command Shift S" on macOS,
+ * "Control Shift S" elsewhere. Modifiers in the canonical order (docs/ui/keyboard-shortcuts-window.md section 5).
+ */
+export function spokenKeys(keys: Keys, os: OsId): string {
+  const parts = keys.split('+');
+  const key = parts.pop() as Key;
+  const modifiers = SPOKEN_KEYS.modifiers[os === 'mac' ? 'mac' : 'other'];
+  const names: Readonly<Partial<Record<Key, string>>> = SPOKEN_KEYS.keys;
+  return [...parts.map((m) => modifiers[m as keyof typeof modifiers]), names[key] ?? key].join(' ');
 }
 
 const ARIA_MODIFIERS = { Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift' } as const;

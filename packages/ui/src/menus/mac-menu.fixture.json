@@ -896,7 +896,7 @@
         "id": "help.shortcuts",
         "label": "Keyboard Shortcuts…",
         "keys": null,
-        "enabled": false,
+        "enabled": true,
         "checked": null
       },
       {

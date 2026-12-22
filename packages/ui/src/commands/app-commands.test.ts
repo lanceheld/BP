@@ -64,6 +64,7 @@ const BUILT: readonly AppCommandId[] = [
   'file.revert',
   'file.close',
   'app.exit',
+  'help.shortcuts',
   'edit.undo',
   'edit.redo',
   'edit.delete',
@@ -94,7 +95,7 @@ const ZOOMS: readonly AppCommandId[] = [
 const PANELS: readonly AppCommandId[] = ['view.panel.layers', 'view.panel.assets', 'view.panel.plugins'];
 
 describe('APP_COMMANDS', () => {
-  it('builds exactly the file, Exit, undo, redo, delete, panel and zoom commands; the rest are planned with an issue', () => {
+  it('builds exactly the file, Exit, undo, redo, delete, panel, zoom and shortcuts window commands; the rest are planned with an issue', () => {
     const ids = Object.keys(APP_COMMANDS) as AppCommandId[];
     const wrong = ids.filter((id) => {
       const command = appCommand(id);
@@ -124,7 +125,21 @@ describe('APP_COMMANDS', () => {
 describe('isEnabled', () => {
   // [name, state, enabled commands among the built ones]
   it.each<[string, Partial<CommandState>, AppCommandId[]]>([
-    ['clean', {}, ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', ...PANELS, ...ZOOMS]],
+    [
+      'clean',
+      {},
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        'help.shortcuts',
+        ...PANELS,
+        ...ZOOMS,
+      ],
+    ],
     [
       'edited, with a file',
       { canRevert: true, canUndo: true },
@@ -136,6 +151,7 @@ describe('isEnabled', () => {
         'file.revert',
         'file.close',
         'app.exit',
+        'help.shortcuts',
         'edit.undo',
         ...PANELS,
         ...ZOOMS,
@@ -144,7 +160,18 @@ describe('isEnabled', () => {
     [
       'with redo',
       { canRedo: true },
-      ['file.new', 'file.open', 'file.save', 'file.saveAs', 'file.close', 'app.exit', 'edit.redo', ...PANELS, ...ZOOMS],
+      [
+        'file.new',
+        'file.open',
+        'file.save',
+        'file.saveAs',
+        'file.close',
+        'app.exit',
+        'help.shortcuts',
+        'edit.redo',
+        ...PANELS,
+        ...ZOOMS,
+      ],
     ],
     [
       'with a selection',
@@ -156,6 +183,7 @@ describe('isEnabled', () => {
         'file.saveAs',
         'file.close',
         'app.exit',
+        'help.shortcuts',
         'edit.delete',
         'view.zoomSelection',
         ...PANELS,
@@ -177,6 +205,7 @@ describe('isEnabled', () => {
         'file.saveAs',
         'file.close',
         'app.exit',
+        'help.shortcuts',
         'view.zoomFit',
         ...PANELS,
         ...ZOOMS,
@@ -192,6 +221,7 @@ describe('isEnabled', () => {
         'file.saveAs',
         'file.close',
         'app.exit',
+        'help.shortcuts',
         ...PANELS,
         'view.zoomOut',
         'view.zoom100',
@@ -211,6 +241,7 @@ describe('isEnabled', () => {
         'file.saveAs',
         'file.close',
         'app.exit',
+        'help.shortcuts',
         ...PANELS,
         'view.zoomIn',
         'view.zoom100',

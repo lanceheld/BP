@@ -100,3 +100,57 @@ export const zoomMenuButtonName = (percent: string): string => ZOOM_MENU_BUTTON_
 export const CONTEXT_MENU_LABEL = 'Canvas';
 /** The keys that open it from the canvas area, announced on `main` (space-separated alternatives). */
 export const CONTEXT_MENU_KEYS = 'Shift+F10 ContextMenu';
+
+/**
+ * The Keyboard Shortcuts window (docs/ui/keyboard-shortcuts-window.md). `groups` is keyed by command id prefix, in the
+ * order the window shows them.
+ */
+export const SHORTCUTS_WINDOW = {
+  title: 'Keyboard Shortcuts',
+  close: 'Close',
+  list: 'Shortcut list',
+  command: 'Command',
+  shortcut: 'Shortcut',
+  planned: 'Not yet available',
+  groups: {
+    tool: 'Tools',
+    file: 'File',
+    edit: 'Edit',
+    object: 'Object',
+    view: 'View',
+    window: 'Window',
+    help: 'Help',
+  },
+  /** Labels that depend on state in the menus, or are unclear on their own, by command id. */
+  labels: {
+    'edit.undo': 'Undo',
+    'edit.redo': 'Redo',
+    'view.panel.layers': 'Show / Hide Layers Panel',
+    'view.panel.assets': 'Show / Hide Assets Panel',
+    'view.zoom100': 'Zoom to 100%',
+    'view.zoom200': 'Zoom to 200%',
+  },
+  inSubmenu: '{submenu}: {label}',
+} as const;
+
+/** The key names a screen reader is given, where the key's own name (`S`, `F1`, `Enter`) doesn't do. */
+export const SPOKEN_KEYS = {
+  modifiers: {
+    mac: { Ctrl: 'Control', Mod: 'Command', Alt: 'Option', Shift: 'Shift' },
+    other: { Ctrl: 'Control', Mod: 'Control', Alt: 'Alt', Shift: 'Shift' },
+  },
+  keys: {
+    Comma: 'Comma',
+    Period: 'Period',
+    Equal: 'Equals',
+    Minus: 'Minus',
+    Quote: 'Quote',
+    Semicolon: 'Semicolon',
+    BracketLeft: 'Left Bracket',
+    BracketRight: 'Right Bracket',
+    ArrowUp: 'Up Arrow',
+    ArrowDown: 'Down Arrow',
+    ArrowLeft: 'Left Arrow',
+    ArrowRight: 'Right Arrow',
+  },
+} as const;

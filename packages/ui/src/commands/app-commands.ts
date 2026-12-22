@@ -246,7 +246,13 @@ export const APP_COMMANDS = {
   'window.recordPreview': todo('Start / Stop Recording', 46),
 
   'help.docs': todo('Blank Page Help', 59),
-  'help.shortcuts': todo('Keyboard Shortcuts…', 12),
+  // Built in slice 12d: the window that lists the keymap (docs/ui/keyboard-shortcuts-window.md). Not while a file
+  // command runs, which may need the dialog slot for a prompt or an error.
+  'help.shortcuts': {
+    label: 'Keyboard Shortcuts…',
+    enabled: (s) => !s.busy,
+    run: ({ dialogs }) => dialogs.showShortcuts(),
+  },
   'help.checkUpdates': todo('Check for Updates…', 57),
 
   // Only the keymap has these (ADR 0020 §2): no menu lists them. Keys reserved now, so E2E has single keys to press.

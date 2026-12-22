@@ -623,6 +623,76 @@ body {
   background: var(--bp-color-danger-hover);
 }
 
+/* Keyboard Shortcuts window (docs/ui/keyboard-shortcuts-window.md): the dialog frame, wider, with a scrolling list. */
+.bp-shortcuts-dialog {
+  width: var(--bp-size-shortcuts-dialog-width);
+}
+
+.bp-shortcuts-list:focus-visible {
+  outline: var(--bp-focus-ring);
+  outline-offset: var(--bp-focus-ring-offset-inset);
+}
+
+.bp-shortcuts-heading {
+  margin: 0;
+  padding: var(--bp-space-4) 0 var(--bp-space-2);
+  border-bottom: 1px solid var(--bp-color-separator);
+  font-size: var(--bp-font-size-panel-heading);
+  line-height: var(--bp-line-height-panel-heading);
+  font-weight: var(--bp-font-weight-panel-heading);
+  letter-spacing: var(--bp-letter-spacing-panel-heading);
+  color: var(--bp-color-text-secondary);
+}
+
+.bp-shortcuts-group:first-child > .bp-shortcuts-heading {
+  padding-top: 0;
+}
+
+.bp-shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* Positioned, so that the visually hidden text inside stays in the scrolling list. */
+.bp-shortcuts-table th,
+.bp-shortcuts-table td {
+  position: relative;
+  padding: 0;
+  font-weight: var(--bp-font-weight-regular);
+  text-align: left;
+}
+
+.bp-shortcuts-table thead th {
+  height: 0;
+  line-height: 0;
+}
+
+/* A table cell's height is its minimum. */
+.bp-shortcuts-table tbody th,
+.bp-shortcuts-table tbody td {
+  box-sizing: border-box;
+  height: var(--bp-size-menu-row-height);
+  padding-block: var(--bp-space-2);
+}
+
+.bp-shortcuts-table tbody td {
+  width: 1%;
+  padding-inline-start: var(--bp-size-menu-shortcut-gap);
+  color: var(--bp-color-text-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bp-shortcuts-table kbd {
+  font: inherit;
+}
+
+.bp-shortcuts-planned {
+  font-size: var(--bp-font-size-small);
+  line-height: var(--bp-line-height-small);
+  color: var(--bp-color-text-secondary);
+}
+
 /* The browser may not count the focus it sets after a click as keyboard focus; what Enter does must show anyway. */
 .bp-dialog-button:focus-visible,
 .bp-dialog-button[data-initial-focus='true']:focus {
