@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 
 /// Stable error codes shared with `PlatformFsErrorCode` in `@bp/platform`.
-/// (`unsupported` exists only on the TypeScript side.)
+/// (`unsupported` was TypeScript-only until the recent files store needed it, ADR 0022 §8.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FsErrorCode {
     /// The grant id is unknown to this session.
@@ -18,11 +18,13 @@ pub enum FsErrorCode {
     TooLarge,
     /// Anything else; `detail` has the OS message.
     Io,
+    /// This build or store can't do it: a file the recent files list can't keep (ADR 0022 §8).
+    Unsupported,
 }
 
 impl FsErrorCode {
     /// Every code, in wire order.
-    pub const ALL: [FsErrorCode; 7] = [
+    pub const ALL: [FsErrorCode; 8] = [
         Self::NotGranted,
         Self::NotFound,
         Self::PermissionDenied,
@@ -30,6 +32,7 @@ impl FsErrorCode {
         Self::InUse,
         Self::TooLarge,
         Self::Io,
+        Self::Unsupported,
     ];
 
     /// The wire form, e.g. `"no_space"`.
@@ -42,6 +45,7 @@ impl FsErrorCode {
             Self::InUse => "in_use",
             Self::TooLarge => "too_large",
             Self::Io => "io",
+            Self::Unsupported => "unsupported",
         }
     }
 
@@ -54,6 +58,7 @@ impl FsErrorCode {
             Self::InUse => "File is in use by another program",
             Self::TooLarge => "File is too large",
             Self::Io => "File operation failed",
+            Self::Unsupported => "Not supported",
         }
     }
 }
@@ -306,7 +311,7 @@ mod tests {
             .map(|c| c.as_str().to_owned())
             .collect();
         assert_eq!(wire, list("shared"));
-        assert_eq!(list("tsOnly"), ["unsupported"]);
+        assert_eq!(list("tsOnly"), Vec::<String>::new());
         let mut unique = wire.clone();
         unique.sort();
         unique.dedup();

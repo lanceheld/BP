@@ -22,12 +22,17 @@ const SHORT_TAIL = 29;
  * write the result back to a handle. In markup, put it in a `<bdi>`.
  */
 export function displayName(name: string): string {
-  const clean = name
+  return visibleText(name) ?? UNTITLED;
+}
+
+/** {@link displayName}'s cleaning for any text from disk (a folder name, a path); null if nothing visible is left. */
+export function visibleText(text: string): string | null {
+  const clean = text
     .replace(LIKE_SPACE, ' ')
     .replace(INVISIBLE, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
-  return BLANK.test(clean) ? UNTITLED : clean;
+  return BLANK.test(clean) ? null : clean;
 }
 
 /** {@link displayName} for dialogs and toasts: a long name loses its middle, so the extension stays. */

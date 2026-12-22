@@ -81,8 +81,9 @@ export type MenuNode<Id extends string = string> =
 
 export interface PlatformMenuBar {
   /**
-   * Shows `nodes` in the system's menu bar. Later calls may change only labels and `enabled`, and replace `onCommand`,
-   * which gets the id of a chosen item. Rejects if the bar can't be shown.
+   * Shows `nodes` in the system's menu bar and replaces `onCommand`, which gets the id of a chosen item. Later calls
+   * usually change only labels and `enabled`; a change in structure (the number of Open Recent rows, ADR 0022 §6) sends
+   * the whole bar again. Resolves once the bar shows `nodes` or a newer state; rejects if it can't be shown.
    */
   show(nodes: readonly MenuNode[], onCommand: (id: string) => void): Promise<void>;
 }

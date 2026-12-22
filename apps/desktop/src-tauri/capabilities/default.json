@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Least-privilege capability for the main window. File access is only through the app's own fs_* commands, whose paths come from native dialogs shown in Rust (ADR 0013). Closing goes through the window_* commands, which reach only the calling window (ADR 0016). The menu bar is built by Rust from the page's data (menu_set, menu_update; ADR 0018). Recovery copies are only in the app's own folder, through recovery_* (ADR 0021). No core:default (it lets the page build menus itself, #156), and no fs:*, dialog:* or core:window:allow-* permissions.",
+  "description": "Least-privilege capability for the main window. File access is only through the app's own fs_* commands, whose paths come from native dialogs shown in Rust (ADR 0013). Closing goes through the window_* commands, which reach only the calling window (ADR 0016). The menu bar is built by Rust from the page's data (menu_set, menu_update; ADR 0018). Recovery copies are only in the app's own folder, through recovery_* (ADR 0021). The recent files list is kept by Rust; recent_open gives read and write grants, without a prompt, to up to ten files the user picked in a dialog in this or an earlier session, and the page never sends a path (ADR 0022). No core:default (it lets the page build menus itself, #156), and no fs:*, dialog:* or core:window:allow-* permissions.",
   "windows": ["main"],
   "permissions": [
     "allow-fs-open-dialog",
@@ -17,6 +17,11 @@
     "allow-recovery-claimed-read",
     "allow-recovery-settle",
     "allow-recovery-write",
-    "allow-recovery-clear"
+    "allow-recovery-clear",
+    "allow-recent-list",
+    "allow-recent-add",
+    "allow-recent-open",
+    "allow-recent-remove",
+    "allow-recent-clear"
   ]
 }

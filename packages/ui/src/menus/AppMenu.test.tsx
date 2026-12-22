@@ -842,17 +842,20 @@ describe('panel rows (#12, slice 12b)', () => {
 
 describe('File > Open Recent (docs/ui/open-recent.md)', () => {
   /** Mounts with Beta.bp and Alpha.bp in the list, and opens the submenu by keyboard. */
-  async function mountWithRecent({ supported = true, files = ['Alpha.bp', 'Beta.bp'] } = {}) {
+  async function mountWithRecent({
+    supported = true,
+    files = ['Alpha.bp', 'Beta.bp'],
+    locations = [] as (string | undefined)[],
+    desktop = false,
+  } = {}) {
     const memory = createMemoryRecent({ supported });
-    for (const name of files) {
-      memory.seed(Object.freeze({ name }));
-    }
+    files.forEach((name, index) => memory.seed(Object.freeze({ name }), locations[index]));
     runtime = createDocumentRuntime(createFakePlatform({}, {}, null, undefined, memory.recent));
     runtime.recent.start();
     await vi.waitFor(() => expect(runtime.recent.getEntries()).toHaveLength(files.length));
     render(
       <>
-        <AppMenu runtime={runtime} os="windows" desktop={false} />
+        <AppMenu runtime={runtime} os="windows" desktop={desktop} />
         <main tabIndex={0} aria-label="Canvas" />
       </>,
     );
@@ -930,6 +933,31 @@ describe('File > Open Recent (docs/ui/open-recent.md)', () => {
     fireEvent.click(none);
     fireEvent.click(row('file.clearRecent'));
     expect(panel('file.openRecent')).toBeTruthy();
+  });
+
+  it('desktop: equal names get their folder, and every row has the full path as its title', async () => {
+    const rlo = String.fromCodePoint(0x202e);
+    await mountWithRecent({
+      files: ['Index.bp', 'Index.bp', 'Alpha.bp'],
+      locations: ['C:\\Users\\me\\Web', 'C:\\Users\\me\\Mobile', `C:\\Users\\me\\Sp${rlo}ace`],
+      desktop: true,
+    });
+    expect(labels(panel('file.openRecent'))).toEqual([
+      'Alpha.bp',
+      'Index.bp \u2014 Mobile',
+      'Index.bp \u2014 Web',
+      'Clear Recent',
+    ]);
+    expect(row('file.openRecent.0').title).toBe('C:\\Users\\me\\Space\\Alpha.bp');
+    expect(row('file.openRecent.1').title).toBe('C:\\Users\\me\\Mobile\\Index.bp');
+    // The path stays the title on hover, also where the label would be clipped.
+    fireEvent.pointerEnter(row('file.openRecent.1'));
+    expect(row('file.openRecent.1').querySelector<HTMLElement>('.bp-menu-label')!.title).toBe('');
+  });
+
+  it('web: no path title on the rows', async () => {
+    await mountWithRecent();
+    expect(row('file.openRecent.0').title).toBe('');
   });
 
   it('no hint on the empty row where the browser can reopen files', async () => {

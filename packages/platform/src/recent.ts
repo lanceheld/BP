@@ -1,6 +1,6 @@
 /**
- * Recent files (ADR 0022 §1). Adapters: `@bp/platform/web` (handles kept in IndexedDB) and `@bp/platform/tauri` (an
- * empty list until slice 9c-2). Failures reject with `PlatformFsError`.
+ * Recent files (ADR 0022 §1). Adapters: `@bp/platform/web` (handles kept in IndexedDB) and `@bp/platform/tauri` (paths
+ * kept by Rust, ADR 0022 §8). Failures reject with `PlatformFsError`.
  */
 import type { FileHandle } from './fs';
 
@@ -25,12 +25,13 @@ export interface RecentFile {
 export interface PlatformRecent {
   /** False where nothing can ever be listed (a browser without File System Access): the empty row gets its hint. */
   readonly supported: boolean;
-  /** The stored list. Resolves [] where the build can't keep one (no IndexedDB, desktop before 9c-2). */
+  /** The stored list. Resolves [] where the build can't keep one (no IndexedDB, no app data folder). */
   list(): Promise<readonly RecentFile[]>;
   /**
    * Records a handle this platform's `fs` gave out, moving it to the top. A handle that can't be reopened later (a web
    * download-only handle) is ignored. Resolves the new list; a recorded handle's entry is first in it (`ui` takes it as
-   * the current document's entry).
+   * the current document's entry). A file the store can't keep (desktop: a path Rust won't store) rejects
+   * `unsupported`, so no other entry is taken for it.
    */
   add(handle: FileHandle): Promise<readonly RecentFile[]>;
   /**

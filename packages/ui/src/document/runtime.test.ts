@@ -511,6 +511,24 @@ describe('openRecent (ADR 0022 §4, docs/ui/open-recent.md section 5)', () => {
     expect(runtime.dialogs.getState()).toBeNull();
   });
 
+  it('a file opened with Open that the platform cannot record leaves every row openable (#205)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { runtime, memory, fs, beta, betaId, boardName } = await recentSetup();
+    const odd = file('Odd.bp');
+    fs.openFile.mockResolvedValueOnce(odd);
+    memory.fail.add = new PlatformFsError('unsupported', "this file can't be kept in the recent files list");
+    await runtime.run('file.open');
+    await vi.waitFor(() => expect(memory.calls).toContainEqual({ call: 'add', arg: 'Odd.bp' }));
+    expect(runtime.session.getState().handle).toBe(odd);
+    expect(runtime.recent.currentId()).toBeNull(); // not Beta's, the first entry
+    delete memory.fail.add;
+
+    await runtime.openRecent(betaId);
+
+    expect(fs.readFile).toHaveBeenLastCalledWith(beta);
+    expect(boardName()).toBe('Beta');
+  });
+
   it("does nothing for the current document's own entry, even when it is edited", async () => {
     const { runtime, memory, alphaId, dialog } = await recentSetup();
     await runtime.openRecent(alphaId);

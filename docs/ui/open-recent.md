@@ -53,7 +53,7 @@ One file has one entry, however it was reached (same path on desktop, same file 
 - **Same name twice (desktop):** every entry that shares its label with another gets its parent folder: `Checkout.bp — Mobile` (space, U+2014, space). If the parents match too, add folders from the right until they differ: `Checkout.bp — App/Mobile` (`\` on Windows). Folder names are cleaned like file names, and a long suffix is shortened so the label stays within the 200 characters the native menu accepts. Entries with a unique name show no folder.
 - **Same name twice (web):** there are no paths, so the rows read the same and are told apart by order. No invented counter.
 - **Tooltip (desktop):** every entry row has `title` = the full path, cleaned of control and bidi characters, not shortened, set whether or not the label is clipped.
-- **Tooltip (web):** only the usual clipped-label `title` (the full name).
+- **Tooltip (web):** only the usual clipped-label `title` (the row's label, so a name over 80 characters shows in its shortened form).
 
 ## 3. Item ids, test ids, ARIA
 
@@ -134,8 +134,9 @@ The entry is removed when the dialog opens, not when OK is pressed. String key: 
 ## 8. Desktop and the native menu bar
 
 - The macOS menu bar shows the same rows, order, labels, separator and disabled states as section 1, with `Clear Menu`. No tooltips there (the menu API has none).
-- The bar must be rebuilt or updated when the list changes, including at launch (ADR 0018 fixes the structure after the first `show`; ADR 0022 to settle).
-- A `&` in a file name must show as `&`. Tauri's menu text may read it as a mnemonic marker; escape it if so (unchecked).
+- The bar must be rebuilt or updated when the list changes, including at launch. A change in the number of rows rebuilds the bar (ADR 0022 section 6).
+- While the bar is catching up with a changed list, a click on a row whose entry may differ from the label shown does nothing (ADR 0022, As built 9c-2).
+- A `&` in a file name must show as `&`. Tauri's menu text reads it as a mnemonic marker, so Rust escapes it (not checked on a Mac).
 - The Windows and Linux in-app menu is the panel above, with paths.
 - Files opened on desktop are not added to the OS's own recent lists (Dock, Jump List) in this slice.
 
@@ -143,7 +144,7 @@ The entry is removed when the dialog opens, not when OK is pressed. String key: 
 
 **Unit and render (Vitest):** order, move to top, cap of 10, no duplicates; the table in 1.1; labels (shortening, cleaning, same-name folders including equal parents); `title` with a path; empty state rows and hint; `Clear Menu` only in the macOS structure; each row of 5.1 (removed or kept, third paragraph); refused permission is silent and keeps the entry; choosing the current document does nothing; rows frozen while open; keys of section 4.
 
-**E2E (Playwright, web build), "File > Open Recent lists and opens recent files".** `?os=windows`, with the `pickers` helper of `e2e/document.spec.ts` (OPFS handles; in each project where that helper works, verify WebKit and Firefox). "Open the submenu" means click `app-menu-button`, then `app-menu-item-file`, then `app-menu-item-file.openRecent`.
+**E2E (Playwright, web build), "File > Open Recent lists and opens recent files".** `?os=windows`, with the `pickers` helper of `e2e/support/pickers.ts` (OPFS handles; in each project where that helper works, verify WebKit and Firefox). "Open the submenu" means click `app-menu-button`, then `app-menu-item-file`, then `app-menu-item-file.openRecent`.
 
 Setup: add artboard `Alpha`, Save (writes `Untitled.bp`), copy its bytes in OPFS to `alpha.bp`; add artboard `Beta`, Save, copy to `beta.bp`. Choose `app-menu-item-file.clearRecent`, run `file.new`, open `alpha.bp`, then `beta.bp` through File > Open.
 
@@ -168,3 +169,11 @@ Setup: add artboard `Alpha`, Save (writes `Untitled.bp`), copy its bytes in OPFS
 - What XD does for a missing file: message, and whether the entry stays.
 - We remove an entry on `permission_denied`. If that loses files that are only temporarily unreadable (network or cloud-synced folders), keep it instead.
 - Whether choosing the document that is already open does anything.
+
+## 11. As built (9c-2)
+
+Differences from, and details added to, the sections above. Not checked on macOS or Windows.
+
+- **Folder suffix:** every row in a group of equal labels gets the same number of folders (the fewest that makes them all differ). Folders with nothing visible are left out. The suffix is at most 60 characters and loses its end.
+- **Long names:** in the in-app menu the panel's CSS clipping can hide the suffix (and the native bar has no clipping). The desktop path `title` still tells the rows apart for pointer users.
+- **Reserved characters (differs from section 2):** desktop labels and path titles are cleaned like recovered names, so `< > : " | ? * \` in a file name are dropped there, and a name without `.bp` gains it. The app bar shows such a name unchanged. To be fixed in a follow-up.

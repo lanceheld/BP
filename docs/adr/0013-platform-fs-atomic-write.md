@@ -66,7 +66,7 @@ export class PlatformFsError extends Error {
 }
 ```
 
-`code` is the stable contract. Messages are short English for logs; 8c maps codes to Tech Writer-reviewed UI text. `unsupported` is TypeScript-only; Rust's `FsErrorCode` has the other seven. `packages/platform/src/fs-error-codes.json` lists both sets and is read by `fs.test.ts` and by `bp-fs`'s error tests (`include_str!`), so the two sides can't drift. `detail` can hold a local path or OS message: 8c must not send it anywhere that leaves the machine.
+`code` is the stable contract. Messages are short English for logs; 8c maps codes to Tech Writer-reviewed UI text. `unsupported` was TypeScript-only; Rust's `FsErrorCode` had the other seven, and gained `unsupported` (last in wire order) for `recent_add`'s unstorable grants ([ADR 0022](0022-recent-files.md) As built (9c-2)). `packages/platform/src/fs-error-codes.json` lists both sets and is read by `fs.test.ts` and by `bp-fs`'s error tests (`include_str!`), so the two sides can't drift. `detail` can hold a local path or OS message: 8c must not send it anywhere that leaves the machine.
 
 ### 2. Atomic write, in Rust
 

@@ -23,8 +23,9 @@ pub trait DialogProvider {
     fn pick_save(&self, suggested_name: &str, accept: &[FileType]) -> Option<PathBuf>;
 }
 
-/// Paths the user picked in a dialog this session, by id. Only `FsService`'s dialog methods
-/// add entries, so the frontend can never name a path itself. Never persisted.
+/// Paths the user picked in a dialog, by id. Only `FsService`'s dialog methods and
+/// `RecentStore::open` (a path a dialog granted before, ADR 0022 §8) add entries, so the frontend
+/// can never name a path itself. The table itself is never persisted.
 #[derive(Debug, Default)]
 pub struct Grants {
     table: Mutex<GrantTable>,
@@ -37,10 +38,10 @@ struct GrantTable {
 }
 
 /// A picked path and the extensions its dialog accepted (for the symlink check on write).
-#[derive(Debug, Clone)]
-struct Grant {
-    path: PathBuf,
-    extensions: Vec<String>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub path: PathBuf,
+    pub extensions: Vec<String>,
 }
 
 impl Grants {
@@ -53,12 +54,15 @@ impl Grants {
         self.get(id).map(|grant| grant.path)
     }
 
-    fn get(&self, id: u64) -> Option<Grant> {
+    /// The path and accepted extensions for `id`, if this session granted it. The recent files
+    /// store copies them (ADR 0022 §8).
+    pub fn get(&self, id: u64) -> Option<Grant> {
         self.lock().grants.get(&id).cloned()
     }
 
-    /// Crate-private on purpose: see the type docs.
-    fn insert(&self, path: PathBuf, extensions: Vec<String>) -> u64 {
+    /// Crate-private on purpose: see the type docs. Besides the dialogs, only `RecentStore::open`
+    /// calls it, with a path that a dialog granted in this or an earlier session.
+    pub(crate) fn insert(&self, path: PathBuf, extensions: Vec<String>) -> u64 {
         let mut table = self.lock();
         table.last_id += 1;
         let id = table.last_id;
@@ -149,7 +153,7 @@ impl FsService<'_> {
     }
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()

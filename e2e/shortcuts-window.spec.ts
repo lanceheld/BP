@@ -385,7 +385,7 @@ test.describe('in the macOS desktop app', () => {
       const calls: Call[] = [];
       const invoke = async (cmd: string, args: Record<string, unknown>) => {
         calls.push({ cmd, args });
-        return null;
+        return cmd === 'recent_list' ? [] : null; // an empty recent files list (ADR 0022 §8)
       };
       Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
       Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });
@@ -394,7 +394,7 @@ test.describe('in the macOS desktop app', () => {
     await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
     await expect
       .poll(async () => (await commands(page)).sort())
-      .toEqual(['menu_set', 'recovery_claim', 'window_guard_close']);
+      .toEqual(['menu_set', 'recent_list', 'recovery_claim', 'window_guard_close']);
     await appReady(page);
   }
 
