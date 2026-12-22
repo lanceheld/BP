@@ -57,7 +57,7 @@ Keys _(source)_. Tools are `planned: 15`, because #15's tests select each tool "
 1. **No key:** a modifier itself (`Shift`, `Control`, `Alt`, `Meta`, `AltGraph`, `CapsLock`) gives null.
 2. **Modifiers:** on macOS Mod is `metaKey` and Ctrl is `ctrlKey`. Elsewhere Mod is `ctrlKey`, and `metaKey` (Windows or Super key) gives null. **AltGr:** off macOS, `getModifierState('AltGraph')` gives null: the user is typing a character. A real Ctrl+Alt is Mod+Alt, which `Mod+Alt+U/S/I/X/V/R` need.
 3. **Letters,** unchanged from ADR 0015 §3 without Alt: `key` if it is a to z (case ignored, so Caps Lock doesn't matter and Shift decides); another printable ASCII character is no letter, except `NON_LATIN_ASCII` (Hebrew `'` on KeyW, Lao `;` on KeyS); otherwise the letter in `code` (Cyrillic, Greek). **With Alt, the letter comes from `code`,** because Option changes `key` on macOS (Cmd+Opt+S types ß). New letters add no exception without a named layout; the test adds a non-Latin row for each.
-4. **Digits by `code`** (`Digit0`–`Digit9`): Option and AZERTY's unshifted `&` change `key`. Numpad digits match nothing.
+4. **Digits by `code`** (`Digit0`–`Digit9`): Option and AZERTY's unshifted `&` change `key`. Numpad digits match nothing. _(Amended: see "Slice 12c" B.)_
 5. **Punctuation** (`Comma`, `Period`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`): **without Shift or Alt, by the typed character** (`,` `.` `;` `'` `[` `]` `-`, and `=` or `+` for Equal), so German Cmd+`+` zooms in and AZERTY's `,` key is Comma; if that character isn't printable ASCII (German `ü` on BracketLeft, Russian `х`), by `code`. **With Shift or Alt, by `code`**, since the shifted character depends on the layout (US `{` is Shift+BracketLeft). Whether XD binds these by character or by key is unknown.
 6. **Named keys by `key`:** arrows, `F1`–`F12`, `Enter` (numpad Enter too), `Escape`, `Tab`, `Delete`, `Backspace`. **Space by `code`** (Option+Space types a no-break space).
 
@@ -79,6 +79,8 @@ Keys _(source)_. Tools are `planned: 15`, because #15's tests select each tool "
 | Key repeat (binding without `repeat`) or IME composition          | yes            | no                                    | no            |
 | Planned command                                                   | **yes**        | no                                    | `planned`     |
 | Built command                                                     | yes            | `runCommand` (`ran` or `disabled`)    | outcome       |
+
+The "Any other" row is split by "Slice 12c" A.
 
 File commands keep today's rules exactly, but run through `runCommand` like everything else: it checks `busy` and dialogs on fresh state and is synchronous, so a picker keeps the key's user activation.
 
@@ -246,6 +248,13 @@ The panel keys are built, as `docs/ui/shell-layout.md` section 11.8 specifies. W
 - **The focus rule** is in `Workspace`. A store listener runs before React removes the old panel's content, so it notes when focus is inside `#left-panel` as the open panel changes; a layout effect after that commit moves focus to the closed panel's toggle on a close, or to the open panel's toggle on a switch whose focused element is gone. One path for the button, the key and both menus, so a click in WebKit (which doesn't focus the button) is covered too.
 - **Closing mid-drag:** the store's close saves the width reached so far (the drag's live width is already in the state), and `LeftPanel` clears its drag and `body`'s `cursor` and `user-select` in a layout effect when the panel closes, since the resizer's own handlers never see the release.
 - **Tooltips brought forward for these three buttons:** `title` is `${name} (${formatKeys(keys, os)})` from `shortcutFor`, and Layers and Assets carry `aria-keyshortcuts` from `ariaKeyshortcuts`; Plugins shows its name only. The accessible names are unchanged. The tools' tooltips stay with #15.
+
+## As built (slice 12c)
+
+Built as "Slice 12c" above designs it: `isMenuKey` and the keypad rule in `keymap.ts`, the `blocked` outcome in `shortcut-listener.ts`. No data-file or `@bp/platform` change. Where the code had to choose:
+
+- **Order in the listener:** file command, then text entry, then `KEY_PASSTHROUGH` (logged only when no menu or dialog is open), then a menu key under a menu or dialog, then prevent; `blocked` is reported after the `runsNow` check and before the command is looked at.
+- **E2E keypad digits:** Playwright's US layout sends the NumLock-off `key` (`Insert`, `End`) for `Numpad0`–`Numpad9` unless Shift is held, so `pressNumpad` (`e2e/support/keys.ts`) dispatches a keydown for a digit. `NumpadAdd` and `NumpadSubtract` use the real keyboard.
 
 ## Rejected
 

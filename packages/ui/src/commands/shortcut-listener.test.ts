@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keydown, usKeyInit } from '../testing/key-events';
 import { appCommand, isPlanned, type AppCommandId } from './app-commands';
-import { bindings, createMatcher, eventToKeys, parseKeymap } from './keymap';
+import { bindings, createMatcher, eventToKeys, isMenuKey, parseKeymap } from './keymap';
 import {
   isTextEntry,
   KEY_PASSTHROUGH,
@@ -157,16 +157,6 @@ describe('listenForShortcuts', () => {
     expect(log).toEqual([]);
   });
 
-  it('leaves Undo to the browser while a dialog is open, and does nothing', () => {
-    const { run } = listen(false, true);
-    const event = keydown(letter('z'));
-
-    document.body.dispatchEvent(event);
-
-    expect(run).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(false);
-  });
-
   it('tries a file command while a dialog is open: runCommand refuses it', () => {
     const run = vi.fn<(id: AppCommandId) => boolean>(() => false);
     const { log } = listen(false, true, { run });
@@ -188,8 +178,79 @@ describe('listenForShortcuts', () => {
     [save, undo, tool].forEach((event) => document.body.dispatchEvent(event));
 
     expect(run).not.toHaveBeenCalled();
-    expect(log).toEqual([]);
-    expect([save, undo, tool].map((event) => event.defaultPrevented)).toEqual([true, false, false]);
+    expect(log).toEqual([{ id: 'edit.undo', keys: 'Mod+Z', outcome: 'blocked' }]);
+    expect([save, undo, tool].map((event) => event.defaultPrevented)).toEqual([true, true, false]);
+  });
+
+  describe.each([
+    ['a menu', true, false],
+    ['a dialog', false, true],
+  ] as const)('with %s open (#12, slice 12c)', (_label, menu, dialog) => {
+    it('prevents a built and a planned command’s key, runs neither and logs `blocked`', () => {
+      const { run, log } = listen(menu, dialog);
+      const events = [keydown(letter('=', { code: 'Equal' })), keydown(letter('r'))];
+
+      events.forEach((event) => document.body.dispatchEvent(event));
+
+      expect(run).not.toHaveBeenCalled();
+      expect(events.map((event) => event.defaultPrevented)).toEqual([true, true]);
+      expect(log).toEqual([
+        { id: 'view.zoomIn', keys: 'Mod+Equal', outcome: 'blocked' },
+        { id: 'object.repeatGrid.make', keys: 'Mod+R', outcome: 'blocked' },
+      ]);
+    });
+
+    it.each([
+      ['a key repeat', { repeat: true }],
+      ['IME composition', { isComposing: true }],
+    ])('prevents %s and does not log it', (_name, extra) => {
+      const { run, log } = listen(menu, dialog);
+      const event = keydown(letter('r', extra));
+
+      document.body.dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(run).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+    });
+
+    it('leaves the menu keys and the clipboard keys alone, and logs nothing', () => {
+      const { run, log } = listen(menu, dialog);
+      const events = [
+        keydown({ key: 'v', code: 'KeyV' }),
+        keydown({ key: 'C', code: 'KeyC', shiftKey: true }),
+        keydown(letter('c')),
+      ];
+
+      events.forEach((event) => document.body.dispatchEvent(event));
+
+      expect(events.map((event) => event.defaultPrevented)).toEqual([false, false, false]);
+      expect(run).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+    });
+
+    it('prevents Backspace and logs `blocked`', () => {
+      const { run, log } = listen(menu, dialog);
+      const event = keydown({ key: 'Backspace', code: 'Backspace' });
+
+      document.body.dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(run).not.toHaveBeenCalled();
+      expect(log).toEqual([{ id: 'edit.delete', keys: 'Backspace', outcome: 'blocked' }]);
+    });
+
+    it('leaves every key but the file keys to a focused input', () => {
+      const { run, log } = listen(menu, dialog);
+      const input = document.body.appendChild(document.createElement('input'));
+      const events = [keydown(letter('z')), keydown(letter('r')), keydown({ key: 'Backspace', code: 'Backspace' })];
+
+      events.forEach((event) => input.dispatchEvent(event));
+
+      expect(events.map((event) => event.defaultPrevented)).toEqual([false, false, false]);
+      expect(run).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+    });
   });
 
   it('prevents a planned command’s key, logs it and runs nothing', () => {
@@ -284,7 +345,7 @@ describe('listenForShortcuts', () => {
       expect(held.map((event) => event.defaultPrevented)).toEqual([true, true, true]);
     });
 
-    it('runs nothing with a menu or a dialog open', () => {
+    it('runs nothing with a menu or a dialog open, and prevents the key', () => {
       for (const [menu, dialog] of [
         [true, false],
         [false, true],
@@ -293,8 +354,8 @@ describe('listenForShortcuts', () => {
         const event = keydown(y());
         document.body.dispatchEvent(event);
         expect(run).not.toHaveBeenCalled();
-        expect(event.defaultPrevented).toBe(false);
-        expect(log).toEqual([]);
+        expect(event.defaultPrevented).toBe(true);
+        expect(log).toEqual([{ id: 'view.panel.layers', keys: 'Mod+Y', outcome: 'blocked' }]);
         stop();
       }
     });
@@ -360,6 +421,14 @@ describe('listenForShortcuts', () => {
 // ADR 0018 §4, amended by ADR 0020 §6: on macOS WebKit sends a key to the menu again only if the page did not prevent
 // it, so the page prevents every key it owns: each binding outside text entry, except the clipboard keys.
 describe('one key, one run on macOS', () => {
+  const FILE_KEY_COMMANDS: ReadonlySet<AppCommandId> = new Set<AppCommandId>([
+    'file.new',
+    'file.open',
+    'file.save',
+    'file.saveAs',
+    'file.revert',
+    'file.close',
+  ]);
   const owned = bindings('mac').filter((binding) => !KEY_PASSTHROUGH.has(binding.id));
 
   it('has built and planned bindings to test, and leaves out only the clipboard keys', () => {
@@ -390,6 +459,35 @@ describe('one key, one run on macOS', () => {
       expect(log).toEqual([{ id: binding.id, keys: binding.keys, outcome: planned ? 'planned' : 'ran' }]);
     },
   );
+
+  // With a menu or dialog open, a key is prevented and runs nothing, or is left alone and runs nothing (slice 12c). A
+  // file key with a dialog open is tried as before; `runCommand` is what refuses it.
+  describe.each([
+    ['a menu', true],
+    ['a dialog', false],
+  ] as const)('with %s open', (_label, menu) => {
+    it.each(bindings('mac').map((binding) => [binding.keys, binding] as const))('%s runs nothing', (_keys, binding) => {
+      const run = vi.fn<(id: AppCommandId) => boolean>(() => false);
+      const log: KeyDispatch[] = [];
+      const stop = listenForShortcuts(window, {
+        os: 'mac',
+        run,
+        menuOpen: () => menu,
+        dialogOpen: () => !menu,
+        onDispatch: (dispatch) => log.push(dispatch),
+      });
+      const event = keydown(usKeyInit(binding.keys, 'mac'));
+      document.body.dispatchEvent(event);
+      stop();
+      const file = FILE_KEY_COMMANDS.has(binding.id);
+      const left = !file && (KEY_PASSTHROUGH.has(binding.id) || isMenuKey(binding.keys));
+      expect(event.defaultPrevented).toBe(!left);
+      expect(run).toHaveBeenCalledTimes(file && !menu ? 1 : 0);
+      if (!file) {
+        expect(log).toEqual(left ? [] : [{ id: binding.id, keys: binding.keys, outcome: 'blocked' }]);
+      }
+    });
+  });
 
   it.each(['Mod+Z', 'Mod+Shift+Z', 'Backspace', 'Delete'] as const)(
     'leaves %s to the menu in a text field, which runs the browser’s own command',

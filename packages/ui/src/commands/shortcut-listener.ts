@@ -3,10 +3,13 @@ import type { Keys } from '@bp/platform';
 import type { FileCommandId } from '../document/file-shortcuts';
 import type { OsId } from '../shell/platform';
 import { appCommand, isPlanned, type AppCommandId } from './app-commands';
-import { matchShortcut, type Binding, type ShortcutEvent } from './keymap';
+import { isMenuKey, matchShortcut, type Binding, type ShortcutEvent } from './keymap';
 
-/** What the listener did with a matched key: ran it, found it disabled or planned, or left it to the browser. */
-export type KeyOutcome = 'ran' | 'disabled' | 'planned' | 'passthrough';
+/**
+ * What the listener did with a matched key: ran it, found it disabled or planned, left it to the browser, or prevented
+ * it and ran nothing because a menu or dialog is open.
+ */
+export type KeyOutcome = 'ran' | 'disabled' | 'planned' | 'passthrough' | 'blocked';
 
 export interface KeyDispatch {
   readonly id: AppCommandId;
@@ -62,10 +65,10 @@ export function isTextEntry(element: EventTarget | null): boolean {
 /**
  * Listens on `window` in the capture phase, so no component can stop it. A file command always prevents the browser's
  * own Save or Open, also when nothing runs (a dialog or a menu open, or the session busy). Every other key is left to
- * the browser while focus is in text entry or a dialog or menu is open; outside those, the page prevents it whether or
- * not its command runs, except Cut, Copy and Paste. One rule, `runsNow`, decides for both paths whether a key runs: an
- * IME composition runs nothing, and a key repeat runs nothing unless its binding has `repeat`, so one key press runs one
- * command. Returns a function that stops.
+ * the browser while focus is in text entry; outside it, the page prevents it whether or not its command runs, except
+ * Cut, Copy and Paste. With a dialog or menu open nothing else runs, and the menu keys (`isMenuKey`) are left to it too.
+ * One rule, `runsNow`, decides for both paths whether a key runs: an IME composition runs nothing, and a key repeat runs
+ * nothing unless its binding has `repeat`, so one key press runs one command. Returns a function that stops.
  */
 export function listenForShortcuts(target: Window, options: ShortcutListenerOptions): () => void {
   const match = options.match ?? ((event: ShortcutEvent) => matchShortcut(event, options.os));
@@ -84,15 +87,25 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
       }
       return;
     }
-    if (isTextEntry(event.target) || options.dialogOpen() || options.menuOpen()) {
+    if (isTextEntry(event.target)) {
       return;
     }
+    const covered = options.dialogOpen() || options.menuOpen();
     if (KEY_PASSTHROUGH.has(id)) {
-      report('passthrough');
+      if (!covered) {
+        report('passthrough');
+      }
+      return;
+    }
+    if (covered && isMenuKey(keys)) {
       return;
     }
     event.preventDefault();
     if (!runsNow) {
+      return;
+    }
+    if (covered) {
+      report('blocked');
       return;
     }
     if (isPlanned(appCommand(id))) {
