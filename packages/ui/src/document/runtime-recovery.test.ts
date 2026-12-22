@@ -224,6 +224,95 @@ describe('recovery at launch', () => {
     expect(warn).toHaveBeenCalledWith('Blank Page: the recovery check failed.', { code: 'io', detail: 'UnknownError' });
   });
 
+  it('gives up on a claim that never settles after 3 s, with no dialog, and starts writing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { runtime, recovery } = setup(undefined, { claim: () => new Promise(() => {}) });
+    const started = runtime.recovery.start();
+
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(runtime.recovery.getPhase()).toBe('checking');
+    await vi.advanceTimersByTimeAsync(1);
+    await started;
+
+    expect(runtime.recovery.getPhase()).toBe('ready');
+    expect(runtime.dialogs.getState()).toBeNull();
+    expect(warn).toHaveBeenCalledWith('Blank Page: the recovery check failed.', { code: 'timeout' });
+    insertArtboard(runtime.editor);
+    await vi.advanceTimersByTimeAsync(2001);
+    await vi.waitFor(() => expect(recovery.write).toHaveBeenCalled());
+  });
+
+  it('releases a claim that resolves after the timeout, without adopting or removing it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const claimed = {
+      copy: await copyOf(),
+      adopt: vi.fn<() => void>(),
+      remove: vi.fn<() => Promise<void>>(async () => {}),
+      release: vi.fn<() => void>(),
+    };
+    let resolve!: (value: typeof claimed) => void;
+    const { runtime } = setup(undefined, { claim: () => new Promise((r) => (resolve = r)) });
+    const started = runtime.recovery.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    await started;
+
+    resolve(claimed);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(claimed.release).toHaveBeenCalledOnce();
+    expect(claimed.adopt).not.toHaveBeenCalled();
+    expect(claimed.remove).not.toHaveBeenCalled();
+    expect(runtime.dialogs.getState()).toBeNull();
+    pristine(runtime);
+  });
+
+  it('logs a claim that fails after the timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let reject!: (error: unknown) => void;
+    const { runtime } = setup(undefined, { claim: () => new Promise((_, r) => (reject = r)) });
+    const started = runtime.recovery.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    await started;
+
+    reject(new PlatformFsError('io', 'broken', 'late'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(warn).toHaveBeenLastCalledWith('Blank Page: the recovery check failed.', { code: 'io', detail: 'late' });
+  });
+
+  it('keeps a copy that our own decoder trips over', async () => {
+    const io = await import('@bp/io');
+    const read = vi.spyOn(io, 'readBp').mockRejectedValue(new TypeError('a bug'));
+    const store = createRecoveryStore();
+    store.leave(await copyOf());
+    const { runtime } = setup(store);
+
+    await runtime.recovery.start();
+    read.mockRestore();
+
+    expect(runtime.recovery.getPhase()).toBe('ready');
+    expect(runtime.status.getState()).toBeNull();
+    expect(store.copies()).toHaveLength(1);
+    await expect(store.window().recovery.claim()).resolves.not.toBeNull();
+  });
+
+  it('is ready, and writing, when the copy cannot be removed', async () => {
+    const claimed = {
+      copy: await copyOf(),
+      adopt: () => {},
+      remove: () => Promise.reject(new PlatformFsError('io')),
+      release: () => {},
+    };
+    const { runtime } = setup(undefined, { claim: async () => claimed });
+    const started = runtime.recovery.start();
+
+    runtime.dialogs.answer((await prompt(runtime)).id, 'discard');
+    await started;
+
+    expect(runtime.recovery.getPhase()).toBe('ready');
+    pristine(runtime);
+  });
+
   it('closes the window at once while the prompt shows, and keeps the copy', async () => {
     const store = createRecoveryStore();
     store.leave(await copyOf());

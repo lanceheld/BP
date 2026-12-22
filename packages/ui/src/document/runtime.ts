@@ -73,6 +73,8 @@ export interface DocumentRuntime {
 }
 
 const MAX_LOGGED_STACK = 2000;
+/** How long the start-up check waits for the store: an IndexedDB open or a lock request may never settle. */
+export const RECOVERY_CHECK_TIMEOUT_MS = 3000;
 
 /** The file commands that put another document in the window. Save, Save As and Revert keep the view. */
 const RESETS_VIEW: ReadonlySet<FileCommandId> = new Set<FileCommandId>(['file.new', 'file.open', 'file.close']);
@@ -190,9 +192,32 @@ export function createDocumentRuntime(
     }
   }
 
+  /** `claim()`, given up on after a while. A copy that turns up later is released, for the next launch. */
+  async function claimInTime(): Promise<ClaimedRecovery | null> {
+    const claim = platform.recovery.claim();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(resolve, RECOVERY_CHECK_TIMEOUT_MS, 'timeout');
+    });
+    try {
+      const first = await Promise.race([claim, timeout]);
+      if (first !== 'timeout') {
+        return first;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    console.warn('Blank Page: the recovery check failed.', { code: 'timeout' });
+    claim.then(
+      (late) => late?.release(),
+      (error: unknown) => logRecovery('Blank Page: the recovery check failed.', error),
+    );
+    return null;
+  }
+
   async function checkForCopy(): Promise<void> {
     try {
-      const claimed = await platform.recovery.claim();
+      const claimed = await claimInTime();
       if (claimed !== null) {
         await offer(claimed);
       }
