@@ -145,7 +145,7 @@ function DocumentApp(canvas: CanvasProps) {
 
   useEffect(() => platform.window.onCloseRequested(() => runtime.closeRequested()), [platform, runtime]);
 
-  // After the native menu's effect: its first bar is the ready one, so a check that finds nothing sends no update.
+  // Offers a recovery copy, then keeps this window's own up to date (ADR 0021 §6).
   useEffect(() => {
     void runtime.recovery.start();
   }, [runtime]);

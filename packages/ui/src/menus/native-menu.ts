@@ -95,7 +95,9 @@ export function connectNativeMenu(
       return;
     }
     // The bar has no zoom-dependent row (only the zoom dropdown's presets are checked), so a new zoom is no change.
-    const state = { ...readCommandState(runtime), zoom: 1 };
+    // Nor does the bar grey out for the recovery check at launch, which would flicker: `runCommand` refuses a click
+    // then, and the restore prompt is a dialog.
+    const state = { ...readCommandState(runtime), zoom: 1, dialogOpen: runtime.dialogs.getState() !== null };
     if (shown !== null && shown.text === text && sameState(shown.state, state)) {
       return; // a drag notifies on every move: nothing changed that the menu shows
     }
@@ -120,7 +122,6 @@ export function connectNativeMenu(
     runtime.editor.subscribe(onStateChange),
     runtime.session.subscribe(onStateChange),
     runtime.dialogs.subscribe(onStateChange),
-    runtime.recovery.subscribe(onStateChange),
     runtime.leftPanel.subscribe(onStateChange),
     runtime.view.subscribe(onStateChange),
     () => document.removeEventListener('focusin', onFocusIn),

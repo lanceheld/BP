@@ -16,7 +16,6 @@ export interface BpTestDocumentHooks {
    * entry. Ids not on the page are dropped. For a selection no gesture can make yet, such as two objects (#18).
    */
   setSelection(ids: string[]): void;
-  /** Throws while the recovery check runs with no prompt yet, so a spec that waits for it starts after the check. */
   state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
   /** The recovery check and writes (ADR 0021 §6): wait for `writes` instead of sleeping. */
   recovery(): { phase: 'checking' | 'ready'; writes: number; lastError: string | null };
@@ -47,9 +46,6 @@ export function registerDocumentRuntime(runtime: DocumentRuntime): () => void {
       selection: () => [...editor.getState().selection.ids],
       setSelection: (ids) => editor.setSelection({ ids: [...ids], focusedGroupId: null }),
       state() {
-        if (runtime.recovery.blocking() && runtime.dialogs.getState() === null) {
-          throw new Error('the document is not ready');
-        }
         const { name, edited, canRevert, busy, handle } = session.getState();
         return { name, edited, canRevert, busy, hasHandle: handle !== null };
       },
