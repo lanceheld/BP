@@ -1,5 +1,5 @@
-import { PlatformFsError, type FileType, type SaveData } from '../fs';
-import { checkSize, isAbortError, toFsError } from './errors';
+import { PlatformFsError, type FileType, type SaveData, checkSize } from '../fs';
+import { isAbortError, toFsError } from './errors';
 
 // The parts of the File System Access API that TypeScript 5.9's lib.dom lacks.
 interface PermissionDescriptor {

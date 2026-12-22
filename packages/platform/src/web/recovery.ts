@@ -1,7 +1,8 @@
 // Recovery copies in IndexedDB, one per tab, owned through Web Locks (ADR 0021 §3).
-import { MAX_FILE_BYTES, PlatformFsError } from '../fs';
+import { MAX_FILE_BYTES, PlatformFsError, checkSize } from '../fs';
 import type { ClaimedRecovery, PlatformRecovery, RecoveryCopy } from '../recovery';
-import { checkSize, toFsError } from './errors';
+import { cleanRecoveredName } from '../recovery-name';
+import { toFsError } from './errors';
 
 /** What the adapter uses of the browser; injectable for tests. A missing member makes every call `unsupported`. */
 export interface WebRecoveryEnv {
@@ -163,7 +164,7 @@ export function createWebRecovery(env: WebRecoveryEnv = browserEnv()): PlatformR
     if (!(bytes instanceof Uint8Array) || bytes.length !== meta.byteLength) {
       return null;
     }
-    return Object.freeze({ bytes, name: meta.name, savedAt: meta.savedAt });
+    return Object.freeze({ bytes, name: cleanRecoveredName(meta.name), savedAt: meta.savedAt });
   }
 
   function claimed(id: string, copy: RecoveryCopy, release: () => void): ClaimedRecovery {
@@ -242,7 +243,7 @@ export function createWebRecovery(env: WebRecoveryEnv = browserEnv()): PlatformR
         // A view of a larger buffer would store the whole buffer.
         const value = bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
         await transact(factory, 'readwrite', (meta, store) => {
-          meta.put({ id, name, savedAt, byteLength: value.byteLength, v: RECORD_VERSION });
+          meta.put({ id, name: cleanRecoveredName(name), savedAt, byteLength: value.byteLength, v: RECORD_VERSION });
           store.put(value, id);
           return () => undefined;
         });

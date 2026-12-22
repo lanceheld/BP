@@ -16,6 +16,7 @@ describe('sanitizeName', () => {
     ['reserved characters', '<L>a:n"d|i?n*g.bp', 'Landing.bp'],
     ['control characters', `${ch(0)}Lan${ch(10)}d${ch(0x7f)}in${ch(0x85)}g.bp`, 'Landing.bp'],
     ['bidi embeddings and overrides', `a${ch(0x202a)}b${ch(0x202e)}pb.exe`, 'abpb.exe.bp'],
+    ['a lone surrogate', `a${String.fromCharCode(0xd800)}b.bp`, 'ab.bp'],
     ['bidi isolates', `a${ch(0x2066)}b${ch(0x2069)}.bp`, 'ab.bp'],
     ['bidi marks', `a${ch(0x200e)}b${ch(0x200f)}c${ch(0x61c)}.bp`, 'abc.bp'],
     ['line separators', `a${ch(0x2028)}b${ch(0x2029)}c.bp`, 'abc.bp'],

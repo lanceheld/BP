@@ -1,5 +1,5 @@
-import { PlatformFsError, type FileHandle, type PlatformFs } from '../fs';
-import { checkSize, toFsError } from './errors';
+import { PlatformFsError, type FileHandle, type PlatformFs, checkSize } from '../fs';
+import { toFsError } from './errors';
 import { download, pickFile, type FallbackEnv } from './fallback';
 import {
   ensureWritable,
@@ -11,7 +11,7 @@ import {
   type FsaFileHandle,
   type FsaPickers,
 } from './fsa';
-import { sanitizeName } from './name';
+import { sanitizeName } from '../name';
 
 /** What the adapter uses of `window`; injectable for tests. */
 export type WebFsEnv = FallbackEnv & Partial<FsaPickers>;

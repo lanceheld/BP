@@ -103,3 +103,10 @@ export class PlatformFsError extends Error {
     }
   }
 }
+
+/** Throws `too_large` over `MAX_FILE_BYTES`. */
+export function checkSize(byteLength: number): void {
+  if (byteLength > MAX_FILE_BYTES) {
+    throw new PlatformFsError('too_large', 'File is over the size limit', `${byteLength} > ${MAX_FILE_BYTES} bytes`);
+  }
+}
