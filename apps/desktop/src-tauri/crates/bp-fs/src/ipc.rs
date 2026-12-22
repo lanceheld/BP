@@ -92,8 +92,13 @@ pub(crate) fn parse_saved_at(value: &[u8]) -> Option<u64> {
     (millis <= MAX_SAVED_AT).then_some(millis)
 }
 
-/// Decodes what `encodeURIComponent` writes, and checks the name.
+/// A valid name from its header.
 fn parse_name(value: &[u8]) -> Option<String> {
+    decode_name(value).filter(|name| is_valid_recovery_name(name))
+}
+
+/// Decodes what `encodeURIComponent` writes, up to `MAX_NAME_HEADER_BYTES`.
+fn decode_name(value: &[u8]) -> Option<String> {
     if value.len() > MAX_NAME_HEADER_BYTES {
         return None;
     }
@@ -110,8 +115,7 @@ fn parse_name(value: &[u8]) -> Option<String> {
             _ => return None,
         }
     }
-    let name = String::from_utf8(decoded).ok()?;
-    is_valid_recovery_name(&name).then_some(name)
+    String::from_utf8(decoded).ok()
 }
 
 /// 1 to 255 UTF-16 units with no control or bidi control character.
@@ -293,7 +297,14 @@ mod tests {
         }
         assert_malformed(name(&encode(&"a".repeat(256))), "256 units");
         assert_malformed(name(&encode(&"\u{1f600}".repeat(128))), "256 astral units");
-        assert_malformed(name("a".repeat(3061).as_bytes()), "over 3060 bytes");
+    }
+
+    /// Tested on the decoder: every name this long is also over 255 units, so the request as a
+    /// whole would be refused with or without the limit.
+    #[test]
+    fn a_name_header_is_at_most_3060_bytes() {
+        assert_eq!(decode_name(&[b'a'; 3060]), Some("a".repeat(3060)));
+        assert_eq!(decode_name(&[b'a'; 3061]), None);
     }
 
     #[test]
