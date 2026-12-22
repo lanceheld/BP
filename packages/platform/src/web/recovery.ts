@@ -39,26 +39,20 @@ interface Stored {
   readonly bytes: unknown;
 }
 
-/** The record as a copy, or null if anything about it is wrong. */
-function toCopy({ meta, bytes }: Stored): RecoveryCopy | null {
-  if (typeof meta !== 'object' || meta === null) {
+/** What a `meta` record says about a copy, or null if anything about it is wrong. */
+function toMeta(record: unknown): { name: string | null; savedAt: number; byteLength: number } | null {
+  if (typeof record !== 'object' || record === null) {
     return null;
   }
-  const { v, name, savedAt, byteLength } = meta as Record<string, unknown>;
+  const { v, name, savedAt, byteLength } = record as Record<string, unknown>;
   const nameIsValid = name === null || (typeof name === 'string' && name.length <= MAX_NAME_UNITS);
   // A finite number can still be outside what `Date` holds.
   const timeIsValid = typeof savedAt === 'number' && Number.isFinite(new Date(savedAt).getTime());
-  if (
-    v !== RECORD_VERSION ||
-    !nameIsValid ||
-    !timeIsValid ||
-    !(bytes instanceof Uint8Array) ||
-    bytes.length !== byteLength ||
-    bytes.length > MAX_FILE_BYTES
-  ) {
+  const lengthIsValid = Number.isInteger(byteLength) && (byteLength as number) <= MAX_FILE_BYTES;
+  if (v !== RECORD_VERSION || !nameIsValid || !timeIsValid || !lengthIsValid) {
     return null;
   }
-  return Object.freeze({ bytes, name, savedAt });
+  return { name, savedAt, byteLength: byteLength as number };
 }
 
 /** `savedAt` for ordering only; a record without one goes first, so it is tried and deleted. */
@@ -145,12 +139,31 @@ export function createWebRecovery(env: WebRecoveryEnv = browserEnv()): PlatformR
       return () => undefined;
     });
 
-  const read = (key: IDBValidKey): Promise<Stored> =>
+  const get = (store: typeof META | typeof BYTES, key: IDBValidKey): Promise<unknown> =>
     transact(factory, 'readonly', (meta, bytes) => {
-      const metaRequest = meta.get(key);
-      const bytesRequest = bytes.get(key);
-      return () => ({ meta: metaRequest.result as unknown, bytes: bytesRequest.result as unknown });
+      const request = (store === META ? meta : bytes).get(key);
+      return () => request.result as unknown;
     });
+
+  /**
+   * The record as a copy; null if it is damaged, `undefined` if it is gone. The bytes are loaded only once the rest of
+   * the record, their length included, has passed.
+   */
+  async function read(id: string): Promise<RecoveryCopy | null | undefined> {
+    const record = await get(META, id);
+    if (record === undefined) {
+      return undefined;
+    }
+    const meta = toMeta(record);
+    if (meta === null) {
+      return null;
+    }
+    const bytes = await get(BYTES, id);
+    if (!(bytes instanceof Uint8Array) || bytes.length !== meta.byteLength) {
+      return null;
+    }
+    return Object.freeze({ bytes, name: meta.name, savedAt: meta.savedAt });
+  }
 
   function claimed(id: string, copy: RecoveryCopy, release: () => void): ClaimedRecovery {
     return Object.freeze({
@@ -196,12 +209,11 @@ export function createWebRecovery(env: WebRecoveryEnv = browserEnv()): PlatformR
         continue; // another tab got it first
       }
       try {
-        const stored = await read(id);
-        const copy = toCopy(stored);
-        if (copy !== null) {
+        const copy = await read(id);
+        if (copy) {
           return claimed(id, copy, release);
         }
-        if (stored.meta !== undefined) {
+        if (copy === null) {
           await remove(id);
         }
       } catch (error) {

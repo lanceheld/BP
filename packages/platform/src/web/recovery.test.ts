@@ -236,6 +236,21 @@ describe('web recovery', () => {
     await expect(database(indexedDB).keys()).resolves.toEqual({ meta: ['id-1'], bytes: ['id-1'] });
   });
 
+  it('does not load the bytes of a record whose length is over the limit', async () => {
+    const { indexedDB, page } = origin();
+    const first = page();
+    await first.recovery.write(copy(1));
+    await first.close();
+    await database(indexedDB).put({ ...good, byteLength: MAX_FILE_BYTES + 1 }, new Uint8Array(1));
+    await database(indexedDB).put({ id: 'id-1', name: null, savedAt: 1, byteLength: -0.5, v: 1 }, undefined);
+    const get = vi.spyOn(IDBObjectStore.prototype, 'get');
+
+    await expect(page().recovery.claim()).resolves.toBeNull();
+
+    expect(get.mock.contexts.map((store) => (store as IDBObjectStore).name)).toEqual(['meta', 'meta']);
+    await expect(database(indexedDB).keys()).resolves.toEqual({ meta: [], bytes: [] });
+  });
+
   it('refuses bytes over the file limit', async () => {
     const { page } = origin();
     const huge = { byteLength: MAX_FILE_BYTES + 1 } as Uint8Array;
