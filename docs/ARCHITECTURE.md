@@ -120,7 +120,7 @@ export interface Platform {
       opts: { suggestedName: string; accept: FileType[] },
     ): Promise<FileHandle | null>; // null handle = Save As
     readFile(handle: FileHandle): Promise<Uint8Array>;
-    savesByDownload(handle: FileHandle | null): boolean; // saving there downloads a copy (null = Save As); for wording only (ADR 0015)
+    savesByDownload(handle: FileHandle | null): boolean; // saving there downloads a copy (null = Save As); for wording (ADR 0015), and to skip recording download-only handles in recent files (ADR 0022)
   };
   // ADR 0022 (#9): files opened or saved lately, newest first, at most 10; ids cross into `ui`, never handles or paths.
   recent: {

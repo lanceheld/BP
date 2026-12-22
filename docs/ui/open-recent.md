@@ -104,6 +104,8 @@ The existing error dialog (document-dialogs.md section 4): title `Can't open the
 | `permission_denied`, `not_granted`                                                      | Removed |
 | Anything else (`in_use`, `io`, `too_large`, any format error including `newer_version`) | Kept    |
 
+**Exception (accepted for #194):** a `permission_denied` thrown by the browser's permission request itself (on the web, a request made without a user activation) keeps the entry, and the dialog has no `It has been removed from Open Recent.` line. That is the app's failure, not the file's (ADR 0022 section 4).
+
 When the entry is removed, the dialog gets a third paragraph, test id `error-dialog-recent`:
 
 `It has been removed from Open Recent.`
