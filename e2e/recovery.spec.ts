@@ -32,7 +32,7 @@ const recovery = (page: Page) => page.evaluate(() => (window as unknown as TestW
 async function ready(page: Page): Promise<void> {
   await page.waitForFunction(() => {
     try {
-      const phase = (window as unknown as TestWindow).__bpTest?.document.recovery().phase;
+      const phase = (window as unknown as TestWindow).__bpTest!.document.recovery().phase; // `!`: also with the prompt up
       return phase === 'ready' || document.querySelector('[data-testid="recovery-dialog"]') !== null;
     } catch {
       return false; // the hooks aren't registered yet
