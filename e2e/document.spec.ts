@@ -1,4 +1,5 @@
-import { expect, test, type Dialog, type Page } from '@playwright/test';
+import type { Dialog, Page } from '@playwright/test';
+import { expect, test } from './support/persistent';
 import { readFileSync } from 'node:fs';
 import { WEB_PORT } from './ports';
 import { chooserAfter, downloads, pickers } from './support/pickers';

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/persistent';
 import { readFileSync } from 'node:fs';
 import { WEB_PORT } from './ports';
 import { downloads, pickers } from './support/pickers';
@@ -255,6 +256,8 @@ test.describe('File > Open Recent lists and opens recent files', () => {
 
   test('keyboard: Right Arrow focuses the newest entry, Left Arrow goes back', async ({ page }) => {
     await openByPicker(page, await makeFile(page, 'alpha.bp'));
+    // Away from the menu: makeFile clicked Clear Recent, and a row that opens under the pointer would take the focus.
+    await page.mouse.move(1000, 700);
     await page.getByTestId('app-menu-button').focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowRight'); // File
