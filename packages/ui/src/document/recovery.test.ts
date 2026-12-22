@@ -36,9 +36,10 @@ const jsonCodec = async (document: BpDocument) => new TextEncoder().encode(seria
 interface SetupOptions {
   codec?: { write: typeof writeBp };
   document?: BpDocument;
+  clock?: () => number;
 }
 
-function setup({ codec = { write: jsonCodec }, document = createDocument() }: SetupOptions = {}) {
+function setup({ codec = { write: jsonCodec }, document = createDocument(), clock }: SetupOptions = {}) {
   const registry = new CommandRegistry();
   registry.register(...coreCommands);
   const editor = createEditor({ document, registry, validate: 'every' });
@@ -60,7 +61,8 @@ function setup({ codec = { write: jsonCodec }, document = createDocument() }: Se
     clear: vi.fn<PlatformRecovery['clear']>(async () => {}),
   };
   const onFailure = vi.fn<() => void>();
-  const scheduler = createRecoveryScheduler({ editor, session, recovery, codec, now: () => 1234, onFailure });
+  const now = () => 1234;
+  const scheduler = createRecoveryScheduler({ editor, session, recovery, codec, now, clock, onFailure });
   let boards = 0;
   const edit = () => insertArtboard(editor, `board-${++boards}`);
   const copy = (index = -1) => recovery.write.mock.calls.at(index)?.[0] as RecoveryCopy;
@@ -377,5 +379,93 @@ describe('snapshot scheduling', () => {
     expect(recovery.write).toHaveBeenCalledOnce();
     await pass(60_000);
     expect(recovery.write).toHaveBeenCalledOnce();
+  });
+});
+
+describe('schedule by measured cost', () => {
+  /** A codec whose encode moves the injected clock forward by `cost` ms. */
+  function costed(cost: number) {
+    const timed = { cost, time: 0 };
+    const write = vi.fn<typeof writeBp>(async (document) => {
+      timed.time += timed.cost;
+      return jsonCodec(document);
+    });
+    const t = setup({ codec: { write }, clock: () => timed.time });
+    t.scheduler.start();
+    return { ...t, timed, write };
+  }
+
+  /** The first write uses the defaults, and measures the cost. */
+  async function measured(cost: number) {
+    const t = costed(cost);
+    t.edit();
+    await pass(DEBOUNCED);
+    expect(t.write).toHaveBeenCalledOnce();
+    return t;
+  }
+
+  it.each([
+    [50, 2000],
+    [51, 2000], // 20 x 51 is under the floor
+    [400, 8000],
+    [5000, 30_000],
+  ])('after a %d ms encode, writes after %d ms of quiet', async (cost, quiet) => {
+    const t = await measured(cost);
+    t.edit();
+    await pass(quiet - 1);
+    expect(t.write).toHaveBeenCalledOnce();
+    await pass(2);
+    expect(t.write).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [400, 40_000],
+    [5000, 120_000],
+  ])('after a %d ms encode, continuous editing is written at %d ms', async (cost, maxWait) => {
+    const t = await measured(cost);
+    for (let elapsed = 0; elapsed < maxWait - 500; elapsed += 500) {
+      t.edit();
+      await pass(500);
+    }
+    expect(t.write).toHaveBeenCalledOnce();
+    await pass(501);
+    expect(t.write).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns to 2 s and 10 s once the cost drops', async () => {
+    const t = await measured(400);
+    t.timed.cost = 10;
+    t.edit();
+    await pass(8001);
+    expect(t.write).toHaveBeenCalledTimes(2);
+
+    t.edit();
+    await pass(DEBOUNCED);
+    expect(t.write).toHaveBeenCalledTimes(3);
+    for (let elapsed = 0; elapsed < 10_000; elapsed += 500) {
+      t.edit();
+      await pass(500);
+    }
+    await pass(1);
+    expect(t.write).toHaveBeenCalledTimes(4);
+  });
+
+  it('retries a failed write after at least the max wait', async () => {
+    const t = costed(400);
+    t.recovery.write.mockRejectedValueOnce(new PlatformFsError('io'));
+    t.edit();
+    await pass(DEBOUNCED);
+    await pass(39_900);
+    expect(t.recovery.write).toHaveBeenCalledOnce();
+    await pass(200);
+    expect(t.recovery.write).toHaveBeenCalledTimes(2);
+  });
+
+  it('flush() does not wait, whatever the cost', async () => {
+    const t = await measured(5000);
+    t.edit();
+    t.scheduler.flush();
+    await pass(0);
+    expect(t.write).toHaveBeenCalledTimes(2);
   });
 });

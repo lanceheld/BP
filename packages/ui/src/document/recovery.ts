@@ -13,6 +13,18 @@ export const RECOVERY_MAX_WAIT_MS = 10_000;
 export const RECOVERY_RETRY_MS = 10_000;
 /** How long a due write waits for the browser to be idle. */
 export const RECOVERY_IDLE_TIMEOUT_MS = 1000;
+/** A snapshot that takes longer to encode than this is spaced out by its cost: it runs on the UI thread until #81. */
+export const RECOVERY_HEAVY_MS = 50;
+
+const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
+
+/** The waits for a document whose last snapshot took `cost` ms to encode. */
+function timing(cost: number): { debounce: number; maxWait: number; retry: number } {
+  const heavy = cost > RECOVERY_HEAVY_MS;
+  const debounce = heavy ? clamp(20 * cost, RECOVERY_DEBOUNCE_MS, 30_000) : RECOVERY_DEBOUNCE_MS;
+  const maxWait = heavy ? clamp(100 * cost, RECOVERY_MAX_WAIT_MS, 120_000) : RECOVERY_MAX_WAIT_MS;
+  return { debounce, maxWait, retry: Math.max(RECOVERY_RETRY_MS, maxWait) };
+}
 
 export interface RecoverySchedulerDeps {
   editor: Editor;
@@ -21,6 +33,8 @@ export interface RecoverySchedulerDeps {
   codec: { write: typeof writeBp };
   /** Default: `Date.now`. */
   now?: () => number;
+  /** Times each encode. Default: `performance.now`. */
+  clock?: () => number;
   /** Called for the first failed write only. */
   onFailure?: () => void;
 }
@@ -46,6 +60,7 @@ type Timer = ReturnType<typeof setTimeout> | undefined;
 export function createRecoveryScheduler(deps: RecoverySchedulerDeps): RecoveryScheduler {
   const { editor, session, recovery, codec, onFailure } = deps;
   const now = deps.now ?? Date.now;
+  const clock = deps.clock ?? (() => performance.now());
 
   let started = false;
   let wasEdited = false;
@@ -68,6 +83,17 @@ export function createRecoveryScheduler(deps: RecoverySchedulerDeps): RecoverySc
   let writes = 0;
   let lastError: string | null = null;
   let failureReported = false;
+  /** How long the last encode took; 0 before the first one, which therefore uses the default waits. */
+  let cost = 0;
+
+  async function encode(document: BpDocument, resources: Parameters<typeof writeBp>[1]): Promise<Uint8Array> {
+    const from = clock();
+    try {
+      return await codec.write(document, resources);
+    } finally {
+      cost = clock() - from;
+    }
+  }
   const warned = new Set<string>();
 
   /** What should be in the copy. The save point excludes an open gesture. */
@@ -132,7 +158,7 @@ export function createRecoveryScheduler(deps: RecoverySchedulerDeps): RecoverySc
     cancelWaiting();
     working = true;
     try {
-      const bytes = await codec.write(snapshot.document, resources);
+      const bytes = await encode(snapshot.document, resources);
       if (generation === startedAt) {
         await recovery.write({ bytes, name: snapshot.name, savedAt: now() });
         writes += 1;
@@ -150,7 +176,7 @@ export function createRecoveryScheduler(deps: RecoverySchedulerDeps): RecoverySc
       retry = setTimeout(() => {
         retry = undefined;
         evaluate();
-      }, RECOVERY_RETRY_MS);
+      }, timing(cost).retry);
     } finally {
       settle();
     }
@@ -204,9 +230,10 @@ export function createRecoveryScheduler(deps: RecoverySchedulerDeps): RecoverySc
     }
     if (!due && !same(armed, snapshot)) {
       armed = snapshot;
+      const waits = timing(cost);
       clearTimeout(debounce);
-      debounce = setTimeout(onDue, RECOVERY_DEBOUNCE_MS);
-      maxWait ??= setTimeout(onDue, RECOVERY_MAX_WAIT_MS);
+      debounce = setTimeout(onDue, waits.debounce);
+      maxWait ??= setTimeout(onDue, waits.maxWait);
     }
     if (due) {
       whenIdle();
