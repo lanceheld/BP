@@ -48,7 +48,8 @@ function toMeta(record: unknown): { name: string | null; savedAt: number; byteLe
   const nameIsValid = name === null || (typeof name === 'string' && name.length <= MAX_NAME_UNITS);
   // A finite number can still be outside what `Date` holds.
   const timeIsValid = typeof savedAt === 'number' && Number.isFinite(new Date(savedAt).getTime());
-  const lengthIsValid = Number.isInteger(byteLength) && (byteLength as number) <= MAX_FILE_BYTES;
+  const lengthIsValid =
+    Number.isInteger(byteLength) && (byteLength as number) >= 0 && (byteLength as number) <= MAX_FILE_BYTES;
   if (v !== RECORD_VERSION || !nameIsValid || !timeIsValid || !lengthIsValid) {
     return null;
   }
