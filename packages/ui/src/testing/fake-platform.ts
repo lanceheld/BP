@@ -3,8 +3,10 @@ import {
   type Platform,
   type PlatformFs,
   type PlatformMenuBar,
+  type PlatformRecovery,
   type PlatformWindow,
 } from '@bp/platform';
+import { createRecoveryStore } from './memory-recovery';
 
 /**
  * A `Platform` for ui tests, so they depend on the interface rather than on an adapter
@@ -15,12 +17,14 @@ export function createFakePlatform(
   fs: Partial<PlatformFs> = {},
   window: Partial<PlatformWindow> = {},
   menuBar: PlatformMenuBar | null = null,
+  recovery: PlatformRecovery = createRecoveryStore().window().recovery,
 ): Platform {
   const unsupported = () => Promise.reject(new PlatformFsError('unsupported', 'fake platform'));
   return {
     kind: 'web',
     fs: { openFile: unsupported, saveFile: unsupported, readFile: unsupported, savesByDownload: () => false, ...fs },
     window: { onCloseRequested: () => () => {}, close: async () => {}, ...window },
+    recovery,
     menuBar,
   };
 }
