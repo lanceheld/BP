@@ -256,8 +256,8 @@ describe('App and the document', () => {
       const { edit } = setup();
       edit();
       fireEvent.click(screen.getByTestId('app-menu-button'), { detail: 1 });
-      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
-      expect(key({ key: 'Delete', code: 'Delete' }).defaultPrevented).toBe(false);
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(key({ key: 'Delete', code: 'Delete' }).defaultPrevented).toBe(true);
       expect(present()).toBe(true);
       expect(key({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented).toBe(true);
       expect(live().session.getState().busy).toBeNull();
@@ -293,8 +293,8 @@ describe('App and the document', () => {
       expect(key({ key: 'F10', shiftKey: true }).defaultPrevented).toBe(true);
       expect(screen.getByTestId('context-menu-panel-root')).toBeTruthy();
       expect(screen.getByTestId('context-menu-item-edit.delete').getAttribute('aria-disabled')).toBeNull();
-      expect(key({ key: 'Delete', code: 'Delete' }, document.activeElement as Element).defaultPrevented).toBe(false);
-      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(key({ key: 'Delete', code: 'Delete' }, document.activeElement as Element).defaultPrevented).toBe(true);
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
       expect(present()).toBe(true);
       expect(key({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented).toBe(true);
       expect(live().session.getState().busy).toBeNull();
@@ -310,7 +310,7 @@ describe('App and the document', () => {
       const { edit } = setup();
       edit();
       act(() => runtimes.forEach((r) => r.dialogs.showError({ title: 't', message: 'm', workState: 'w' })));
-      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
       expect(present()).toBe(true);
     });
 

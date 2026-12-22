@@ -57,7 +57,7 @@ Keys _(source)_. Tools are `planned: 15`, because #15's tests select each tool "
 1. **No key:** a modifier itself (`Shift`, `Control`, `Alt`, `Meta`, `AltGraph`, `CapsLock`) gives null.
 2. **Modifiers:** on macOS Mod is `metaKey` and Ctrl is `ctrlKey`. Elsewhere Mod is `ctrlKey`, and `metaKey` (Windows or Super key) gives null. **AltGr:** off macOS, `getModifierState('AltGraph')` gives null: the user is typing a character. A real Ctrl+Alt is Mod+Alt, which `Mod+Alt+U/S/I/X/V/R` need.
 3. **Letters,** unchanged from ADR 0015 §3 without Alt: `key` if it is a to z (case ignored, so Caps Lock doesn't matter and Shift decides); another printable ASCII character is no letter, except `NON_LATIN_ASCII` (Hebrew `'` on KeyW, Lao `;` on KeyS); otherwise the letter in `code` (Cyrillic, Greek). **With Alt, the letter comes from `code`,** because Option changes `key` on macOS (Cmd+Opt+S types ß). New letters add no exception without a named layout; the test adds a non-Latin row for each.
-4. **Digits by `code`** (`Digit0`–`Digit9`): Option and AZERTY's unshifted `&` change `key`. Numpad digits match nothing.
+4. **Digits by `code`** (`Digit0`–`Digit9`): Option and AZERTY's unshifted `&` change `key`. Numpad digits match nothing. _(Amended: see "Slice 12c" B.)_
 5. **Punctuation** (`Comma`, `Period`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`): **without Shift or Alt, by the typed character** (`,` `.` `;` `'` `[` `]` `-`, and `=` or `+` for Equal), so German Cmd+`+` zooms in and AZERTY's `,` key is Comma; if that character isn't printable ASCII (German `ü` on BracketLeft, Russian `х`), by `code`. **With Shift or Alt, by `code`**, since the shifted character depends on the layout (US `{` is Shift+BracketLeft). Whether XD binds these by character or by key is unknown.
 6. **Named keys by `key`:** arrows, `F1`–`F12`, `Enter` (numpad Enter too), `Escape`, `Tab`, `Delete`, `Backspace`. **Space by `code`** (Option+Space types a no-break space).
 
@@ -79,6 +79,8 @@ Keys _(source)_. Tools are `planned: 15`, because #15's tests select each tool "
 | Key repeat (binding without `repeat`) or IME composition          | yes            | no                                    | no            |
 | Planned command                                                   | **yes**        | no                                    | `planned`     |
 | Built command                                                     | yes            | `runCommand` (`ran` or `disabled`)    | outcome       |
+
+The "Any other" row is split by "Slice 12c" A.
 
 File commands keep today's rules exactly, but run through `runCommand` like everything else: it checks `busy` and dialogs on fresh state and is synchronous, so a picker keeps the key's user activation.
 
@@ -164,8 +166,8 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
 - Arrow and Shift+arrow nudge (sets `repeat`), Space pan, modifier drags (Shift, Alt/Option, Cmd), Option-hover measuring: with #14, #17, #18 and #19. Space pan landed with #14 slice 14b, outside the keymap (`canvas/navigation.ts`, canvas-navigation.md section 5).
 - Tooltips with shortcut labels (#15; the three panel toggles got theirs in 12b), the Keyboard Shortcuts window (`help.shortcuts`), the full parity pass against XD's published list for the Path/Pen, Text and preview groups, and the `text` context (#23).
 - User customization (XD had none).
-- **Bound keys with a menu or dialog open** (UI/UX's note on the PR): today they are neither prevented nor run, so Mod+R reloads and Mod+0, Mod+Equal and Mod+Minus zoom the page while an in-app menu or the unsaved-changes prompt is up, against the reason §6 gives for preventing planned keys. A candidate for a later slice: outside text entry, prevent (but don't run) bound keys while a menu or dialog is open. The System Architect weighs in there.
-- **Numpad zoom:** Ctrl+NumpadAdd, Ctrl+NumpadSubtract and Ctrl+Numpad0 match nothing (rule 4), so they still zoom the page in the browser. A candidate for extra zoom keys in a later slice or in QA's layout pass (#56).
+- ~~Bound keys with a menu or dialog open~~ (UI/UX's note on the PR): settled in [Slice 12c](#slice-12c) §A.
+- ~~Numpad zoom~~: settled in [Slice 12c](#slice-12c) §B. (Ctrl+NumpadAdd and Ctrl+NumpadSubtract already matched; only the numpad digits didn't.)
 
 ## Risks
 
@@ -174,6 +176,56 @@ export function listenForShortcuts(target: Window, options: ShortcutListenerOpti
 - **Browser features in the tab:** the prevent rule takes every bound key from the browser outside text fields, planned ones included. For example: Mod+D (bookmark), Mod+R (reload) and page zoom by key; the developer tools keys Cmd+Option+I on macOS (`object.path.intersect`) and Ctrl+Shift+I and Ctrl+Shift+C on Windows and Linux (below); Firefox's Ctrl+Shift+K (console, `object.component.editMain`) and Ctrl+Shift+E (network, `file.export.batch`); Mod+L (address bar, `object.lock`); Cmd+Comma (browser settings on macOS, `object.hide`); Cmd+Y (history in Chrome on macOS, `view.panel.layers`); Ctrl+E and Ctrl+K (address-bar search in Chrome on Windows; `file.export.selected`, `object.component.make`); Mod+G and Mod+Shift+G (find next and previous; `object.group`, `object.ungroup`); and Mod+Shift+A (Chrome's tab search, Firefox's add-ons; `edit.deselectAll`). That is intended; menus and pinch still zoom the page.
 - **Browser developer keys in the web build:** on Windows and Linux the prevent rule for planned keys also blocks Ctrl+Shift+I (planned `file.import`) and Ctrl+Shift+C (planned `object.addColorToAssets`) outside text fields, so they no longer open the browser's developer tools; F12 is unbound and still does. Accepted for parity with XD's keys, and listed for Lance.
 - **Bundle:** two JSON files (a few kB) and the parser load at startup.
+
+## Slice 12c
+
+Design note (System Architect, 2026-12-21) for the two items the 12a list deferred. No data-file, `Key` or `@bp/platform` change, so menus and `mac-menu.fixture.json` stay equal and no Security review is needed.
+
+### A. Bound keys with a menu or dialog open
+
+**What the menus and dialogs use.** `menu-popup.tsx` reads Tab (closes, not prevented), then returns on any Ctrl, Alt or Meta; without them it handles arrows, Home, End, Escape, Enter, Space and typeahead on any one-character `key`. It never reads `defaultPrevented`, so the capture listener can't break it by preventing, but a prevented keydown still cancels the browser's own action: Enter or Space on a focused button (`DocumentDialogs.tsx`), Tab's focus move, and Escape's `cancel` on a modal `<dialog>` _(unchecked per browser)_. `AppMenu`, `ZoomMenu` and `CanvasContextMenu` read only unmodified Enter, Space, arrows, Escape, F10 and Shift+F10 on their buttons. `ZoomField` is text entry, so it keeps its own rule.
+
+**Rule.** The §6 row "Any other, with focus in text entry, a dialog open or a menu open" splits in two:
+
+| Case                                                        | preventDefault | Runs | Logged    |
+| ----------------------------------------------------------- | -------------- | ---- | --------- |
+| Any other, focus in text entry (dialog or menu open or not) | no             | no   | no        |
+| `KEY_PASSTHROUGH`, a dialog or menu open                    | no             | no   | no        |
+| A **menu key** (below), a dialog or menu open               | no             | no   | no        |
+| Any other binding, a dialog or menu open                    | **yes**        | no   | `blocked` |
+| The same, on a key repeat or during IME composition         | yes            | no   | no        |
+
+A **menu key** is a binding with no `Mod`, `Ctrl` or `Alt` whose key isn't `Delete`, `Backspace` or `F1`–`F12`: a bare or Shift-only letter, digit, punctuation, Space, Enter, Escape, Tab or arrow. Today that is the tool letters and Windows' `Shift+C` and `Shift+M`; Escape (#15) and arrow nudge (#17) fall under it when they're bound, so menu and dialog navigation stays the browser's whatever later slices add. Everything else is prevented: every Mod and Ctrl chord (reload, page zoom, bookmark, Mod+Enter), Alt chords, `Delete`, `Backspace` and `F1` (Windows `help.docs`, which would open the browser's help). Pure function `isMenuKey(keys: Keys): boolean` in `keymap.ts`.
+
+Why not "only chords with Mod, Ctrl or Alt", the simpler rule: on macOS desktop, a key the page doesn't prevent reaches the native bar (ADR 0018 §4), so Backspace with a context menu open would run the native Delete item while the web build does nothing. Neither menus nor dialogs use Delete, Backspace or F1.
+
+Consequences, accepted: Cmd/Ctrl+Enter no longer presses a focused dialog button (a plain Enter does); Ctrl+Tab (mac `view.mode.toggle`, win `Mod+Tab`) with a menu open still closes it (the popup's Tab branch runs) but no longer moves focus, and the menu returns focus to its trigger as for Escape. Where the browser keeps a key (Ctrl+Tab, Mod+W), preventing does nothing, as in §6.
+
+**Outcome `blocked`.** `KeyOutcome` gains `'blocked'`, logged once per press (not on repeats or composition, the `runsNow` rule), for planned, disabled and built commands alike: the listener doesn't look at the command. E2E asserts it, and it tells "the page owned it while a menu was up" from `planned` and `disabled`. The passthrough and menu-key rows stay unlogged, as today.
+
+**Unchanged:** file commands (prevented always, run unless a menu is open, nothing logged with a menu open); text entry wins over a dialog or menu; `KEY_PASSTHROUGH` is never prevented, so Copy still reaches the DOM `copy` event and the macOS Copy role.
+
+**macOS native bar.** Today a non-file key with an in-app menu open isn't prevented, so WebKit resends it and an enabled native item runs it: Cmd+Y with the context menu or zoom dropdown open toggles Layers on a Mac but not in the browser. After 12c the page prevents it and nothing runs; runs-once still holds (at most once, here zero), and desktop now matches the web build and app-menu.md section 9's "the menu has the keyboard". With a dialog open the native items are disabled anyway (`isEnabled`), so preventing only spares AppKit's beep _(unchecked)_. Menu keys, passthrough keys and unbound keys (Mod+Q, Mod+H) still reach AppKit. Add a row to the ADR 0018 Mac checklist: Cmd+Y and Backspace with the canvas context menu open run nothing.
+
+### B. Numpad zoom
+
+**What happens today** (probed with `eventToKeys`): Ctrl+NumpadAdd (`key` `+`) is already `Mod+Equal` and Ctrl+NumpadSubtract (`-`) is `Mod+Minus` by rule 5's typed character; so is the Mac keypad `=` (NumpadEqual). Only the numpad digits match nothing, because rule 4 reads `code` `DigitN`. Ctrl+NumpadDecimal is `Mod+Period` (unbound).
+
+**Decision: normalize in the matcher, not the data.** Rule 4 becomes: `code` `DigitN`, or `code` `NumpadN` **with `key` equal to that digit and no Alt**, gives the digit `N`. So Mod+Numpad0 is `view.zoomFit`, and Mod+Numpad1/2/3 are `view.zoom100`, `view.zoom200`, `view.zoomSelection`, as Mod+1/2/3 are (Mod+Numpad8 is `object.convertToPath`). One printed digit, one meaning; a user who zooms to fit with the keypad expects 100% there too. XD's handling of the keypad is _(unchecked)_.
+
+- **Key name required to equal the digit:** with NumLock off the keys are Insert, End, ArrowDown, PageDown and so on (`key`), which name no binding, so they stay navigation keys and match nothing. NumpadDecimal with NumLock off is `Delete` by rule 6, which is right: it is the Delete key then. On Windows, Shift with NumLock on reports the navigation key _(recollection)_, so it also matches nothing.
+- **No Alt:** Alt+numpad digits type a character by code on Windows, and must never be `view.mode.*` (`Alt+1/2/3`); Option+keypad on macOS follows for one rule.
+- **Not extra `Numpad*` keys in the JSON:** that needs new `Key` names in `@bp/platform` (`menu.ts`, Security review), a second key on six commands in both files, and muda accelerator names for keys the native bar never shows; and it can't express "only with NumLock on". The matcher keeps `bindings()` and every label unchanged.
+
+Browser defaults: Chrome's Ctrl+Numpad0 page-zoom reset is now prevented; Ctrl+Numpad1–8 tab switching may be kept by the browser, as Mod+1–8 is (§6) _(unchecked)_. On a Mac desktop, Cmd+keypad 0 may also match the native "Cmd+0" item _(unchecked)_; the page matches and prevents it first, so it runs once.
+
+### Tests
+
+**Vitest.** `keymap.test.ts` (`eventToKeys` table): Ctrl+NumpadAdd → `Mod+Equal`, Ctrl+NumpadSubtract → `Mod+Minus`, Cmd+NumpadEqual (mac) → `Mod+Equal` (pinning today's behavior); Ctrl+Numpad0/1/2/3 → `Mod+0/1/2/3` on Windows and Cmd on mac; Alt+Numpad1 and Ctrl+Alt+Numpad1 → null; NumLock off `Insert`/Numpad0 and `End`/Numpad1 with Ctrl → null; `Delete`/NumpadDecimal → `Delete`; Ctrl+NumpadMultiply → null. The row "a numpad digit matches nothing" changes to `Mod+1` on purpose. `isMenuKey` table: `V`, `Shift+C`, `Enter`, `Escape`, `ArrowDown` true; `Mod+R`, `Ctrl+Tab`, `Alt+1`, `Delete`, `Backspace`, `F1` false. `bindings()` and `mac-menu.fixture.json` unchanged. `shortcut-listener.test.ts`, with `menuOpen` and then `dialogOpen` true: a built Mod+Equal and a planned Mod+R are prevented, not run, logged `blocked`; a repeat and a composing press are prevented and not logged; `V` and Windows `Shift+C` are neither prevented nor logged; Backspace is prevented and `blocked`; Mod+C is neither; a file key with a menu open keeps today's row; in an input with a dialog open nothing changes. The "one key, one run on macOS" test adds the menu-open and dialog-open cases: each binding is prevented and not run, or not prevented and not run.
+
+**Playwright** (`e2e/keymap.spec.ts`, both `?os=`; `pressKeys` gains numpad codes). On the canvas, Control/Meta+Numpad0, Numpad1, Numpad2, NumpadAdd, NumpadSubtract log `view.zoomFit`, `view.zoom100`, `view.zoom200`, `view.zoomIn`, `view.zoomOut` with `ran` and change the readout; Alt+Numpad1 logs nothing. With each of the hamburger (Windows), the context menu, the zoom dropdown and the unsaved-changes prompt open: Mod+0, Mod+Equal, Mod+Minus, Mod+NumpadAdd and Mod+R log `blocked`, the zoom is unchanged, and a bubble-phase page listener sees `defaultPrevented`; then the menu still navigates (ArrowDown, Enter runs the row; typeahead `V` moves to a row starting with V) and the prompt still answers by Tab, Enter, Space and Escape.
+
+**Docs the engineer updates with the code:** `docs/ui/app-menu.md` section 9 (the "Skipped when" bullet) and section 5's "page shortcuts do nothing" bullet; `docs/ui/canvas-navigation.md` section 2 (numpad keys); this ADR's §4 rule 4 and §6 table get a pointer here, and an "As built (slice 12c)" section.
 
 ## As built (slice 12a)
 
@@ -196,6 +248,13 @@ The panel keys are built, as `docs/ui/shell-layout.md` section 11.8 specifies. W
 - **The focus rule** is in `Workspace`. A store listener runs before React removes the old panel's content, so it notes when focus is inside `#left-panel` as the open panel changes; a layout effect after that commit moves focus to the closed panel's toggle on a close, or to the open panel's toggle on a switch whose focused element is gone. One path for the button, the key and both menus, so a click in WebKit (which doesn't focus the button) is covered too.
 - **Closing mid-drag:** the store's close saves the width reached so far (the drag's live width is already in the state), and `LeftPanel` clears its drag and `body`'s `cursor` and `user-select` in a layout effect when the panel closes, since the resizer's own handlers never see the release.
 - **Tooltips brought forward for these three buttons:** `title` is `${name} (${formatKeys(keys, os)})` from `shortcutFor`, and Layers and Assets carry `aria-keyshortcuts` from `ariaKeyshortcuts`; Plugins shows its name only. The accessible names are unchanged. The tools' tooltips stay with #15.
+
+## As built (slice 12c)
+
+Built as "Slice 12c" above designs it: `isMenuKey` and the keypad rule in `keymap.ts`, the `blocked` outcome in `shortcut-listener.ts`. No data-file or `@bp/platform` change. Where the code had to choose:
+
+- **Order in the listener:** file command, then text entry, then `KEY_PASSTHROUGH` (logged only when no menu or dialog is open), then a menu key under a menu or dialog, then prevent; `blocked` is reported after the `runsNow` check and before the command is looked at.
+- **E2E keypad digits:** Playwright's US layout sends the NumLock-off `key` (`Insert`, `End`) for `Numpad0`–`Numpad9` unless Shift is held, so `pressNumpad` (`e2e/support/keys.ts`) dispatches a keydown for a digit. `NumpadAdd` and `NumpadSubtract` use the real keyboard.
 
 ## Rejected
 

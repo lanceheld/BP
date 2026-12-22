@@ -284,6 +284,12 @@ const NAMED_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const isPrintableAscii = (key: string): boolean => /^[ -~]$/.test(key);
+/** A keypad digit while NumLock is on: with it off, `key` names a navigation key (`End`), which stays one. */
+function numpadDigit(key: string, code: string): string | undefined {
+  const digit = /^Numpad([0-9])$/.exec(code)?.[1];
+  return digit === key ? digit : undefined;
+}
+
 const letterInCode = (code: string): Key | undefined => /^Key([A-Z])$/.exec(code)?.[1] as Key | undefined;
 
 /**
@@ -304,6 +310,34 @@ function letterOf({ key, code }: ShortcutEvent, alt: boolean): Key | undefined {
   return letterInCode(code);
 }
 
+/** Keys a menu or dialog never uses, though they have no modifier: macOS would hand them to its own items. */
+const NEVER_MENU_KEYS: ReadonlySet<string> = new Set([
+  'Delete',
+  'Backspace',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
+]);
+
+/**
+ * Whether an open menu or dialog may need these keys for itself (ADR 0020 "Slice 12c"): a bare or Shift-only key other
+ * than Delete, Backspace and F1 to F12. The listener leaves a bound menu key to the browser while one is open.
+ */
+export function isMenuKey(keys: Keys): boolean {
+  const parts = keys.split('+');
+  const key = parts.pop() as string;
+  return parts.every((part) => part === 'Shift') && !NEVER_MENU_KEYS.has(key);
+}
+
 /** The `Key` of the event, by rules 3 to 6 of ADR 0020 §4, or undefined. */
 function keyOf(event: ShortcutEvent, alt: boolean, shift: boolean): Key | undefined {
   const letter = letterOf(event, alt);
@@ -311,7 +345,8 @@ function keyOf(event: ShortcutEvent, alt: boolean, shift: boolean): Key | undefi
     return letter;
   }
   const { key, code } = event;
-  const digit = /^Digit([0-9])$/.exec(code)?.[1];
+  // Alt and a keypad digit types a character by its code on Windows, so it is never a shortcut.
+  const digit = /^Digit([0-9])$/.exec(code)?.[1] ?? (alt ? undefined : numpadDigit(key, code));
   if (digit !== undefined) {
     return digit as Key;
   }

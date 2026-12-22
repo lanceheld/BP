@@ -102,7 +102,7 @@ The Active fill is only about 1.2:1 against the white surface, below the 3:1 a f
 | F10 anywhere in the page                | Open the menu with the first row focused (a Windows habit). Not asserted in Firefox and WebKit E2E, where the browser may use F10 itself; drop it if it conflicts. A bare Alt does **not** open the menu: Alt is a canvas modifier and the mode shortcuts use it |
 
 - Every key listed is handled with `preventDefault` so the page does not scroll.
-- While the menu is open, **page shortcuts do nothing** (the shortcut listener of section 9 checks "menu open" first; a matched file key such as Ctrl+S still has its browser default prevented). The menu has the keyboard.
+- While the menu is open, **page shortcuts do nothing**, and the browser's own action for a bound key doesn't happen either: Ctrl+R doesn't reload, Ctrl+= doesn't zoom the page and Ctrl+D doesn't bookmark it. The menu has the keyboard; the keys it uses itself are left alone. Section 9 has the rule, which is the same for every menu and dialog.
 - Screen readers announce the row's label, "menu item", "has submenu" and "dimmed/unavailable" from the roles above; opening announces the panel's `aria-label`.
 
 **Focus return**
@@ -139,7 +139,19 @@ Rule: **an enabled item never shows a shortcut that does nothing.** Planned item
 Since #12 (slice 12a, [ADR 0020](../adr/0020-keymap.md)) every key comes from the keymap files (`commands/keymap.mac.json`, `keymap.win.json`), and one capture-phase listener (`commands/shortcut-listener.ts`) handles them all, through `runCommand`:
 
 - The menu shows only an entry's primary key (`shortcutFor`). Second keys are bound but not shown: Delete on a Mac and Backspace on Windows and Linux for `edit.delete`, and Mod+Shift+Equal for Zoom In. Redo has no Ctrl+Y: Ctrl+Y is the Layers panel, as in XD.
-- Skipped when: focus is in a text field (`input`, `textarea`, `select`, `[contenteditable]`, `role="textbox"`), so the browser's own undo keeps working; a dialog is open; the menu is open. File commands are the exception: their keys are always prevented. Outside those, a bound key is prevented whether or not its command runs (planned and disabled ones too), except Cut, Copy and Paste.
+- Skipped when: focus is in a text field (`input`, `textarea`, `select`, `[contenteditable]`, `role="textbox"`), so the browser's own undo and editing keys keep working (also in a text field inside a dialog); a dialog is open; a menu is open. File commands are the exception: their keys are always prevented. Outside those three cases, a bound key is prevented whether or not its command runs (planned and disabled ones too), except Cut, Copy and Paste.
+- **A menu or dialog open, focus not in a text field** (slice 12c, [ADR 0020](../adr/0020-keymap.md#slice-12c)): this covers the hamburger, the canvas context menu, the zoom dropdown and dialogs such as the unsaved-changes prompt.
+
+| Key                                                                                                                                                            | Browser's default (reload, page zoom, bookmark, help) | Runs its command |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------- |
+| Any bound key with Cmd, Ctrl or Alt, other than the next two rows                                                                                              | Prevented                                             | No               |
+| Bound Delete, Backspace and F1 to F12                                                                                                                          | Prevented                                             | No               |
+| Cut, Copy, Paste                                                                                                                                               | Left alone                                            | No               |
+| **Menu keys:** a bound key with no Cmd, Ctrl or Alt that isn't Delete, Backspace or an F-key (plain and Shift letters today; Escape and the arrows once bound) | Left alone, so the menu or dialog gets it as usual    | No               |
+
+- A swallowed key does nothing visible: no toast, no beep of ours, and the menu or dialog stays open with focus where it was.
+- Accepted side effects: Cmd/Ctrl+Enter no longer presses a focused dialog button (Enter and Space still do); Ctrl+Tab with a menu open still closes the menu but no longer moves focus, which goes back to the menu's button as for Escape. Keys the browser reserves (Ctrl+Tab, Ctrl/Cmd+W) can't be prevented.
+- In the macOS desktop app, a swallowed key doesn't reach the native menu bar either: Cmd+Y with the context menu or zoom dropdown open no longer toggles Layers.
 
 ## 10. Delete when refused (decision for #156, with #138)
 

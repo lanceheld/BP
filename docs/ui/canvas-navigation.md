@@ -22,13 +22,21 @@ We have no XD captures. The zoom steps, the fit padding, the readout's number fo
 | 100%              | Cmd/Ctrl+1                         | 100%, about the canvas center                                                           | Always                        |
 | 200%              | Cmd/Ctrl+2                         | 200%, about the canvas center                                                           | Always                        |
 
-All six are off while a dialog is open, as every command is. The keys are skipped in text fields and while a menu is open (app-menu.md section 9).
+All six are off while a dialog is open, as every command is. The keys are skipped in text fields. While a menu or dialog is open they run nothing and the browser doesn't zoom the page either (app-menu.md section 9).
 
 - **The zoom ladder** (`ZOOM_STEPS`): 2.5, 3.125, 4.17, 6.25, 8.33, 12.5, 16.67, 25, 33.33, 50, 66.67, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200, 4800 and 6400%. From a zoom between two steps (after a fit), Zoom In goes to the next step above it and Zoom Out to the next one below. At either end the command is disabled. The list gives exact values (4.17 is 1/24); the readout rounds them (section 3: `4.2%`).
 - **About the canvas center:** the page point in the middle of the canvas stays in the middle. Before the canvas has a size (it hasn't loaded yet), the anchor is the canvas's top-left corner, which is the page origin only while there is no pan.
 - **Fitting** leaves 40 CSS px (`FIT_PADDING_PX`) between what it fits and each edge of the canvas, on the side that limits the zoom; the other side is centered. Bounds include strokes. A line fits by its length; a single point keeps 100% and is centered. A canvas that is 80 px (twice the padding) or less on either side fits with no padding. The zoom is clamped, so a tiny object stops at 6400%.
 - Zooms are instant. No animation.
 - Before the canvas has a size, Zoom to Fit and Zoom to Selection are enabled but do nothing (in practice the canvas has a size before anyone can press a key).
+
+**Numeric keypad** (slice 12c, [ADR 0020](../adr/0020-keymap.md#slice-12c)):
+
+- With NumLock on, Cmd/Ctrl+Numpad0, 1, 2 and 3 work as Cmd/Ctrl+0, 1, 2 and 3 (Zoom to Fit, 100%, 200%, Zoom to Selection).
+- Cmd/Ctrl+NumpadAdd and NumpadSubtract zoom in and out, as they already did: they match Cmd/Ctrl+= and Cmd/Ctrl+-.
+- With NumLock off the keypad digits are navigation keys (Insert, End, the arrows and so on) and Cmd/Ctrl with them does nothing here.
+- Alt (Option) with a keypad digit never matches a command, because Windows types characters by Alt codes.
+- Menus keep showing the main-row keys only; no label changes.
 
 ## 3. The zoom readout
 
@@ -232,3 +240,5 @@ Strings for #54: `Zoom` and `Zoom menu, {percent}`; `{percent}` is section 3's f
 - Whether XD's readout is an editable field, and whether its caret is a separate target (here both, from slice 14e).
 - Editable readout (slice 14e): that one click selects the whole value; that leaving the field applies what was typed; that Enter and Escape move focus to the canvas; that Up and Down don't step the zoom; whether XD accepts decimals and a comma, shows `%` while editing, and clamps (rather than rejects) an out-of-range value; the field's hover, fill and focus ring.
 - That a screen reader isn't told of keyboard-only zooms (no live region).
+- Numeric keypad (slice 12c): whether XD zooms with Cmd/Ctrl and the keypad's 0 to 3, + and - _(unchecked)_.
+- What XD does with Cmd/Ctrl+R, Cmd/Ctrl+0 and other shortcuts while a menu or dialog is open: here nothing happens _(unchecked)_.

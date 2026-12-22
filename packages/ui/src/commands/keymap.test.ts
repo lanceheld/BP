@@ -8,6 +8,7 @@ import {
   bindings,
   createMatcher,
   eventToKeys,
+  isMenuKey,
   KeymapError,
   keymapGroup,
   matchShortcut,
@@ -233,7 +234,24 @@ describe('eventToKeys', () => {
     ['AZERTY: & on the 1 key', ctrl('&', 'Digit1'), 'windows', 'Mod+1'],
     ['Option+1 types ¡', { key: '¡', code: 'Digit1', altKey: true }, 'mac', 'Alt+1'],
     ['Shift+8 types *', ctrl('*', 'Digit8', { shiftKey: true }), 'windows', 'Mod+Shift+8'],
-    ['a numpad digit matches nothing', ctrl('1', 'Numpad1'), 'windows', null],
+    // The keypad (slice 12c): a digit with NumLock on is the digit, without Alt
+    ['a numpad digit is the digit (changed in 12c)', ctrl('1', 'Numpad1'), 'windows', 'Mod+1'],
+    ['Ctrl+Numpad0', ctrl('0', 'Numpad0'), 'windows', 'Mod+0'],
+    ['Ctrl+Numpad2', ctrl('2', 'Numpad2'), 'windows', 'Mod+2'],
+    ['Ctrl+Numpad3', ctrl('3', 'Numpad3'), 'windows', 'Mod+3'],
+    ['Cmd+Numpad0', { key: '0', code: 'Numpad0', metaKey: true }, 'mac', 'Mod+0'],
+    ['Cmd+Numpad1', { key: '1', code: 'Numpad1', metaKey: true }, 'mac', 'Mod+1'],
+    ['Cmd+Numpad2', { key: '2', code: 'Numpad2', metaKey: true }, 'mac', 'Mod+2'],
+    ['Cmd+Numpad3', { key: '3', code: 'Numpad3', metaKey: true }, 'mac', 'Mod+3'],
+    ['Alt+Numpad1 types a character', { key: '1', code: 'Numpad1', altKey: true }, 'windows', null],
+    ['Ctrl+Alt+Numpad1', ctrl('1', 'Numpad1', { altKey: true }), 'windows', null],
+    ['NumLock off: Numpad0 is Insert', ctrl('Insert', 'Numpad0'), 'windows', null],
+    ['NumLock off: Numpad1 is End', ctrl('End', 'Numpad1'), 'windows', null],
+    ['NumLock off: NumpadDecimal is Delete', { key: 'Delete', code: 'NumpadDecimal' }, 'windows', 'Delete'],
+    ['Ctrl+NumpadAdd', ctrl('+', 'NumpadAdd'), 'windows', 'Mod+Equal'],
+    ['Ctrl+NumpadSubtract', ctrl('-', 'NumpadSubtract'), 'windows', 'Mod+Minus'],
+    ['Cmd+NumpadEqual', { key: '=', code: 'NumpadEqual', metaKey: true }, 'mac', 'Mod+Equal'],
+    ['Ctrl+NumpadMultiply', ctrl('*', 'NumpadMultiply'), 'windows', null],
     ['right-handed Dvorak: 8 on the S key is no letter', ctrl('8', 'KeyS'), 'windows', null],
     // Punctuation
     ['US ;', ctrl(';', 'Semicolon'), 'windows', 'Mod+Semicolon'],
@@ -277,6 +295,24 @@ describe('eventToKeys', () => {
     ['Caps Lock alone', { key: 'CapsLock', code: 'CapsLock' }, 'windows', null],
   ])('%s', (_label, init, os, expected) => {
     expect(keys(init, os)).toBe(expected);
+  });
+});
+
+describe('isMenuKey', () => {
+  it.each<[Keys, boolean]>([
+    ['V', true],
+    ['Shift+C', true],
+    ['Enter', true],
+    ['Escape', true],
+    ['ArrowDown', true],
+    ['Mod+R', false],
+    ['Ctrl+Tab', false],
+    ['Alt+1', false],
+    ['Delete', false],
+    ['Backspace', false],
+    ['F1', false],
+  ])('%s: %s', (keys, expected) => {
+    expect(isMenuKey(keys)).toBe(expected);
   });
 });
 
