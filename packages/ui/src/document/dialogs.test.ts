@@ -106,3 +106,17 @@ describe('createDialogController', () => {
     expect(await first).toBe('save');
   });
 });
+
+describe('the shortcuts window', () => {
+  it('is one request, closed by any answer', () => {
+    const dialogs = createDialogController();
+    dialogs.showShortcuts();
+    const request = dialogs.getState();
+    expect(request).toMatchObject({ kind: 'shortcuts' });
+    expect(Object.isFrozen(request)).toBe(true);
+    expect(() => dialogs.showShortcuts()).toThrow('already open');
+
+    dialogs.answer(request?.id ?? 0, 'ok');
+    expect(dialogs.getState()).toBeNull();
+  });
+});

@@ -328,6 +328,18 @@ describe('closeRequested', () => {
     await vi.waitFor(() => expect(closeWindow).toHaveBeenCalledOnce());
   });
 
+  it('dismisses the shortcuts window, then runs the normal Close flow', async () => {
+    const { runtime, closeWindow, edit, dialog, answer } = setup();
+    edit();
+    runtime.dialogs.showShortcuts();
+
+    await runtime.closeRequested();
+
+    expect(dialog()).toMatchObject({ kind: 'unsaved', before: 'close' });
+    answer('discard');
+    await vi.waitFor(() => expect(closeWindow).toHaveBeenCalledOnce());
+  });
+
   it('is ignored while an error dialog is open', async () => {
     const { runtime, closeWindow, dialog } = setup({ openFile: () => Promise.reject(diskFull()) });
     await runtime.run('file.open');

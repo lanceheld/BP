@@ -1,18 +1,13 @@
 import type { PlatformFs } from '@bp/platform';
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { usePlatform } from '../platform/context';
+import { markAutofocus } from './autofocus';
+import { DialogFrame } from './DialogFrame';
 import { currentOs } from '../shell/platform';
 import type { DialogAnswer, DialogRequest } from './dialogs';
 import { shortDisplayName } from './display-name';
 import type { DocumentRuntime } from './runtime';
+import { ShortcutsDialog } from './ShortcutsDialog';
 import { ERROR_OK, REVERT, UNSAVED } from './strings';
 import { WithName } from './WithName';
 
@@ -46,6 +41,9 @@ export function DocumentDialogs({ runtime }: { runtime: DocumentRuntime }) {
   if (request === null) {
     return null;
   }
+  if (request.kind === 'shortcuts') {
+    return <ShortcutsDialog key={request.id} onClose={() => dialogs.answer(request.id, 'ok')} />;
+  }
   return (
     <ModalDialog
       key={request.id}
@@ -56,7 +54,7 @@ export function DocumentDialogs({ runtime }: { runtime: DocumentRuntime }) {
 }
 
 function viewOf(
-  request: DialogRequest,
+  request: Exclude<DialogRequest, { kind: 'shortcuts' }>,
   isMac: boolean,
   fs: PlatformFs,
   closesWindow: boolean,
@@ -150,71 +148,15 @@ function viewOf(
 }
 
 function ModalDialog({ view, onAnswer }: { view: DialogView; onAnswer: (answer: DialogAnswer) => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const bodyId = useId();
-  const spacePressed = useRef(false);
-
-  // A key that was already down when the dialog opened must not answer it: the Enter that ran New would otherwise press
-  // Save as soon as it repeats, and Space when it is let go. Only a press that starts in this dialog counts.
-  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || !(event.target instanceof HTMLButtonElement)) {
-      return;
-    }
-    if (event.repeat) {
-      event.preventDefault();
-    } else if (event.key === ' ') {
-      spacePressed.current = true;
-    }
-  };
-  const onKeyUp = (event: KeyboardEvent<HTMLDialogElement>): void => {
-    if (event.key === ' ') {
-      if (!spacePressed.current) {
-        event.preventDefault(); // the release is what clicks a button
-      }
-      spacePressed.current = false;
-    }
-  };
-
-  // A layout effect, because its cleanup runs while the dialog is still in the page: only then does close() give the
-  // focus back.
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (dialog === null) {
-      return undefined;
-    }
-    const before = document.activeElement;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      // What had the focus may be gone or hidden by now.
-      if (before !== null && before !== document.body && document.activeElement !== before) {
-        document.querySelector<HTMLElement>('main')?.focus();
-      }
-    };
-  }, []);
-
   return (
-    <dialog
-      ref={ref}
+    <DialogFrame
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={bodyId}
-      className="bp-dialog"
       data-testid={view.testId}
-      onKeyDown={onKeyDown}
-      onKeyUp={onKeyUp}
-      onCancel={(event) => {
-        event.preventDefault();
-        onAnswer(view.escape);
-      }}
-      onClose={(event) => {
-        // The browser closed it without a `cancel` event. StrictMode's close() ends up here too, after the dialog was
-        // opened again.
-        if (!event.currentTarget.open) {
-          onAnswer(view.escape);
-        }
-      }}
+      onDismiss={() => onAnswer(view.escape)}
     >
       <h2 id={titleId} className="bp-dialog-title" data-testid={view.titleTestId}>
         {view.title}
@@ -239,11 +181,6 @@ function ModalDialog({ view, onAnswer }: { view: DialogView; onAnswer: (answer: 
           </button>
         ))}
       </div>
-    </dialog>
+    </DialogFrame>
   );
-}
-
-/** `showModal()` focuses the element with this attribute. React's `autoFocus` sets none, and focuses too early. */
-function markAutofocus(button: HTMLButtonElement | null): void {
-  button?.setAttribute('autofocus', '');
 }

@@ -161,6 +161,11 @@ export function createDocumentRuntime(
   }
 
   function closeRequested(): Promise<void> {
+    // The shortcuts window holds no decision: dismiss it, so that the close button doesn't look dead.
+    const open = dialogs.getState();
+    if (open?.kind === 'shortcuts') {
+      dialogs.answer(open.id, 'ok');
+    }
     void run('file.close'); // refused while something runs, ignored while a dialog is open
     return new Promise((resolve) => {
       const stops: (() => void)[] = [];
