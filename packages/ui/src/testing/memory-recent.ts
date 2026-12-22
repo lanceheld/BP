@@ -4,11 +4,11 @@ type Call = 'list' | 'add' | 'open' | 'remove' | 'clear';
 
 /**
  * An in-memory `PlatformRecent` with the adapters' rules: newest first, at most `RECENT_LIMIT`, one entry per file (here:
- * per name). `fail` makes a call reject, `opens` answers `open` for an id (default: the stored handle), and `calls`
+ * per name and location). `fail` makes a call reject, `opens` answers `open` for an id (default: the stored handle), and `calls`
  * records every call in order.
  */
 export function createMemoryRecent({ supported = true }: { supported?: boolean } = {}) {
-  const stored: { id: string; name: string; openedAt: number; handle: FileHandle }[] = [];
+  const stored: { id: string; name: string; location?: string; openedAt: number; handle: FileHandle }[] = [];
   let ids = 0;
   let time = 0;
   const calls: { call: Call; arg?: string }[] = [];
@@ -16,7 +16,11 @@ export function createMemoryRecent({ supported = true }: { supported?: boolean }
   const opens = new Map<string, () => Promise<FileHandle | null>>();
 
   const snapshot = (): readonly RecentFile[] =>
-    Object.freeze(stored.map(({ id, name, openedAt }) => Object.freeze({ id, name, openedAt })));
+    Object.freeze(
+      stored.map(({ id, name, location, openedAt }) =>
+        Object.freeze(location === undefined ? { id, name, openedAt } : { id, name, location, openedAt }),
+      ),
+    );
 
   function track(call: Call, arg?: string): void {
     calls.push(arg === undefined ? { call } : { call, arg });
@@ -25,13 +29,13 @@ export function createMemoryRecent({ supported = true }: { supported?: boolean }
     }
   }
 
-  function add(handle: FileHandle): readonly RecentFile[] {
-    const index = stored.findIndex((entry) => entry.name === handle.name);
+  function add(handle: FileHandle, location?: string): readonly RecentFile[] {
+    const index = stored.findIndex((entry) => entry.name === handle.name && entry.location === location);
     const id = index >= 0 ? (stored[index] as { id: string }).id : `r${++ids}`;
     if (index >= 0) {
       stored.splice(index, 1);
     }
-    stored.unshift({ id, name: handle.name, openedAt: ++time, handle });
+    stored.unshift({ id, name: handle.name, ...(location !== undefined && { location }), openedAt: ++time, handle });
     stored.splice(RECENT_LIMIT);
     return snapshot();
   }
@@ -80,9 +84,12 @@ export function createMemoryRecent({ supported = true }: { supported?: boolean }
     calls,
     fail,
     opens,
-    /** Stores a file as an earlier session did, without a call being recorded. Returns its id. */
-    seed(handle: FileHandle): string {
-      return (add(handle)[0] as RecentFile).id;
+    /**
+     * Stores a file as an earlier session did, without a call being recorded; `location` as the desktop adapter gives
+     * it. Returns its id.
+     */
+    seed(handle: FileHandle, location?: string): string {
+      return (add(handle, location)[0] as RecentFile).id;
     },
     names: (): string[] => stored.map((entry) => entry.name),
   };

@@ -402,4 +402,68 @@ describe('connectNativeMenu and File > Open Recent (ADR 0022 §6)', () => {
     expect(openRecent).toHaveBeenCalledTimes(1);
     stop();
   });
+
+  /** A bar whose `show`s resolve only when the test says, as Rust's answers arrive later. */
+  async function heldSetup() {
+    const memory = createMemoryRecent();
+    memory.seed(Object.freeze({ name: 'Alpha.bp' }));
+    memory.seed(Object.freeze({ name: 'Beta.bp' }));
+    const shows: { nodes: readonly PlatformMenuNode[]; onCommand: (id: string) => void; confirm: () => void }[] = [];
+    const bar: PlatformMenuBar = {
+      show: (nodes, onCommand) => new Promise<void>((confirm) => void shows.push({ nodes, onCommand, confirm })),
+    };
+    const runtime = createDocumentRuntime(createFakePlatform({}, {}, null, undefined, memory.recent));
+    const stop = connectNativeMenu(runtime, bar, () => {});
+    const confirmAll = async () => {
+      shows.forEach((show) => show.confirm());
+      await Promise.resolve();
+    };
+    const openRecent = vi.spyOn(runtime, 'openRecent').mockResolvedValue();
+    const click = (id: string) => shows.at(-1)!.onCommand(id);
+    const names = () => runtime.recent.getEntries().map((entry) => entry.name);
+    return { runtime, shows, stop, confirmAll, openRecent, click, names };
+  }
+
+  it('opens nothing for a row until the bar has confirmed it shows the list (#198)', async () => {
+    const { runtime, shows, stop, confirmAll, openRecent, click, names } = await heldSetup();
+    runtime.recent.start();
+    await vi.waitFor(() => expect(names()).toEqual(['Beta.bp', 'Alpha.bp']));
+    click('file.openRecent.0'); // sent, but the bar may still show No Recent Files
+    expect(openRecent).not.toHaveBeenCalled();
+
+    await confirmAll(); // list A is on the bar
+    const [beta] = runtime.recent.getEntries();
+    click('file.openRecent.0');
+    expect(openRecent).toHaveBeenLastCalledWith(beta!.id);
+
+    // List B: Alpha moves to the top. Sent to the bar, not confirmed yet.
+    const count = shows.length;
+    await runtime.recent.record(Object.freeze({ name: 'Alpha.bp' }));
+    expect(names()).toEqual(['Alpha.bp', 'Beta.bp']);
+    expect(shows.length).toBe(count + 1);
+    openRecent.mockClear();
+    click('file.openRecent.0'); // A[0] is Beta, B[0] is Alpha: the row may show either
+    click('file.openRecent.1');
+    expect(openRecent).not.toHaveBeenCalled();
+
+    await confirmAll(); // list B is on the bar
+    const [alpha] = runtime.recent.getEntries();
+    click('file.openRecent.0');
+    expect(openRecent).toHaveBeenCalledExactlyOnceWith(alpha!.id);
+    stop();
+  });
+
+  it('opens a row whose entry is the same in every list the bar may show, never another file', async () => {
+    const { runtime, stop, confirmAll, openRecent, click, names } = await heldSetup();
+    runtime.recent.start();
+    await vi.waitFor(() => expect(names()).toEqual(['Beta.bp', 'Alpha.bp']));
+    await confirmAll();
+    const [beta, alpha] = runtime.recent.getEntries();
+
+    await runtime.recent.remove(alpha!.id); // list B: [Beta], not confirmed
+    click('file.openRecent.0'); // Beta in both
+    click('file.openRecent.1'); // Alpha in A only
+    expect(openRecent.mock.calls).toEqual([[beta!.id]]);
+    stop();
+  });
 });

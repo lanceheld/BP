@@ -658,6 +658,40 @@ describe('File > Open Recent (docs/ui/open-recent.md sections 1 to 3)', () => {
     expect((second as { label: string }).label).toBe('Landing.bp');
   });
 
+  it('adds the folders to equal names on desktop, and nothing on the web', () => {
+    const desktop = [
+      { id: 'c', name: 'Index.bp', location: '/Users/me/Shop/Mobile', openedAt: 3 },
+      { id: 'b', name: 'Index.bp', location: '/Users/me/Site/Mobile', openedAt: 2 },
+      { id: 'a', name: 'Alpha.bp', location: '/Users/me', openedAt: 1 },
+    ];
+    const labels = (state: CommandState) =>
+      recentPanel(state, 'mac').flatMap((node) => (node.kind === 'item' ? [node.label] : []));
+    expect(labels({ ...CLEAN, recent: desktop })).toEqual([
+      'Index.bp \u2014 Shop/Mobile',
+      'Index.bp \u2014 Site/Mobile',
+      'Alpha.bp',
+      'Clear Menu',
+    ]);
+    const web = desktop.map(({ id, name, openedAt }) => ({ id, name, openedAt }));
+    expect(labels({ ...CLEAN, recent: web })).toEqual(['Index.bp', 'Index.bp', 'Alpha.bp', 'Clear Menu']);
+  });
+
+  it('keeps every label under the 200 characters the native menu takes, whatever the path', () => {
+    const name = `${'n'.repeat(252)}.bp`;
+    const folder = 'f'.repeat(255);
+    const recent = [0, 1].map((n) => ({
+      id: `e${n}`,
+      name,
+      location: `/${folder}/${n}${folder}/${folder}`.slice(0, 4096),
+      openedAt: n,
+    }));
+    for (const node of recentPanel({ ...CLEAN, recent }, 'mac')) {
+      if (node.kind === 'item') {
+        expect(Array.from(node.label).length).toBeLessThan(200);
+      }
+    }
+  });
+
   it('survives a JSON round trip with entries', () => {
     const menu = resolveMenu(MENU_BAR, 'mac', { ...CLEAN, recent: three });
     expect(JSON.parse(JSON.stringify(menu))).toEqual(menu);

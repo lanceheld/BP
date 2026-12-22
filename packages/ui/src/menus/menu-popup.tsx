@@ -14,7 +14,15 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { readCommandState, RECENT_NONE_ID, runMenuItem, sameState, type AppCommandId } from '../commands/app-commands';
+import type { RecentFile } from '@bp/platform';
+import {
+  readCommandState,
+  RECENT_NONE_ID,
+  recentPosition,
+  runMenuItem,
+  sameState,
+  type AppCommandId,
+} from '../commands/app-commands';
 import { ariaKeyshortcuts, formatKeys } from '../commands/shortcuts';
 import type { DocumentRuntime } from '../document/runtime';
 import { RECENT } from '../document/strings';
@@ -22,6 +30,7 @@ import { Icon } from '../icons';
 import type { OsId } from '../shell/platform';
 import { DISPLAY_ONLY_HINTS, GRACE_MS } from './menu-constants';
 import { resolveMenu, type MenuEntry, type MenuHost, type MenuNode } from './menu-spec';
+import { recentTitle } from './recent-labels';
 import {
   inCone,
   placeSubmenu,
@@ -598,6 +607,7 @@ export function useMenuPopup(options: MenuPopupOptions): MenuPopup {
             os={os}
             desktop={desktop}
             emptyRecentHint={runtime.recent.supported ? undefined : RECENT.unsupportedHint}
+            recent={state.recent}
             active={active}
             openPath={openPath}
             panelEls={panelEls}
@@ -648,6 +658,8 @@ interface MenuPanelProps {
   desktop: boolean;
   /** The `title` of No Recent Files, where the browser can't reopen files (open-recent.md section 7). */
   emptyRecentHint: string | undefined;
+  /** The recent files the rows were made from, for their tooltips: the full path on desktop (open-recent.md section 2). */
+  recent: readonly RecentFile[];
   active: { depth: number; key: string } | null;
   openPath: readonly string[];
   panelEls: { readonly current: Map<string, HTMLElement> };
@@ -669,7 +681,7 @@ interface MenuPanelProps {
 function MenuPanel(props: MenuPanelProps) {
   const { panel, domId, testId, rootTestId, checkRole, os, desktop, active, openPath, panelEls, rowEls, placeRoot } =
     props;
-  const { emptyRecentHint } = props;
+  const { emptyRecentHint, recent } = props;
   const ref = useRef<HTMLDivElement>(null);
   const checkable = panel.items.some((node) => node.kind === 'item' && node.checked !== null);
 
@@ -732,6 +744,16 @@ function MenuPanel(props: MenuPanelProps) {
         const shortcut = keys !== null ? formatKeys(keys, os) : hint;
         const disabled = node.kind === 'item' && !node.enabled;
         const checked = node.kind === 'item' ? node.checked : null;
+        const position = recentPosition(node.id);
+        const recentEntry = position === null ? undefined : recent[position];
+        const title =
+          node.id === RECENT_NONE_ID ? emptyRecentHint : recentEntry ? recentTitle(recentEntry, os) : undefined;
+        // A row with its own tooltip keeps it over the clipped label's.
+        const fullLabel = (event: { currentTarget: HTMLElement }): void => {
+          if (title === undefined) {
+            props.onFullLabel(event, node.label);
+          }
+        };
         return (
           <div
             key={node.id}
@@ -750,7 +772,7 @@ function MenuPanel(props: MenuPanelProps) {
             aria-haspopup={submenu ? 'menu' : undefined}
             aria-expanded={submenu ? openPath[panel.depth] === node.id : undefined}
             aria-controls={submenu && openPath[panel.depth] === node.id ? props.panelDomId(node.id) : undefined}
-            title={node.id === RECENT_NONE_ID ? emptyRecentHint : undefined}
+            title={title}
             className="bp-menu-row"
             data-testid={`${testId}-item-${node.id}`}
             data-active={isActive ? 'true' : undefined}
@@ -758,7 +780,7 @@ function MenuPanel(props: MenuPanelProps) {
             data-leaf={submenu ? undefined : 'true'}
             onPointerEnter={(event) => {
               props.onEnter(panel.depth, node, event);
-              props.onFullLabel(event, node.label);
+              fullLabel(event);
             }}
             onPointerMove={(event) => props.onMove(panel.depth, node, event)}
             onPointerLeave={(event) => props.onLeave(panel.depth, node, event)}
@@ -770,7 +792,7 @@ function MenuPanel(props: MenuPanelProps) {
             onPointerUp={() => props.onRelease(panel.depth, node)}
             onFocus={(event) => {
               props.onFocusRow(panel.depth, node);
-              props.onFullLabel(event, node.label);
+              fullLabel(event);
             }}
             onClick={() => props.onClick(panel.depth, node)}
           >

@@ -12,11 +12,11 @@ import {
   type PerOs,
   type RecentItemId,
 } from '../commands/app-commands';
-import { shortDisplayName } from '../document/display-name';
 import { RECENT } from '../document/strings';
 import type { MenuNode as PlatformMenuNode, SystemRole } from '@bp/platform';
 import { shortcutFor } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
+import { recentLabels } from './recent-labels';
 
 /**
  * `host: 'desktop'` is for an entry the web build omits (Exit): a difference by host, not by state. A command's `label`
@@ -304,17 +304,19 @@ function tidy(nodes: MenuNode[]): MenuNode[] {
 
 /**
  * File > Open Recent's rows (docs/ui/open-recent.md sections 1 to 3): ids are positions in `state.recent`. Labels are
- * cleaned and shortened in the middle, keeping the extension, which also keeps them under what the native menu takes.
+ * cleaned and shortened in the middle, keeping the extension, with folders for equal names on desktop
+ * (`recentLabels`), which also keeps them under what the native menu takes.
  */
-function recentRows(state: CommandState): MenuNode[] {
+function recentRows(state: CommandState, os: OsId): MenuNode[] {
   if (state.recent.length === 0) {
     return [{ kind: 'item', id: RECENT_NONE_ID, label: RECENT.none, keys: null, enabled: false, checked: null }];
   }
   const enabled = !state.busy && !state.dialogOpen;
-  return state.recent.map((entry, position) => ({
+  const labels = recentLabels(state.recent, os);
+  return state.recent.map((_, position) => ({
     kind: 'item',
     id: recentItemId(position),
-    label: shortDisplayName(entry.name),
+    label: labels[position] as string,
     keys: null,
     enabled,
     checked: null,
@@ -384,7 +386,7 @@ export function resolveMenu(
         nodes.push({ kind: 'system', role: entry.role });
         break;
       case 'recentFiles':
-        nodes.push(...recentRows(state));
+        nodes.push(...recentRows(state, os));
         break;
     }
   }
