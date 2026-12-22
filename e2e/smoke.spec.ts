@@ -48,9 +48,9 @@ for (const { name, url } of entries) {
 
       if (name === 'desktop') {
         // Without this call, closing the window would not ask about unsaved changes (ADR 0016).
-        expect(await page.evaluate(() => (window as unknown as { commands: string[] }).commands)).toEqual([
-          'window_guard_close',
-        ]);
+        // `recovery_claim` looks for unsaved work to restore (ADR 0021). The two have no fixed order.
+        const commands = await page.evaluate(() => (window as unknown as { commands: string[] }).commands);
+        expect([...commands].sort()).toEqual(['recovery_claim', 'window_guard_close']);
       }
       expect(errors).toEqual([]);
     });

@@ -6,7 +6,7 @@ import { appReady } from './support/ready';
 // `__TAURI_INTERNALS__` records the commands the page invokes; the real window close is not exercised here.
 type Recorded = { commands: string[] };
 
-async function load(page: Page, platform: string, startup = ['window_guard_close']): Promise<void> {
+async function load(page: Page, platform: string, startup = ['recovery_claim', 'window_guard_close']): Promise<void> {
   await page.addInitScript((value) => {
     const commands: string[] = [];
     const invoke = async (cmd: string) => void commands.push(cmd);
@@ -39,7 +39,7 @@ for (const [os, platform] of [
     await exit.click();
 
     // A clean document: no prompt, straight to the window close.
-    await expect.poll(() => commands(page)).toEqual(['window_guard_close', 'window_close']);
+    await expect.poll(() => commands(page)).toEqual(['window_guard_close', 'recovery_claim', 'window_close']);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('app-menu-panel-root')).toHaveCount(0);
   });
@@ -47,7 +47,7 @@ for (const [os, platform] of [
 
 test('the macOS desktop app has no in-app menu, so no Exit row (Quit is native)', async ({ page }) => {
   // On macOS the page also sends its menu bar (ADR 0018).
-  await load(page, 'MacIntel', ['menu_set', 'window_guard_close']);
+  await load(page, 'MacIntel', ['menu_set', 'recovery_claim', 'window_guard_close']);
   await expect(page.getByTestId('canvas')).toBeVisible();
   await expect(page.getByTestId('app-menu-button')).toHaveCount(0);
 });
