@@ -46,7 +46,7 @@ pub const RECOVERY_SAVED_AT_HEADER: &str = "bp-recovery-saved-at";
 pub const RECOVERY_NAME_HEADER: &str = "bp-recovery-name";
 
 /// The latest time a JavaScript `Date` holds.
-const MAX_SAVED_AT: u64 = 8_640_000_000_000_000;
+pub(crate) const MAX_SAVED_AT: u64 = 8_640_000_000_000_000;
 /// The longest name header, in bytes.
 const MAX_NAME_HEADER_BYTES: usize = 3060;
 const MAX_NAME_UNITS: usize = 255;

@@ -4,12 +4,14 @@
 //! std only, no Tauri: `cargo test -p bp-fs` runs without a webview. The app crate wraps
 //! `FsService` in Tauri commands and implements `DialogProvider` over `tauri-plugin-dialog`.
 //!
-//! `RecoveryStore` keeps the recovery copies of unsaved work (ADR 0021 9b).
+//! `RecoveryStore` keeps the recovery copies of unsaved work (ADR 0021 9b), and `RecentStore` the
+//! recent files list, which re-grants paths a dialog granted before (ADR 0022 §8).
 
 mod atomic;
 mod error;
 mod ipc;
 mod read;
+mod recent;
 mod recovery;
 mod service;
 
@@ -20,5 +22,6 @@ pub use ipc::{
     RAW_IPC_UNAVAILABLE, RECOVERY_NAME_HEADER, RECOVERY_SAVED_AT_HEADER,
 };
 pub use read::read_limited;
+pub use recent::{RecentEntry, RecentStore, RECENT_LIMIT};
 pub use recovery::{RecoveryClaim, RecoveryStore, SettleAction};
-pub use service::{DialogProvider, FileType, FsService, GrantedFile, Grants};
+pub use service::{DialogProvider, FileType, FsService, Grant, GrantedFile, Grants};

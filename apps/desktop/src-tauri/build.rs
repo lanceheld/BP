@@ -16,6 +16,11 @@ fn main() {
             "recovery_settle",
             "recovery_write",
             "recovery_clear",
+            "recent_list",
+            "recent_add",
+            "recent_open",
+            "recent_remove",
+            "recent_clear",
         ]),
     ))
     .expect("failed to run tauri-build");

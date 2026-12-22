@@ -414,7 +414,8 @@ fn try_lock(file: &File) -> Result<bool, FsError> {
     }
 }
 
-fn create_dir(dir: &Path) -> io::Result<()> {
+/// Creates `dir` and its parents, private to the user on Unix.
+pub(crate) fn create_dir(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
