@@ -131,7 +131,7 @@ phase = 'ready'; scheduler.start()
 - **The scheduler starts only after the decision.** Before that, the blank document's first snapshot or a `clear()` could replace or delete the copy being offered.
 - **Esc and an `onDismiss` restore** (recovery-prompt.md §3): the controller maps every answer but `'discard'` to `'restore'`.
 - **Check timeout** (`RECOVERY_CHECK_TIMEOUT_MS = 3000`): an IndexedDB `open` or a lock request may never settle, which would leave the workspace inert for good. After the timeout the app is ready and the scheduler starts, with no prompt. A claim that resolves later is released at once, so the copy is offered at the next launch.
-- **While the check runs** (and its prompt shows), shortcuts, commands and in-app menus are disabled along with the `inert` workspace. The macOS menu bar is not greyed out, so that it doesn't flicker at every launch; its commands are refused.
+- **While the check runs and while its prompt shows,** shortcuts, commands and in-app menus are disabled, and the workspace is `inert`. During the check the macOS menu bar is not greyed out, so that it doesn't flicker at every launch; its commands are refused. The prompt disables it like any other dialog.
 - **Close while checking or prompting** (ADR 0016 §3): `closeRequested()` calls `platform.window.close()` at once when the open dialog is `'recover'`, or during the check before any dialog. No copy has been adopted, so it is offered again next launch. Web: the document is clean, so `beforeunload` doesn't ask and the lock is released with the page.
 
 **Scheduler** (`createRecoveryScheduler({ editor, session, recovery, codec, now?, clock?, onFailure? })`, uses global `setTimeout`, so `vi.useFakeTimers()` drives it). `onFailure` is called for the first failed write only; the runtime shows the toast there. `clock` (default `performance.now`) times each encode:
@@ -162,7 +162,7 @@ Continuous editing then spends about 1% of the main thread on copies, and the lo
 
 ### 7. Errors never block editing
 
-- A failed `codec.write` (`too_large`) or `recovery.write` (`no_space`, `io`, `unsupported`): `console.warn('Blank Page: recovery copy failed.', { code, detail })` once per code, `lastError` set, retry after `RECOVERY_RETRY_MS`. On the **first** failure of a page's life, one toast through `runtime.showMessage`: `RECOVERY.writeFailed` (wording in [recovery-prompt.md](../ui/recovery-prompt.md) section 7). Never a dialog; nothing awaits the scheduler.
+- A failed `codec.write` (`too_large`) or `recovery.write` (`no_space`, `io`, `unsupported`): `console.warn('Blank Page: recovery copy failed.', { code, detail })` once per code, `lastError` set, retry after `RECOVERY_RETRY_MS`, or longer for a large document (§6). On the **first** failure of a page's life, one toast through `runtime.showMessage`: `RECOVERY.writeFailed` (wording in [recovery-prompt.md](../ui/recovery-prompt.md) section 7). Never a dialog; nothing awaits the scheduler.
 - A failed `clear()`: warn and forget; the stale copy is harmless (a later launch offers it, the user discards it).
 - Never log document content or an error's `cause` (#81).
 
