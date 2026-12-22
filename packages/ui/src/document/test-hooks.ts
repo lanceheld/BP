@@ -17,6 +17,8 @@ export interface BpTestDocumentHooks {
    */
   setSelection(ids: string[]): void;
   state(): { name: string; edited: boolean; canRevert: boolean; busy: string | null; hasHandle: boolean };
+  /** The recovery check and writes (ADR 0021 §6): wait for `writes` instead of sleeping. */
+  recovery(): { phase: 'checking' | 'ready'; writes: number; lastError: string | null };
   /** Waits for prompts, so don't await it in `page.evaluate` when one will show. */
   run(id: FileCommandId): Promise<void>;
   /**
@@ -47,6 +49,7 @@ export function registerDocumentRuntime(runtime: DocumentRuntime): () => void {
         const { name, edited, canRevert, busy, handle } = session.getState();
         return { name, edited, canRevert, busy, hasHandle: handle !== null };
       },
+      recovery: () => ({ phase: runtime.recovery.getPhase(), ...runtime.recovery.getStats() }),
       run: (id) => runtime.run(id),
       view() {
         const { viewport, size } = runtime.view.getState();

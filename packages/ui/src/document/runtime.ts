@@ -1,16 +1,19 @@
-// What the app runs on (ADR 0015 §1, §3, §4): the editor, the document session, its dialogs and the file commands, and
-// the left panel's state, which commands toggle (shell-layout.md section 11.8). No React, and nothing global is touched
-// apart from reading the left panel's stored preference once: `App` adds the window listeners.
+// What the app runs on (ADR 0015 §1, §3, §4): the editor, the document session, its dialogs and the file commands, the
+// recovery copies (ADR 0021), and the left panel's state, which commands toggle (shell-layout.md section 11.8). No React,
+// and nothing global is touched apart from reading the left panel's stored preference once: `App` adds the window
+// listeners, and starts the recovery check.
 import { CommandRegistry, coreCommands, createEditor, type Editor } from '@bp/commands';
+import { BpFormatError, readBp, writeBp } from '@bp/io';
 import { createDocument } from '@bp/model';
-import type { Platform, PlatformFs } from '@bp/platform';
+import { PlatformFsError, type ClaimedRecovery, type Platform, type PlatformFs } from '@bp/platform';
 import { createViewStore, type ViewStore } from '../canvas/viewStore';
 import { createLeftPanelStore, type LeftPanelStore } from '../shell/leftPanelStore';
 import { createDialogController, type DialogController } from './dialogs';
 import { fileErrorMessage, workStateLine } from './file-errors';
 import type { FileCommandId } from './file-shortcuts';
+import { createRecoveryScheduler } from './recovery';
 import { createDocumentSession, type DocumentSession, type SessionResult } from './session';
-import { ERROR_TITLES, INTERNAL_ERROR } from './strings';
+import { ERROR_TITLES, INTERNAL_ERROR, RECOVERY } from './strings';
 
 /** The last finished download. Its first one has id 1. */
 export interface DownloadStatus {
@@ -28,6 +31,22 @@ export interface MessageStatus {
 /** What the toast shows: one slot, and the newer of the two kinds replaces the older. */
 export type StatusNotice = DownloadStatus | MessageStatus;
 
+/** `checking`: the recovery check or its prompt isn't done, and the document takes no edits. */
+export type RecoveryPhase = 'checking' | 'ready';
+
+export interface DocumentRecovery {
+  getPhase(): RecoveryPhase;
+  subscribe(listener: () => void): () => void;
+  /** True from `start()` until the check has finished and its prompt is answered. */
+  blocking(): boolean;
+  /** Offers a copy left behind, then starts writing this window's own. Idempotent; never rejects. */
+  start(): Promise<void>;
+  /** The page may be going away: writes what isn't in the copy yet, without waiting. */
+  flush(): void;
+  /** Finished writes and the last failure's code, for tests. */
+  getStats(): { writes: number; lastError: string | null };
+}
+
 export interface DocumentRuntime {
   readonly editor: Editor;
   readonly session: DocumentSession;
@@ -43,7 +62,8 @@ export interface DocumentRuntime {
   };
   /** Shows a short status message on the toast, in place of the one showing. */
   showMessage(message: string): void;
-  /** Runs a file command and shows its failure. Never rejects; does nothing while a dialog is open. */
+  readonly recovery: DocumentRecovery;
+  /** Runs a file command and shows its failure. Never rejects; does nothing while a dialog is open or recovery blocks. */
   run(id: FileCommandId): Promise<void>;
   /**
    * The user asked to close the window, which is the same as `run('file.close')`. Resolves when a dialog is showing or
@@ -53,6 +73,8 @@ export interface DocumentRuntime {
 }
 
 const MAX_LOGGED_STACK = 2000;
+/** How long the start-up check waits for the store: an IndexedDB open or a lock request may never settle. */
+export const RECOVERY_CHECK_TIMEOUT_MS = 3000;
 
 /** The file commands that put another document in the window. Save, Save As and Revert keep the view. */
 const RESETS_VIEW: ReadonlySet<FileCommandId> = new Set<FileCommandId>(['file.new', 'file.open', 'file.close']);
@@ -118,10 +140,119 @@ export function createDocumentRuntime(
       });
     },
   };
-  const session = createDocumentSession({ editor, fs, prompts: dialogs });
+  const codec = { read: readBp, write: writeBp };
+  const session = createDocumentSession({ editor, fs, prompts: dialogs, codec });
+
+  const showMessage = (message: string): void => notify({ id: ++messages, message });
+  const scheduler = createRecoveryScheduler({
+    editor,
+    session,
+    recovery: platform.recovery,
+    codec,
+    onFailure: () => showMessage(RECOVERY.writeFailed),
+  });
+
+  let phase: RecoveryPhase = 'checking';
+  let check: Promise<void> | null = null;
+  const phaseListeners = new Set<() => void>();
+  const blocking = (): boolean => check !== null && phase === 'checking';
+
+  /** Code and detail only: never the error, whose `cause` consoles print (#81). */
+  const logRecovery = (message: string, error: unknown): void => {
+    const known = error instanceof PlatformFsError || error instanceof BpFormatError;
+    console.warn(message, {
+      code: known ? error.code : 'unexpected',
+      detail: known ? error.detail : error instanceof Error ? error.name : undefined,
+    });
+  };
+
+  /** Asks about a claimed copy and does what the answer says (ADR 0021 §6). Decodes first. */
+  async function offer(claimed: ClaimedRecovery): Promise<void> {
+    const { bytes, name, savedAt } = claimed.copy;
+    let file: Awaited<ReturnType<typeof codec.read>>;
+    try {
+      file = await codec.read(bytes);
+    } catch (error) {
+      logRecovery('Blank Page: the recovery copy could not be read.', error);
+      if (error instanceof BpFormatError && error.code !== 'newer_version') {
+        await claimed.remove();
+        showMessage(RECOVERY.unreadable);
+      } else {
+        claimed.release(); // a newer version's copy, or a bug: not damaged, so kept
+      }
+      return;
+    }
+    if ((await dialogs.recover({ name, savedAt })) === 'discard') {
+      await claimed.remove();
+      return;
+    }
+    claimed.adopt();
+    if ((await session.restore(file, name)).status === 'done') {
+      view.reset();
+    }
+  }
+
+  /** `claim()`, given up on after a while. A copy that turns up later is released, for the next launch. */
+  async function claimInTime(): Promise<ClaimedRecovery | null> {
+    const claim = platform.recovery.claim();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(resolve, RECOVERY_CHECK_TIMEOUT_MS, 'timeout');
+    });
+    try {
+      const first = await Promise.race([claim, timeout]);
+      if (first !== 'timeout') {
+        return first;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    console.warn('Blank Page: the recovery check failed.', { code: 'timeout' });
+    claim.then(
+      (late) => late?.release(),
+      (error: unknown) => logRecovery('Blank Page: the recovery check failed.', error),
+    );
+    return null;
+  }
+
+  async function checkForCopy(): Promise<void> {
+    try {
+      const claimed = await claimInTime();
+      if (claimed !== null) {
+        await offer(claimed);
+      }
+    } catch (error) {
+      logRecovery('Blank Page: the recovery check failed.', error);
+    }
+    scheduler.start(); // only now: before the answer it could replace or delete the copy on offer
+    phase = 'ready';
+    for (const listener of [...phaseListeners]) {
+      listener();
+    }
+  }
+
+  const recovery: DocumentRecovery = {
+    getPhase: () => phase,
+    subscribe(listener) {
+      phaseListeners.add(listener);
+      return () => {
+        phaseListeners.delete(listener);
+      };
+    },
+    blocking,
+    start() {
+      if (check === null) {
+        // `check` is set before anything can ask `blocking()`.
+        check = Promise.resolve().then(checkForCopy);
+      }
+      return check;
+    },
+    flush: scheduler.flush,
+    getStats: scheduler.getState,
+  };
 
   async function run(id: FileCommandId): Promise<void> {
-    if (dialogs.getState() !== null) {
+    if (dialogs.getState() !== null || blocking()) {
       return;
     }
     try {
@@ -163,6 +294,13 @@ export function createDocumentRuntime(
   function closeRequested(): Promise<void> {
     // The shortcuts window holds no decision: dismiss it, so that the close button doesn't look dead.
     const open = dialogs.getState();
+    // The restore prompt, or the check before it: nothing here can be lost, and the copy is offered again. Closing at
+    // once keeps the close button from looking dead.
+    if (open?.kind === 'recover' || (open === null && blocking())) {
+      return platform.window.close().catch((error: unknown) => {
+        console.error('Blank Page: the window could not be closed.', error instanceof Error ? error.message : error);
+      });
+    }
     if (open?.kind === 'shortcuts') {
       dialogs.answer(open.id, 'ok');
     }
@@ -197,7 +335,8 @@ export function createDocumentRuntime(
         };
       },
     },
-    showMessage: (message) => notify({ id: ++messages, message }),
+    showMessage,
+    recovery,
     run,
     closeRequested,
   };

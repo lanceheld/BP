@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 // The whole app in StrictMode, as both entries run it: name, marker, tab title, shortcuts and beforeunload.
 import { CommandError } from '@bp/commands';
+import { writeBp } from '@bp/io';
+import { createDocument } from '@bp/model';
 import { PlatformFsError, type FileHandle, type PlatformFs, type PlatformWindow } from '@bp/platform';
 import type { CanvasKit, Renderer } from '@bp/render';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { createFakePlatform } from '../testing/fake-platform';
 import { insertArtboard } from '../testing/insert-artboard';
 import { installModalDialog } from '../testing/modal-dialog';
+import { createRecoveryStore } from '../testing/memory-recovery';
 import type { DocumentRuntime } from './runtime';
 
 const runtimes = vi.hoisted((): DocumentRuntime[] => []);
@@ -40,7 +43,7 @@ afterEach(() => {
 
 const LANDING: FileHandle = Object.freeze({ name: 'Landing.bp' });
 
-function setup(fs: Partial<PlatformFs> = {}, os = 'windows', platformWindow: Partial<PlatformWindow> = {}) {
+async function setup(fs: Partial<PlatformFs> = {}, os = 'windows', platformWindow: Partial<PlatformWindow> = {}) {
   window.history.replaceState(null, '', `/?os=${os}`);
   const platform = createFakePlatform({ saveFile: async (handle) => handle ?? LANDING, ...fs }, platformWindow);
   const page = (p = platform) => (
@@ -49,6 +52,7 @@ function setup(fs: Partial<PlatformFs> = {}, os = 'windows', platformWindow: Par
     </StrictMode>
   );
   const view = render(page());
+  await act(async () => {}); // the recovery check (ADR 0021 §6): until then the app takes no input
   // StrictMode makes two runtimes and keeps one, so edit both.
   const edit = () =>
     act(() => {
@@ -80,8 +84,8 @@ const leaving = () => {
 };
 
 describe('App and the document', () => {
-  it('starts untitled and clean', () => {
-    setup();
+  it('starts untitled and clean', async () => {
+    await setup();
     expect(title().textContent).toBe('Untitled');
     expect(title().dataset.edited).toBe('false');
     expect(screen.queryByTestId('doc-edited-marker')).toBeNull();
@@ -90,7 +94,7 @@ describe('App and the document', () => {
   });
 
   it('shows the marker and warns before leaving once edited; saving clears both', async () => {
-    const { edit } = setup();
+    const { edit } = await setup();
     edit();
     expect(title().dataset.edited).toBe('true');
     expect(screen.getByTestId('doc-edited-marker')).toBeTruthy();
@@ -108,7 +112,7 @@ describe('App and the document', () => {
 
   it('warns before leaving while busy, also when clean', async () => {
     let finish: (handle: FileHandle | null) => void = () => {};
-    setup({ saveFile: () => new Promise((resolve) => (finish = resolve)) });
+    await setup({ saveFile: () => new Promise((resolve) => (finish = resolve)) });
     await press('s');
     expect(title().dataset.edited).toBe('false');
     expect(leaving()).toBe(true);
@@ -122,7 +126,7 @@ describe('App and the document', () => {
   });
 
   it('a failed Save As leaves a clean document edited, and says so', async () => {
-    setup({ saveFile: () => Promise.reject(new PlatformFsError('no_space')) });
+    await setup({ saveFile: () => Promise.reject(new PlatformFsError('no_space')) });
 
     await press('S', { shiftKey: true });
 
@@ -134,7 +138,7 @@ describe('App and the document', () => {
 
   it('asks before Close; shortcuts do nothing but stay prevented while it asks', async () => {
     const saveFile = vi.fn<PlatformFs['saveFile']>(async () => LANDING);
-    const { edit } = setup({ saveFile });
+    const { edit } = await setup({ saveFile });
     edit();
     await press('w');
     expect(screen.getByTestId('unsaved-dialog')).toBeTruthy();
@@ -157,7 +161,7 @@ describe('App and the document', () => {
         listener = listener === next ? null : listener;
       };
     };
-    const { edit, rerenderWith, unmount } = setup({}, 'windows', { onCloseRequested, close });
+    const { edit, rerenderWith, unmount } = await setup({}, 'windows', { onCloseRequested, close });
     edit();
     const request = () => act(async () => listener?.());
 
@@ -180,13 +184,13 @@ describe('App and the document', () => {
   });
 
   it('shows the download message', async () => {
-    setup({ savesByDownload: () => true });
+    await setup({ savesByDownload: () => true });
     await press('s');
     expect(screen.getByTestId('toast').textContent).toContain('Downloaded a copy of “Landing.bp”.');
   });
 
   it('uses Cmd and the dot on macOS', async () => {
-    const { edit } = setup({}, 'mac');
+    const { edit } = await setup({}, 'mac');
     edit();
     expect(document.title).toBe('• Untitled - Blank Page');
     expect((await press('s')).defaultPrevented).toBe(false);
@@ -195,7 +199,7 @@ describe('App and the document', () => {
   });
 
   it('keeps its document when the platform prop changes, and stops listening when unmounted', async () => {
-    const { edit, rerenderWith, unmount } = setup();
+    const { edit, rerenderWith, unmount } = await setup();
     edit();
     const made = runtimes.length;
     rerenderWith(createFakePlatform());
@@ -217,8 +221,8 @@ describe('App and the document', () => {
     // StrictMode makes two runtimes and the keys act on one: the artboard is "present" while every runtime has it.
     const present = () => runtimes.every((r) => r.editor.getState().document.nodes['a'] !== undefined);
 
-    it('Ctrl+Z, Ctrl+Shift+Z and Delete run once each, through the same table as the menu', () => {
-      const { edit } = setup();
+    it('Ctrl+Z, Ctrl+Shift+Z and Delete run once each, through the same table as the menu', async () => {
+      const { edit } = await setup();
       edit();
       expect(present()).toBe(true);
       expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
@@ -231,8 +235,8 @@ describe('App and the document', () => {
       expect(present()).toBe(false);
     });
 
-    it('Backspace deletes too, a planned key is kept from the browser, and Ctrl+C is not (ADR 0020)', () => {
-      const { edit } = setup();
+    it('Backspace deletes too, a planned key is kept from the browser, and Ctrl+C is not (ADR 0020)', async () => {
+      const { edit } = await setup();
       edit();
       expect(key({ key: 'Backspace', code: 'Backspace' }).defaultPrevented).toBe(true);
       expect(present()).toBe(false);
@@ -242,8 +246,8 @@ describe('App and the document', () => {
       expect(present()).toBe(false);
     });
 
-    it('leaves the keys to a text field', () => {
-      const { edit } = setup();
+    it('leaves the keys to a text field', async () => {
+      const { edit } = await setup();
       edit();
       const input = document.body.appendChild(document.createElement('input'));
       expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }, input).defaultPrevented).toBe(false);
@@ -253,7 +257,7 @@ describe('App and the document', () => {
     });
 
     it('does nothing while the menu is open, but Ctrl+S is still kept from the browser', async () => {
-      const { edit } = setup();
+      const { edit } = await setup();
       edit();
       fireEvent.click(screen.getByTestId('app-menu-button'), { detail: 1 });
       expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
@@ -306,16 +310,16 @@ describe('App and the document', () => {
       expect(present()).toBe(false);
     });
 
-    it('does nothing while a dialog is open', () => {
-      const { edit } = setup();
+    it('does nothing while a dialog is open', async () => {
+      const { edit } = await setup();
       edit();
       act(() => runtimes.forEach((r) => r.dialogs.showError({ title: 't', message: 'm', workState: 'w' })));
       expect(key({ key: 'z', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
       expect(present()).toBe(true);
     });
 
-    it('a refused Delete shows its message on the toast and changes nothing', () => {
-      const { edit } = setup();
+    it('a refused Delete shows its message on the toast and changes nothing', async () => {
+      const { edit } = await setup();
       edit();
       for (const r of runtimes) {
         vi.spyOn(r.editor, 'dispatch').mockReturnValue({ ok: false, error: new CommandError('master_in_use', 'x') });
@@ -381,5 +385,67 @@ describe('the canvas context menu in the app', () => {
     expect(renderer.hitTestDocument).toHaveBeenCalled();
     expect(screen.getByTestId('context-menu-panel-root')).toBeTruthy();
     expect(renderer.setViewport.mock.calls.length).toBe(viewportCalls);
+  });
+});
+
+describe('the recovery check in the app', () => {
+  const LEFT = async () => {
+    const document = createDocument();
+    return { bytes: await writeBp(document, new Map()), name: 'Left.bp', savedAt: Date.now() };
+  };
+
+  it('keeps the workspace inert until the prompt is answered, then focuses the canvas', async () => {
+    window.history.replaceState(null, '', '/?os=windows');
+    const store = createRecoveryStore();
+    store.leave(await LEFT());
+    const platform = createFakePlatform({}, {}, null, store.window().recovery);
+    render(
+      <StrictMode>
+        <App platform={platform} load={() => new Promise(() => {})} />
+      </StrictMode>,
+    );
+
+    const dialog = await screen.findByTestId('recovery-dialog');
+    expect(screen.getByTestId('workspace').hasAttribute('inert')).toBe(true);
+    // Shortcuts do nothing while it shows.
+    await press('n');
+    expect(screen.getByTestId('recovery-dialog')).toBe(dialog);
+
+    await act(async () => void fireEvent.click(screen.getByTestId('recovery-restore')));
+    await waitFor(() => expect(screen.getByTestId('workspace').hasAttribute('inert')).toBe(false));
+    expect(title().textContent).toContain('Left.bp');
+    expect(title().dataset.edited).toBe('true');
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+  });
+
+  it('writes the copy when the page is hidden, left or about to be', async () => {
+    const { edit } = await setup();
+    const flush = runtimes.map((r) => vi.spyOn(r.recovery, 'flush'));
+    const calls = () => flush.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    edit();
+
+    expect(leaving()).toBe(true); // beforeunload
+    expect(calls()).toBe(1);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(calls()).toBe(1);
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(calls()).toBe(2);
+  });
+
+  it('writes the copy on pagehide', async () => {
+    // `flush` itself is the listener, so what it does is watched: a copy long before the 2 s debounce.
+    const store = createRecoveryStore();
+    const tab = store.window();
+    window.history.replaceState(null, '', '/?os=windows');
+    render(<App platform={createFakePlatform({}, {}, null, tab.recovery)} load={() => new Promise(() => {})} />);
+    await act(async () => {});
+    act(() => runtimes.forEach((r) => insertArtboard(r.editor)));
+    expect(store.copies()).toEqual([]);
+
+    window.dispatchEvent(new Event('pagehide'));
+
+    await waitFor(() => expect(store.copies()).toHaveLength(1), { timeout: 1000 });
   });
 });

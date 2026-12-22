@@ -43,6 +43,43 @@ function DocumentApp(canvas: CanvasProps) {
   const { session } = runtime;
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const title = windowTitle(state, os);
+  const recoveryPhase = useSyncExternalStore(
+    runtime.recovery.subscribe,
+    runtime.recovery.getPhase,
+    runtime.recovery.getPhase,
+  );
+
+  // After the restore prompt the focus goes to the canvas (docs/ui/recovery-prompt.md section 4). The dialog can't move
+  // it there itself: it closes while the workspace is still inert.
+  const prompted = useRef(false);
+  useEffect(
+    () =>
+      runtime.dialogs.subscribe(() => {
+        prompted.current ||= runtime.dialogs.getState()?.kind === 'recover';
+      }),
+    [runtime],
+  );
+  useEffect(() => {
+    if (recoveryPhase === 'ready' && prompted.current) {
+      prompted.current = false;
+      document.querySelector<HTMLElement>('main')?.focus();
+    }
+  }, [recoveryPhase]);
+
+  // The page may be going away: get the copy up to date while it still can (ADR 0021 §6).
+  useEffect(() => {
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'hidden') {
+        runtime.recovery.flush();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', runtime.recovery.flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', runtime.recovery.flush);
+    };
+  }, [runtime]);
 
   useEffect(() => {
     document.title = title;
@@ -90,7 +127,7 @@ function DocumentApp(canvas: CanvasProps) {
         os,
         run: (id) => runCommand(id, runtime),
         menuOpen: isMenuOpen,
-        dialogOpen: () => runtime.dialogs.getState() !== null,
+        dialogOpen: () => runtime.dialogs.getState() !== null || runtime.recovery.blocking(),
         onDispatch: import.meta.env.MODE === 'e2e' ? (dispatch) => recordKey.current?.(dispatch) : undefined,
       }),
     [runtime, os, isMenuOpen],
@@ -101,12 +138,17 @@ function DocumentApp(canvas: CanvasProps) {
     () =>
       connectCanvasNavigation(window, {
         view: runtime.view,
-        blocked: () => isMenuOpen() || runtime.dialogs.getState() !== null,
+        blocked: () => isMenuOpen() || runtime.dialogs.getState() !== null || runtime.recovery.blocking(),
       }),
     [runtime, isMenuOpen],
   );
 
   useEffect(() => platform.window.onCloseRequested(() => runtime.closeRequested()), [platform, runtime]);
+
+  // Offers a recovery copy, then keeps this window's own up to date (ADR 0021 §6).
+  useEffect(() => {
+    void runtime.recovery.start();
+  }, [runtime]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -115,11 +157,12 @@ function DocumentApp(canvas: CanvasProps) {
       if (edited || busy !== null) {
         event.preventDefault();
         event.returnValue = true; // older browsers
+        runtime.recovery.flush();
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [session]);
+  }, [session, runtime]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== 'e2e') {
@@ -153,6 +196,7 @@ function DocumentApp(canvas: CanvasProps) {
       <Workspace
         documentName={state.name}
         edited={state.edited}
+        inert={recoveryPhase === 'checking'}
         leftPanel={runtime.leftPanel}
         view={runtime.view}
         zoomMenu={<ZoomMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onZoomMenuOpenChange} />}

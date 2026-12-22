@@ -3,6 +3,7 @@ import { artboard } from './support/doc';
 import { hooks, type KeyOutcome, type TestBinding } from './support/hooks';
 import { pressKeys, pressNumpad, type Keys, type NumpadKeys } from './support/keys';
 import { idle, open, pageErrors } from './support/page';
+import { appReady } from './support/ready';
 
 // The keymap in the web build (issue #12, slice 12a; ADR 0020 "Tests" and "As built"). Every binding the page's OS has,
 // read from `__bpTest.keymap.bindings()`, is pressed with the real keyboard and checked in `__bpTest.keymap.log()`,
@@ -108,6 +109,7 @@ async function ready(page: Page): Promise<void> {
       return false;
     }
   });
+  await appReady(page);
 }
 
 /** Installs the picker and keydown recorders, opens the web build on `os` and returns its bindings. */

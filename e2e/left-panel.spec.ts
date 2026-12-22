@@ -3,6 +3,7 @@ import { WEB_PORT } from './ports';
 import { hooks } from './support/hooks';
 import { pressKeys } from './support/keys';
 import { open, pageErrors } from './support/page';
+import { appReady } from './support/ready';
 
 const URL = `http://127.0.0.1:${WEB_PORT}/`;
 const KEY = 'bp.ui.leftPanel';
@@ -34,11 +35,11 @@ const stored = (page: Page) => page.evaluate((k) => localStorage.getItem(k), KEY
 test.describe('left panel', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(URL);
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
     // Fresh storage for each test (a fresh context has none; this guards against leakage on reload).
     await page.evaluate((k) => localStorage.removeItem(k), KEY);
     await page.reload();
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
   });
 
   // Drag the resizer by pointer from its centre to an absolute page x.
@@ -180,6 +181,7 @@ test.describe('left panel', () => {
     }
     await expect(resizer(page)).toHaveAttribute('aria-valuenow', '320');
     await page.reload();
+    await appReady(page);
     await expect(panel(page)).toBeVisible();
     await expect(page.getByTestId('left-panel-title')).toHaveText('Layers');
     await expectPressed(page, ['layers']);
@@ -191,7 +193,7 @@ test.describe('left panel', () => {
     await toggle(page, 'layers').click();
     await expect(panel(page)).toBeHidden();
     await page.reload();
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
     await expect(panel(page)).toBeHidden();
     await expectPressed(page, []);
     await expectCanvas(page, 1152);
@@ -204,7 +206,7 @@ test.describe('left panel', () => {
     // 9a. Unparsable JSON: closed at 240.
     await page.evaluate((k) => localStorage.setItem(k, '{nope'), KEY);
     await page.reload();
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
     await expect(panel(page)).toBeHidden();
     await expectPressed(page, []);
     await toggle(page, 'layers').click();
@@ -213,7 +215,7 @@ test.describe('left panel', () => {
     // 9b. Bad `open`, out-of-range width: closed, clamped to 400.
     await page.evaluate((k) => localStorage.setItem(k, '{"v":1,"open":"x","width":9999}'), KEY);
     await page.reload();
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
     await expect(panel(page)).toBeHidden();
     await expectPressed(page, []);
     await toggle(page, 'layers').click();
@@ -222,10 +224,11 @@ test.describe('left panel', () => {
     // Wrong version and non-numeric width fall back too.
     await page.evaluate((k) => localStorage.setItem(k, '{"v":2,"open":"layers","width":300}'), KEY);
     await page.reload();
-    await expect(page.getByTestId('workspace')).toBeVisible();
+    await appReady(page);
     await expect(panel(page)).toBeHidden();
     await page.evaluate((k) => localStorage.setItem(k, '{"v":1,"open":"plugins","width":"wide"}'), KEY);
     await page.reload();
+    await appReady(page);
     await expect(page.getByTestId('left-panel-title')).toHaveText('Plugins');
     expect((await box(page, 'left-panel')).width).toBe(240);
   });
@@ -279,6 +282,7 @@ async function openFresh(page: Page, os: Os): Promise<void> {
   await open(page, { os });
   await page.evaluate((k) => localStorage.removeItem(k), KEY);
   await page.reload();
+  await appReady(page);
   await keymapReady(page);
   await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
 }
@@ -382,6 +386,7 @@ for (const os of ['mac', 'windows'] as const) {
       await expect(toggle(page, 'layers')).toBeFocused();
       expect(await toggle(page, 'layers').evaluate((el) => el.matches(':focus-visible'))).toBe(true);
       await page.reload();
+      await appReady(page);
       await keymapReady(page);
       await expect(panel(page)).toBeHidden();
       await expectPressed(page, []);

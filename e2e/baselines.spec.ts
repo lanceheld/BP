@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { WEB_PORT } from './ports';
 import { docToPage } from './support/canvas';
 import { artboard, rect } from './support/doc';
+import { appReady } from './support/ready';
 
 // Opt-in capture of BP shell baseline screenshots (issue #10, slice 10d; docs/ui/shell-layout.md section 12.4).
 // Run: pnpm baselines
@@ -19,6 +20,7 @@ async function open(page: Page, os: 'mac' | 'windows') {
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
+  await appReady(page);
 }
 
 async function shoot(page: Page, name: string, keepFocus = false) {

@@ -2,6 +2,7 @@ import { test, type Page } from '@playwright/test';
 import { samplePng } from '../pixels';
 import { WEB_PORT } from '../ports';
 import { hooks, type Viewport } from './hooks';
+import { appReady } from './ready';
 
 export const URL_DEFAULT = `http://127.0.0.1:${WEB_PORT}/`;
 export const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
@@ -39,6 +40,7 @@ export async function open(page: Page, options: OpenOptions = {}): Promise<strin
     url.searchParams.set('os', os);
   }
   await page.goto(url.href);
+  await appReady(page);
   // The hooks appear once CanvasKit has loaded and the renderer exists.
   await page.waitForFunction(() => Boolean(window.__bpTest?.backendKind()), undefined, { timeout: 30_000 });
   await page.evaluate(

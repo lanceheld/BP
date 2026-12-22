@@ -1,6 +1,6 @@
 # ADR 0014: Web file access and the document session (#8, slice 8c)
 
-- **Status:** Proposed
+- **Status:** Proposed; [ADR 0021](0021-autosave-recovery.md) adds `restore` to the session
 - **Date:** 2026-12-15
 - **Issue:** #8 (slice 8c); builds on [ADR 0012](0012-bp-container-format.md) and [ADR 0013](0013-platform-fs-atomic-write.md); extends the editor API of [ADR 0003](0003-commands-undo-selection.md)
 - **Deciders:** System Architect persona; final approval by Lance on merge

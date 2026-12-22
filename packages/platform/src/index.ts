@@ -11,4 +11,5 @@ export {
 } from './fs';
 export type { Key, Keys, MenuNode, PlatformMenuBar, SystemRole } from './menu';
 export { isPlatformKind, type Platform, type PlatformKind } from './platform';
+export type { ClaimedRecovery, PlatformRecovery, RecoveryCopy } from './recovery';
 export type { PlatformWindow } from './window';

@@ -6,9 +6,10 @@ import { DialogFrame } from './DialogFrame';
 import { currentOs } from '../shell/platform';
 import type { DialogAnswer, DialogRequest } from './dialogs';
 import { shortDisplayName } from './display-name';
+import { recoveryWhen } from './recovery-time';
 import type { DocumentRuntime } from './runtime';
 import { ShortcutsDialog } from './ShortcutsDialog';
-import { ERROR_OK, REVERT, UNSAVED } from './strings';
+import { ERROR_OK, RECOVERY, REVERT, UNSAVED, UNTITLED } from './strings';
 import { WithName } from './WithName';
 
 interface DialogButton {
@@ -128,6 +129,42 @@ function viewOf(
         ),
         buttons: isMac ? [cancel, confirm] : [confirm, cancel],
         escape: 'cancel',
+      };
+    }
+    case 'recover': {
+      const restore: DialogButton = {
+        testId: 'recovery-restore',
+        label: RECOVERY.restore,
+        look: 'primary',
+        answer: 'restore',
+        initial: true,
+      };
+      const discard: DialogButton = {
+        testId: 'recovery-discard',
+        label: RECOVERY.discard,
+        look: 'danger',
+        answer: 'discard',
+        apart: isMac,
+      };
+      const when = recoveryWhen(request.savedAt, request.openedAt);
+      const [beforeWhen = '', afterWhen] = RECOVERY.body.split('{when}');
+      return {
+        testId: 'recovery-dialog',
+        title: RECOVERY.title,
+        body: (
+          <>
+            <p>
+              <WithName template={beforeWhen} name={shortDisplayName(request.name ?? UNTITLED)} />
+              <time dateTime={when.dateTime} data-testid="recovery-time">
+                {when.text}
+              </time>
+              {afterWhen}
+            </p>
+            <p>{RECOVERY.warning}</p>
+          </>
+        ),
+        buttons: isMac ? [discard, restore] : [restore, discard],
+        escape: 'restore',
       };
     }
     case 'error':

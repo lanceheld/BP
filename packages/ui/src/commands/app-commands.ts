@@ -307,7 +307,7 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
   const session = runtime.session.getState();
   const view = runtime.view.getState();
   return {
-    dialogOpen: runtime.dialogs.getState() !== null,
+    dialogOpen: runtime.dialogs.getState() !== null || runtime.recovery.blocking(),
     busy: session.busy !== null,
     canRevert: session.canRevert,
     canUndo: editor.canUndo,

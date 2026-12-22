@@ -37,7 +37,7 @@ afterEach(() => {
 
 const LANDING: FileHandle = Object.freeze({ name: 'Landing.bp' });
 
-function setup(os = 'windows', fs: Partial<PlatformFs> = {}) {
+async function setup(os = 'windows', fs: Partial<PlatformFs> = {}) {
   window.history.replaceState(null, '', `/?os=${os}`);
   let requestClose: () => Promise<void> = async () => {};
   const close = vi.fn<PlatformWindow['close']>(async () => {});
@@ -56,6 +56,7 @@ function setup(os = 'windows', fs: Partial<PlatformFs> = {}) {
       <App platform={platform} load={() => new Promise(() => {})} />
     </StrictMode>,
   );
+  await act(async () => {}); // the recovery check (ADR 0021 §6): until then the app takes no input
   // StrictMode makes two runtimes; the app keeps the one whose dialogs it renders.
   const open = () => {
     act(() => {
@@ -77,9 +78,9 @@ const dialog = () => screen.getByTestId('shortcuts-dialog') as HTMLDialogElement
 const row = (id: string) => screen.getByTestId(`shortcuts-row-${id}`);
 
 describe('help.shortcuts', () => {
-  it('is disabled while a file command runs, and while any dialog is open', () => {
+  it('is disabled while a file command runs, and while any dialog is open', async () => {
     window.history.replaceState(null, '', '/?os=windows');
-    setup('windows', { saveFile: () => new Promise(() => {}) });
+    await setup('windows', { saveFile: () => new Promise(() => {}) });
     const runtime = runtimes[0] as DocumentRuntime;
     const enabled = () => isEnabled('help.shortcuts', readCommandState(runtime));
     expect(enabled()).toBe(true);
@@ -90,16 +91,16 @@ describe('help.shortcuts', () => {
     expect(screen.queryByTestId('shortcuts-dialog')).toBeNull();
   });
 
-  it('opens one dialog however often it runs', () => {
-    const { open } = setup();
+  it('opens one dialog however often it runs', async () => {
+    const { open } = await setup();
     open();
     open();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(runtimes.map((runtime) => runCommand('help.shortcuts', runtime))).not.toContain(true);
   });
 
-  it('is disabled while another dialog is open', () => {
-    setup();
+  it('is disabled while another dialog is open', async () => {
+    await setup();
     const runtime = runtimes[0] as DocumentRuntime;
     act(() => runtime.dialogs.showError({ title: 'Title', message: 'Message.', workState: 'State.' }));
     expect(runCommand('help.shortcuts', runtime)).toBe(false);
@@ -107,8 +108,8 @@ describe('help.shortcuts', () => {
 });
 
 describe('the Keyboard Shortcuts window', () => {
-  it('is a dialog named by its title, with the focus on the scrolling list', () => {
-    const { open } = setup();
+  it('is a dialog named by its title, with the focus on the scrolling list', async () => {
+    const { open } = await setup();
     open();
 
     expect(screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })).toBe(dialog());
@@ -120,8 +121,8 @@ describe('the Keyboard Shortcuts window', () => {
     expect(screen.getByRole('button', { name: 'Close' }).dataset.testid).toBe('shortcuts-close');
   });
 
-  it('keeps Tab between the list and Close, in both directions', () => {
-    const { open } = setup();
+  it('keeps Tab between the list and Close, in both directions', async () => {
+    const { open } = await setup();
     open();
     const list = screen.getByTestId('shortcuts-list');
     const close = screen.getByTestId('shortcuts-close');
@@ -135,8 +136,8 @@ describe('the Keyboard Shortcuts window', () => {
     expect(document.activeElement).toBe(close);
   });
 
-  it('has a table per group, named by its heading, with Command and Shortcut columns', () => {
-    const { open } = setup();
+  it('has a table per group, named by its heading, with Command and Shortcut columns', async () => {
+    const { open } = await setup();
     open();
 
     const table = screen.getByRole('table', { name: 'Tools' });
@@ -151,8 +152,8 @@ describe('the Keyboard Shortcuts window', () => {
   it.each([
     ['windows', 'Ctrl+Shift+S', 'Control Shift S'],
     ['mac', '⇧⌘S', 'Command Shift S'],
-  ])('shows the keys on %s, and spells them out for a screen reader', (os, shown, spoken) => {
-    const { open } = setup(os);
+  ])('shows the keys on %s, and spells them out for a screen reader', async (os, shown, spoken) => {
+    const { open } = await setup(os);
     open();
 
     const cell = within(row('file.saveAs')).getByRole('cell');
@@ -163,8 +164,8 @@ describe('the Keyboard Shortcuts window', () => {
     expect(screen.queryByTestId('shortcuts-row-help.docs') === null).toBe(os === 'mac');
   });
 
-  it('marks planned rows only', () => {
-    const { open } = setup();
+  it('marks planned rows only', async () => {
+    const { open } = await setup();
     open();
     expect(row('object.group').textContent).toContain('Not yet available');
     expect(row('file.save').textContent).not.toContain('Not yet available');
@@ -175,8 +176,8 @@ describe('the Keyboard Shortcuts window', () => {
   it.each([
     ['Escape', escape],
     ['Close', () => act(() => void fireEvent.click(screen.getByTestId('shortcuts-close')))],
-  ])('is dismissed by %s, and the focus goes back', (_name, dismiss) => {
-    const { open } = setup();
+  ])('is dismissed by %s, and the focus goes back', async (_name, dismiss) => {
+    const { open } = await setup();
     const button = screen.getByTestId('app-menu-button');
     button.focus();
     open();
@@ -188,7 +189,7 @@ describe('the Keyboard Shortcuts window', () => {
   });
 
   it('a close request dismisses it and closes a clean window', async () => {
-    const { open, close, requestClose } = setup();
+    const { open, close, requestClose } = await setup();
     open();
 
     await requestClose();
@@ -198,7 +199,7 @@ describe('the Keyboard Shortcuts window', () => {
   });
 
   it('a close request with unsaved changes dismisses it, then asks', async () => {
-    const { open, edit, close, requestClose } = setup();
+    const { open, edit, close, requestClose } = await setup();
     edit();
     open();
 

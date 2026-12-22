@@ -12,5 +12,8 @@
   "dependencies": {
     "@bp/model": "workspace:*",
     "@tauri-apps/api": "2.13.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.9"
   }
 }

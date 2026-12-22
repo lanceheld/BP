@@ -38,6 +38,8 @@ export interface WorkspaceProps {
   view?: ViewStore;
   /** The zoom readout with its field and dropdown (the runtime's). Without it, the readout is inert. */
   zoomMenu?: ReactNode;
+  /** Takes no input: the recovery check at launch isn't done (ADR 0021 §6). */
+  inert?: boolean;
 }
 
 const PANEL_ICONS: Record<PanelId, IconId> = {
@@ -72,6 +74,7 @@ export function Workspace({
   leftPanel,
   view,
   zoomMenu,
+  inert,
 }: WorkspaceProps) {
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
@@ -149,7 +152,7 @@ export function Workspace({
   };
 
   return (
-    <div className="bp-workspace" data-testid="workspace" data-os={os}>
+    <div className="bp-workspace" data-testid="workspace" data-os={os} inert={inert}>
       <header role="banner" className="bp-app-bar" data-testid="app-bar">
         <div className="bp-app-bar-left">
           {menu}

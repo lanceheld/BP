@@ -17,15 +17,15 @@ packages/io       .bp read/write, import/export
 packages/platform abstraction over Tauri vs browser APIs (fs, menus, fonts, clipboard)
 ```
 
-| Package                    | Owns                                                                                                                                                                                          | May depend on                                                |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `model`                    | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions.                                                                                | nothing (no React, CanvasKit, DOM or platform code)          |
-| `commands`                 | Command definitions, command bus, the editor store (document + selection, Immer patches), undo/redo stack, dirty tracking ([ADR 0003](adr/0003-commands-undo-selection.md)).                  | `model`                                                      |
-| `render`                   | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths).                                                                                     | `model`                                                      |
-| `io`                       | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access.                                                                    | `model`                                                      |
-| `platform`                 | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus).                                                                  | `model` (types only)                                         |
-| `ui`                       | React chrome, tools, keymap and menu specs (layout and theme specs: `docs/ui/`); turns user input into commands and subscribes `render` and autosave (via `io` + `platform.fs`) to the store. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
-| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer.                                                                                                          | everything                                                   |
+| Package                    | Owns                                                                                                                                                                                                | May depend on                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `model`                    | Node types, document schema, ids, geometry helpers, schema version + migrations. Pure data and pure functions.                                                                                      | nothing (no React, CanvasKit, DOM or platform code)          |
+| `commands`                 | Command definitions, command bus, the editor store (document + selection, Immer patches), undo/redo stack, dirty tracking ([ADR 0003](adr/0003-commands-undo-selection.md)).                        | `model`                                                      |
+| `render`                   | Scene → CanvasKit draw calls, viewport, render loop, hit testing, resource caches (images, fonts, paths).                                                                                           | `model`                                                      |
+| `io`                       | `.bp` serialization, import/export (SVG, PNG, PDF, `.xd` …). Pure transforms over bytes and models; no direct file access.                                                                          | `model`                                                      |
+| `platform`                 | The **only** place that calls Tauri APIs or browser-specific APIs (File System Access, Local Font Access, clipboard, menus).                                                                        | `model` (types only)                                         |
+| `ui`                       | React chrome, tools, keymap and menu specs (layout and theme specs: `docs/ui/`); turns user input into commands and subscribes `render` and autosave (via `io` + `platform.recovery`) to the store. | `commands`, `render`, `model`, `io`, `platform` (interfaces) |
+| `apps/desktop`, `apps/web` | Composition roots: pick the platform implementation, mount `ui`, start the renderer.                                                                                                                | everything                                                   |
 
 Rules (enforced by lint import boundaries once #3/#4 land):
 
@@ -69,7 +69,7 @@ flowchart LR
   cmd -->|Immer produceWithPatches| store[(Zustand document store)]
   store -->|patches + inverse patches| undo[Undo stack]
   store -->|patches| dirty[Dirty flag]
-  store -->|debounced| autosave[Autosave via io + platform.fs]
+  store -->|debounced| autosave[Autosave via io + platform.recovery]
   store -->|changed node ids| render[Renderer invalidation<br/>packages/render]
   store --> panels[React panels re-render via selectors]
 ```
@@ -79,7 +79,7 @@ flowchart LR
 3. **Patches.** The store commits the new document and receives `patches` and `inversePatches`.
    - **Undo/redo:** the pair is pushed to the undo stack. Continuous gestures (dragging, typing in a field) coalesce into one undo entry by a transaction id. Undo applies the inverse patches; redo reapplies the forward ones.
    - **Dirty tracking:** the document is dirty when the undo pointer differs from the pointer at the last save. A save takes `editor.savePoint()` first and passes it to `markSaved(point)` when the write finishes, so edits made meanwhile stay dirty ([ADR 0014](adr/0014-web-fs-document-session.md)).
-   - **Autosave:** patches mark the document as needing a save; a debounced job serializes it with `io` and writes a recovery copy through `platform.fs`.
+   - **Autosave:** patches mark the document as needing a save; a debounced job in `ui` encodes it with `io` and writes a recovery copy through `platform.recovery` ([ADR 0021](adr/0021-autosave-recovery.md)).
 4. **Render invalidation.** The set of node ids touched by the patches is sent to the renderer, which marks their cached geometry/pictures and screen bounds dirty and schedules a frame.
 5. **Chrome.** React panels subscribe to the store with selectors and re-render only when their slice changes.
 
@@ -122,12 +122,12 @@ export interface Platform {
     readFile(handle: FileHandle): Promise<Uint8Array>;
     savesByDownload(handle: FileHandle | null): boolean; // saving there downloads a copy (null = Save As); for wording only (ADR 0015)
     recent(): Promise<FileHandle[]>; // added by #9
-    autosave: {
-      // added by #9
-      write(docId: string, data: Uint8Array): Promise<void>;
-      list(): Promise<string[]>;
-      read(docId: string): Promise<Uint8Array>;
-    };
+  };
+  // ADR 0021 (#9): one recovery copy per window, a whole `.bp` file. A no-op on desktop until 9b.
+  recovery: {
+    claim(): Promise<ClaimedRecovery | null>; // the newest copy no running window owns
+    write(copy: { bytes: Uint8Array; name: string | null; savedAt: number }): Promise<void>;
+    clear(): Promise<void>;
   };
   window: {
     // Final: ADR 0016. On the web both do nothing; `beforeunload` protects the tab.
@@ -152,14 +152,14 @@ export interface Platform {
 | Capability          | Tauri (desktop)                                                                          | Browser (web build)                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
-| Autosave / recovery | App data directory                                                                       | Origin private file system (OPFS), falling back to IndexedDB                                      |
+| Autosave / recovery | None yet (9b of #9; App data directory or IndexedDB)                                     | IndexedDB, one copy per tab owned through Web Locks (ADR 0021)                                    |
 | Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)   | `beforeunload`                                                                                    |
 | Menus               | macOS: native menu bar (ADR 0018). Windows, Linux: hamburger menu in the page            | Hamburger menu, rendered from the same spec (ADR 0017)                                            |
 | Canvas context menu | In-app panels on every OS, rendered from the same spec (ADR 0019)                        | The same                                                                                          |
 | Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                           |
 | Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                                       |
 
-**Document session.** New, Open, Save, Save As, Revert and Close live in `packages/ui/src/document/session.ts`, a headless module that joins the editor (`commands`), the codec (`io`) and `platform.fs` ([ADR 0014](adr/0014-web-fs-document-session.md)). It owns the file handle, the resource bytes and the unsaved-changes decision. Its prompts are DOM dialogs in `ui`, so `Platform` has no dialogs member; `window.confirm` doesn't work in the desktop webview.
+**Document session.** New, Open, Save, Save As, Revert, Close and Restore live in `packages/ui/src/document/session.ts`, a headless module that joins the editor (`commands`), the codec (`io`) and `platform.fs` ([ADR 0014](adr/0014-web-fs-document-session.md)). It owns the file handle, the resource bytes and the unsaved-changes decision. Its prompts are DOM dialogs in `ui`, so `Platform` has no dialogs member; `window.confirm` doesn't work in the desktop webview.
 
 `runtime.ts` next to it creates the editor, the session, the dialog controller, the left panel's store and the canvas's view store (pan, zoom and canvas size; [canvas-navigation.md](ui/canvas-navigation.md)) once per app, and runs the file commands (`file.new`, `file.open`, …) for shortcuts and, later, menus: it shows failures and reports finished downloads ([ADR 0015](adr/0015-document-ui-wiring.md)). `App` connects it to the window: the document name and edited marker, the tab title, the shortcuts and `beforeunload`. All of these read the session's `edited`, never the editor's `dirty`. `readCommandState` (ADR 0017 §2) reads all of them; `hasContent`, for Zoom to Fit, is its first field that reads the document, so it stops at the first visible top-level object to stay cheap on every drag move. On desktop, closing the window runs `file.close`, and `file.close` closes the window once the document is safe; Rust copies the tab title to the window ([ADR 0016](adr/0016-window-close.md)).
 

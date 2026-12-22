@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DESKTOP_PORT } from './ports';
+import { appReady } from './support/ready';
 
 // The macOS menu bar's side in the page (ADR 0018). A browser has no Rust side, so a stand-in for
 // `__TAURI_INTERNALS__` records what the page invokes, as in exit.spec.ts. Building a real menu is not tested here.
@@ -22,6 +23,7 @@ async function loadMac(page: Page, { rejectMenuSet = false } = {}): Promise<void
     Object.assign(window, { calls, __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 } });
   }, rejectMenuSet);
   await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
+  await appReady(page);
 }
 
 const calls = (page: Page, cmd: string) =>
@@ -44,6 +46,7 @@ test('the hamburger menu replaces the native bar when menu_set is rejected', asy
   await page.keyboard.press('Escape');
 
   await page.reload();
+  await appReady(page);
   await expect(page.getByTestId('app-menu-button')).toBeVisible();
   expect((await calls(page, 'menu_set')).length).toBeGreaterThan(0);
 });
