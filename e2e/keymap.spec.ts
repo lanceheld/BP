@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { artboard } from './support/doc';
 import { hooks, type KeyOutcome, type TestBinding } from './support/hooks';
-import { pressKeys, type Keys } from './support/keys';
-import { open, pageErrors } from './support/page';
+import { pressKeys, pressNumpad, type Keys, type NumpadKeys } from './support/keys';
+import { idle, open, pageErrors } from './support/page';
 
 // The keymap in the web build (issue #12, slice 12a; ADR 0020 "Tests" and "As built"). Every binding the page's OS has,
 // read from `__bpTest.keymap.bindings()`, is pressed with the real keyboard and checked in `__bpTest.keymap.log()`,
@@ -351,6 +351,355 @@ for (const os of OSES) {
         expect(pageErrors.get(page) ?? []).toEqual([]);
       });
     }
+  });
+}
+
+// #12 slice 12c (ADR 0020 "Slice 12c" and "As built"; docs/ui/app-menu.md sections 5 and 9, canvas-navigation.md
+// section 2): the keys that are pressed while a menu or dialog is open, and the numeric keypad.
+
+type Marked = { __bpEvents?: KeyboardEvent[]; __bpSamePage?: true };
+
+/** A zoom that none of the zoom keys would leave unchanged. */
+const START = { zoom: 1.5, panX: 0, panY: 0 };
+
+/**
+ * `setup`, plus one artboard (so there is something to fit, select and lose), a zoom no key would keep, and a record of
+ * every keydown from here on. The record holds the events themselves, so `defaultPrevented` is read after the whole
+ * dispatch, also for a key that a menu stopped from bubbling.
+ */
+async function setup12c(page: Page, os: Os): Promise<void> {
+  await setup(page, os);
+  await page.evaluate(
+    (node) => {
+      const doc = window.__bpTest!.document;
+      const pageId = (JSON.parse(doc.json()) as { pages: { id: string }[] }).pages[0]!.id;
+      doc.dispatch('node.insert', { parentId: pageId, node });
+      doc.setSelection([]);
+    },
+    artboard('board', 100, 100, 400, 300, [], { name: 'Board' }),
+  );
+  await expect.poll(() => hooks(page, (h) => h.document.view().width)).toBeGreaterThan(0);
+  await page.evaluate((view) => window.__bpTest!.setViewport(view), START);
+  await idle(page);
+  await page.evaluate(() => {
+    const w = window as unknown as Marked;
+    w.__bpEvents = [];
+    w.__bpSamePage = true; // gone after a reload
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (!['Shift', 'Control', 'Alt', 'Meta', 'OS'].includes(event.key)) {
+          w.__bpEvents!.push(event);
+        }
+      },
+      { capture: true },
+    );
+  });
+}
+
+const prevented = (page: Page) =>
+  page.evaluate(() => (window as unknown as Marked).__bpEvents!.map((event) => event.defaultPrevented));
+
+/** Empties the dispatch log and the keydown record. */
+const clearKeys = (page: Page) =>
+  page.evaluate(() => {
+    window.__bpTest?.keymap.clear();
+    (window as unknown as Marked).__bpEvents = [];
+  });
+
+const zoomState = (page: Page) =>
+  page.evaluate(() => ({
+    canvas: window.__bpTest!.viewport(),
+    readout: (document.querySelector('[data-testid="zoom-readout-input"]') as HTMLInputElement).value,
+    // The browser's own page zoom: unchanged by keys the page prevented.
+    ratio: window.devicePixelRatio,
+    scale: window.visualViewport?.scale ?? null,
+    samePage: (window as unknown as Marked).__bpSamePage === true,
+  }));
+
+interface Surface {
+  readonly name: string;
+  open(page: Page, os: Os): Promise<void>;
+  /** The element that is there while it is open. */
+  readonly testId: string;
+  readonly dialog?: true;
+}
+
+const SURFACES: readonly Surface[] = [
+  {
+    name: 'the hamburger',
+    testId: 'app-menu-panel-root',
+    open: async (page) => page.getByTestId('app-menu-button').click(),
+  },
+  {
+    name: 'the canvas context menu',
+    testId: 'context-menu-panel-root',
+    open: async (page) => {
+      await idle(page);
+      await page.getByTestId('canvas').click({ button: 'right', position: { x: 5, y: 5 } });
+    },
+  },
+  {
+    name: 'the zoom dropdown',
+    testId: 'zoom-menu-panel',
+    open: async (page) => page.getByTestId('zoom-menu-button').click(),
+  },
+  {
+    name: 'the unsaved-changes dialog',
+    testId: 'unsaved-dialog',
+    dialog: true,
+    // New on an edited document asks first.
+    open: async (page, os) => pressKeys(page, 'Mod+N', os),
+  },
+];
+
+async function openSurface(page: Page, surface: Surface, os: Os): Promise<void> {
+  await surface.open(page, os);
+  await expect(page.getByTestId(surface.testId)).toBeVisible();
+  if (surface.dialog) {
+    await expect(page.getByTestId('unsaved-save')).toBeFocused();
+    await expect.poll(() => busy(page)).not.toBeNull(); // New is waiting for the answer
+  }
+  await clearKeys(page);
+}
+
+/** Bound keys that must be swallowed under a menu or dialog, with the command each names. */
+const blockedKeys = (os: Os): readonly (readonly [Keys, string])[] => [
+  ['Mod+R', 'object.repeatGrid.make'], // the browser's reload
+  ['Mod+0', 'view.zoomFit'],
+  ['Mod+Equal', 'view.zoomIn'],
+  ['Mod+Minus', 'view.zoomOut'],
+  ['Mod+1', 'view.zoom100'],
+  ['Mod+D', 'edit.duplicate'],
+  ['Mod+Y', 'view.panel.layers'],
+  ['Mod+Z', 'edit.undo'],
+  ['Delete', 'edit.delete'],
+  ['Backspace', 'edit.delete'],
+  ...(os === 'windows' ? ([['F1', 'help.docs']] as const) : []),
+];
+
+/** Keypad keys under a menu or dialog. `Control+NumpadAdd` is Ctrl+Equal on a Mac, which is unbound, so `Mod+` there. */
+const blockedNumpad = (os: Os): readonly (readonly [NumpadKeys, Keys, string])[] => [
+  ['Mod+Numpad0', 'Mod+0', 'view.zoomFit'],
+  ['Mod+Numpad1', 'Mod+1', 'view.zoom100'],
+  [os === 'mac' ? 'Mod+NumpadAdd' : 'Control+NumpadAdd', 'Mod+Equal', 'view.zoomIn'],
+];
+
+for (const os of OSES) {
+  test.describe(`slice 12c on ${os}`, () => {
+    test.afterEach(({ page }) => {
+      expect(pageErrors.get(page) ?? []).toEqual([]);
+    });
+
+    for (const surface of SURFACES) {
+      test(`with ${surface.name} open, bound keys are blocked and the page isn't reloaded or zoomed`, async ({
+        page,
+      }) => {
+        await setup12c(page, os);
+        const before = await zoomState(page);
+        const json = await hooks(page, (h) => h.document.json());
+        await openSurface(page, surface, os);
+        const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+
+        const check = async (keys: Keys, id: string, press: () => Promise<void>) => {
+          await clearKeys(page);
+          await press();
+          await expect.poll(() => log(page), { message: keys }).toEqual([{ id, keys, outcome: 'blocked' }]);
+          expect(await prevented(page), `${keys}: the browser's default is prevented`).toEqual([true]);
+          expect(await zoomState(page), `${keys}: nothing zoomed or reloaded`).toEqual(before);
+          await expect(page.getByTestId(surface.testId)).toBeVisible();
+        };
+        for (const [keys, id] of blockedKeys(os)) {
+          await check(keys, id, () => pressKeys(page, keys, os));
+        }
+        for (const [pressed, keys, id] of blockedNumpad(os)) {
+          await check(keys, id, () => pressNumpad(page, pressed, os));
+        }
+        expect(await hooks(page, (h) => h.document.json()), 'the document is untouched').toBe(json);
+        expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(focused);
+
+        // A held key is logged once, and every repeat is prevented too.
+        await clearKeys(page);
+        await page.keyboard.down(os === 'mac' ? 'Meta' : 'Control');
+        await page.keyboard.down('KeyR');
+        await page.keyboard.down('KeyR');
+        await page.keyboard.up('KeyR');
+        await page.keyboard.up(os === 'mac' ? 'Meta' : 'Control');
+        await expect.poll(() => prevented(page)).toEqual([true, true]);
+        expect(await log(page)).toEqual([{ id: 'object.repeatGrid.make', keys: 'Mod+R', outcome: 'blocked' }]);
+
+        // Cut, Copy and Paste are passed through: neither prevented nor logged under a menu or dialog (ADR 0020).
+        await clearKeys(page);
+        for (const keys of ['Mod+X', 'Mod+C', 'Mod+V'] as const) {
+          await pressKeys(page, keys, os);
+        }
+        expect(await prevented(page), 'the clipboard keys are left to the browser').toEqual([false, false, false]);
+        expect(await log(page)).toEqual([]);
+
+        // A file key is prevented; under a menu it isn't run or logged (under a dialog `runCommand` refuses it).
+        await clearKeys(page);
+        await pressKeys(page, 'Mod+S', os);
+        await expect.poll(() => prevented(page)).toEqual([true]);
+        expect(await log(page)).toEqual(
+          surface.dialog ? [{ id: 'file.save', keys: 'Mod+S', outcome: 'disabled' }] : [],
+        );
+        expect(await pickerCalls(page)).toEqual([]);
+
+        // A tool letter is a menu key: nothing is logged, and a dialog leaves it to the browser.
+        await clearKeys(page);
+        for (const keys of Object.values(TOOL_KEYS)) {
+          await pressKeys(page, keys, os);
+        }
+        expect(await log(page)).toEqual([]);
+        if (surface.dialog) {
+          expect(await prevented(page)).toEqual(Object.keys(TOOL_KEYS).map(() => false));
+        }
+        await expect(page.getByTestId(surface.testId)).toBeVisible();
+
+        // A text field inside the menu or dialog keeps its own keys.
+        await page.getByTestId(surface.testId).evaluate((host) => {
+          const field = document.createElement('input');
+          field.dataset.testid = 'keymap-field';
+          host.append(field);
+          field.focus();
+        });
+        await expect(page.getByTestId('keymap-field')).toBeFocused();
+        await clearKeys(page);
+        for (const keys of ['Mod+R', 'Mod+0', 'Mod+Equal', 'Delete', 'Backspace'] as const) {
+          await pressKeys(page, keys, os);
+        }
+        await pressNumpad(page, 'Mod+Numpad1', os);
+        expect(await log(page), 'nothing is logged from a text field').toEqual([]);
+        expect(await prevented(page)).toEqual([false, false, false, false, false, false]);
+      });
+    }
+
+    for (const surface of SURFACES.filter((s) => !s.dialog)) {
+      test(`Escape still closes ${surface.name} after a blocked key`, async ({ page }) => {
+        await setup12c(page, os);
+        await openSurface(page, surface, os);
+        await pressKeys(page, 'Mod+R', os);
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId(surface.testId)).toHaveCount(0);
+      });
+    }
+
+    test('the menus still navigate and run rows from the keyboard', async ({ page }) => {
+      await setup12c(page, os);
+      // The hamburger: typeahead `V` (a tool key) moves to View.
+      await page.getByTestId('app-menu-button').click();
+      await expect(page.getByTestId('app-menu-panel-root')).toBeVisible();
+      await page.keyboard.press('v');
+      await expect(page.getByTestId('app-menu-item-view')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('app-menu-panel-root')).toHaveCount(0);
+
+      // The zoom dropdown: ArrowDown and Enter run Zoom Out.
+      await page.getByTestId('zoom-menu-button').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('zoom-menu-item-view.zoomIn')).toBeFocused();
+      await pressKeys(page, 'Mod+0', os);
+      await page.keyboard.press('ArrowDown');
+      await expect(page.getByTestId('zoom-menu-item-view.zoomOut')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('zoom-menu-panel')).toHaveCount(0);
+      await expect.poll(() => hooks(page, (h) => h.viewport().zoom)).toBeLessThan(START.zoom);
+
+      // The context menu of the artboard: Enter runs the focused Delete row.
+      await page.evaluate(() => window.__bpTest!.setViewport({ zoom: 1, panX: 0, panY: 0 }));
+      await page.evaluate(() => window.__bpTest!.document.setSelection(['board']));
+      await idle(page);
+      await page.getByTestId('canvas-area').focus();
+      await page.keyboard.press('Shift+F10');
+      await expect(page.getByTestId('context-menu-panel-root')).toBeVisible();
+      await pressKeys(page, 'Delete', os);
+      expect(await nodeIds(page), 'the Delete key is blocked').toContain('board');
+      await page.getByTestId('context-menu-item-edit.delete').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('context-menu-panel-root')).toHaveCount(0);
+      await expect.poll(() => nodeIds(page)).not.toContain('board');
+    });
+
+    test('the unsaved-changes dialog still answers to Tab, Enter, Space and Escape', async ({ page }) => {
+      await setup12c(page, os);
+      const dialog = page.getByTestId('unsaved-dialog');
+      const surface = SURFACES.find((s) => s.dialog)!;
+
+      await openSurface(page, surface, os);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      expect(await nodeIds(page)).toContain('board');
+
+      // Space on Cancel. The Tab order is the visual one: Cancel is before Save on a Mac, last on Windows.
+      await openSurface(page, surface, os);
+      await page.keyboard.press(os === 'mac' ? 'Shift+Tab' : 'Tab');
+      if (os === 'windows') {
+        await page.keyboard.press('Tab');
+      }
+      await expect(page.getByTestId('unsaved-cancel')).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(dialog).toHaveCount(0);
+      expect(await nodeIds(page)).toContain('board');
+
+      // Mod+Enter is a bound chord (Preview), so it no longer presses the focused button; Enter does.
+      await openSurface(page, surface, os);
+      await page.getByTestId('unsaved-discard').focus();
+      await pressKeys(page, 'Mod+Enter', os);
+      await expect.poll(() => log(page)).toEqual([{ id: 'window.preview', keys: 'Mod+Enter', outcome: 'blocked' }]);
+      await expect(dialog).toBeVisible();
+      expect(await nodeIds(page)).toContain('board');
+      await page.keyboard.press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await expect.poll(() => nodeIds(page)).not.toContain('board');
+    });
+
+    test('Mod and a keypad digit, plus or minus zoom like the main row', async ({ page }) => {
+      await setup12c(page, os);
+      await page.evaluate(() => window.__bpTest!.document.setSelection(['board']));
+      const view = () => hooks(page, (h) => h.viewport());
+      const from = async (press: () => Promise<void>, id: string, keys: Keys) => {
+        await page.evaluate((v) => window.__bpTest!.setViewport(v), START);
+        await idle(page);
+        await clearKeys(page);
+        await press();
+        await expect.poll(() => log(page)).toEqual([{ id, keys, outcome: 'ran' }]);
+        await expect.poll(async () => (await view()).zoom).not.toBe(START.zoom);
+        expect(await prevented(page)).toEqual([true]);
+        const { canvas, readout } = await zoomState(page);
+        return { canvas, readout };
+      };
+      for (const [digit, id] of [
+        ['0', 'view.zoomFit'],
+        ['1', 'view.zoom100'],
+        ['2', 'view.zoom200'],
+        ['3', 'view.zoomSelection'],
+      ] as const) {
+        const keys = `Mod+${digit}` as Keys;
+        const keypad = await from(() => pressNumpad(page, `Mod+Numpad${Number(digit)}`, os), id, keys);
+        const mainRow = await from(() => pressKeys(page, keys, os), id, keys);
+        expect(keypad, `Mod+Numpad${digit} is Mod+${digit}`).toEqual(mainRow);
+      }
+      const add: NumpadKeys = os === 'mac' ? 'Mod+NumpadAdd' : 'Control+NumpadAdd';
+      const subtract: NumpadKeys = os === 'mac' ? 'Mod+NumpadSubtract' : 'Control+NumpadSubtract';
+      const zoomedIn = await from(() => pressNumpad(page, add, os), 'view.zoomIn', 'Mod+Equal');
+      expect(zoomedIn.canvas.zoom).toBe(2);
+      expect(zoomedIn.readout).toBe('200%');
+      const zoomedOut = await from(() => pressNumpad(page, subtract, os), 'view.zoomOut', 'Mod+Minus');
+      expect(zoomedOut.canvas.zoom).toBe(1);
+      expect(zoomedOut.readout).toBe('100%');
+    });
+
+    test('Alt and a keypad digit, and a keypad digit with NumLock off, do nothing', async ({ page }) => {
+      await setup12c(page, os);
+      const before = await zoomState(page);
+      await pressNumpad(page, 'Alt+Numpad1', os);
+      // The real keyboard types a keypad digit as with NumLock off: Numpad0 is Insert, Numpad1 is End.
+      await page.keyboard.press(os === 'mac' ? 'Meta+Numpad0' : 'Control+Numpad0');
+      await page.keyboard.press(os === 'mac' ? 'Meta+Numpad1' : 'Control+Numpad1');
+      await expect.poll(() => prevented(page)).toEqual([false, false, false]);
+      expect(await log(page)).toEqual([]);
+      expect(await zoomState(page)).toEqual(before);
+    });
   });
 }
 
