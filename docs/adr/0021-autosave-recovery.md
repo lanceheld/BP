@@ -62,6 +62,8 @@ export interface PlatformRecovery {
 // Platform gains: readonly recovery: PlatformRecovery;
 ```
 
+The session state also gains `fileName: string | null` (§5): `name` without the `'Untitled'` fallback, which is what a copy records.
+
 - **A top-level member, not `fs.autosave`** as ARCHITECTURE.md sketched: it has no handles, no dialogs and its own life cycle. ARCHITECTURE.md's sketch and its capability table are updated in this PR (the table said OPFS with an IndexedDB fallback; §3 explains why only IndexedDB).
 - **Failures** reject with `PlatformFsError` (existing codes: `no_space` for quota, `too_large`, `io` for the rest, `unsupported` where IndexedDB or Web Locks are missing). Nothing here is ever a dialog (§7).
 - **Desktop in 9a:** `createTauriRecovery()` returns `claim: async () => null` and `write`/`clear` that resolve doing nothing. Nothing on desktop changes behavior, and no Rust, command or capability is added.
@@ -72,7 +74,7 @@ export interface PlatformRecovery {
 
 **One copy per tab, owned through Web Locks.** IndexedDB is shared by every tab of the origin, so a single slot would let tab B offer, overwrite or delete tab A's live copy. Each page load picks `id = crypto.randomUUID()` and holds the lock `bp-recovery/<id>` for its whole life (`navigator.locks.request(name, () => never-settling promise)`). The browser releases it when the page goes, including a crash or reload. So a copy is **orphaned** exactly when no lock with its name is held.
 
-`claim()`: take this page's own lock; read `meta`; drop entries whose lock `navigator.locks.query()` reports as held; for the rest, newest `savedAt` first, `request(name, { ifAvailable: true })`. The first one granted is claimed (two tabs opening at once can't both claim it). Then read its bytes and validate the record: `v === 1`, `bytes` a `Uint8Array` with `length === byteLength ≤ MAX_FILE_BYTES`, `name` null or a string of at most 255 UTF-16 units, `savedAt` a finite number. A record that fails is deleted and the next candidate tried. `adopt()` makes the claimed id this page's id (its own fresh lock is released); `release()` releases the claimed lock and leaves the copy.
+`claim()`: take this page's own lock; read `meta`; drop entries whose lock `navigator.locks.query()` reports as held; for the rest, newest `savedAt` first, `request(name, { ifAvailable: true })`. The first one granted is claimed (two tabs opening at once can't both claim it). Then validate the record, reading its bytes only after the `meta` entry has passed (so an oversized value behind a bad length is never loaded): `v === 1`, `bytes` a `Uint8Array` with `length === byteLength ≤ MAX_FILE_BYTES`, `name` null or a string of at most 255 UTF-16 units, `savedAt` a finite number. A record that fails is deleted and the next candidate tried. `adopt()` makes the claimed id this page's id (its own fresh lock is released); `release()` releases the claimed lock and leaves the copy.
 
 _(ran)_ in Chromium: a lock held by a page is free again on the page after `reload()` (5 of 5 tries, no wait needed), and a second tab of the same context is refused with `ifAvailable`. Firefox and WebKit: _(unchecked)_; Web Locks exist from Chrome 69, Firefox 96 and Safari 15.4 _(read: MDN)_, below the fallback minimums of ADR 0014 §5.
 
@@ -101,7 +103,7 @@ interface DocumentSession {
 ```
 
 - `run('restore', …)`: `approve('open')` (the workspace is inert during the check, §6, so this normally doesn't prompt; it is the backstop that never drops edits), then `install(file.document, null, file.resources)` and set `restoredName = name`.
-- **Restored as "no handle, name kept".** `state.name = handle?.name ?? restoredName ?? 'Untitled'`; `canRevert` is false (no handle); Save is Save As with `suggestedName = restoredName ?? 'Untitled.bp'`. This is the "if not" branch of recovery-prompt.md §4, which 9a always takes.
+- **Restored as "no handle, name kept".** `state.fileName = handle?.name ?? restoredName ?? null` and `state.name = state.fileName ?? 'Untitled'`; `canRevert` is false (no handle); Save is Save As with `suggestedName = restoredName ?? 'Untitled.bp'`. This is the "if not" branch of recovery-prompt.md §4, which 9a always takes.
 - **A `restored` flag counts as edited**, like `saveAsFailed`: the editor is clean after `reset()`, but the work exists nowhere else. It and `restoredName` are cleared by a successful save and by any other install (New, Open, Close, Revert).
 - **Why not re-attach the original handle:** handles are opaque objects tied to an adapter's `WeakMap` (ADR 0013 §1); persisting one needs a new adapter API, works only for File System Access handles in Chromium (not fallback downloads, not Tauri grant ids, which die with the process), and writing to it needs a new permission prompt with a user activation. Saving silently over a file that may have changed since the crash is also the wrong default. 9c persists handles for Open Recent and can then offer it here.
 
@@ -112,10 +114,12 @@ interface DocumentSession {
 ```
 phase = 'checking'                 // DocumentApp renders the workspace `inert` (recovery-prompt.md §1: no edits)
 claimed = await recovery.claim()   // rejects: log code + detail, phase = 'ready', scheduler starts, nothing shown
+                                   // not settled in 3 s: log code 'timeout', likewise; a later claim is release()d
 if claimed:
   file = await codec.read(claimed.copy.bytes)
     newer_version     -> claimed.release(); show nothing
     other BpFormatError -> await claimed.remove(); showMessage(RECOVERY.unreadable)
+    anything else     -> claimed.release(); show nothing (our bug, not damage: never delete the only copy)
   else answer = await dialogs.recover({ name: claimed.copy.name, savedAt: claimed.copy.savedAt })
     'restore' -> claimed.adopt(); session.restore(file, claimed.copy.name); view.reset()
                  (restore not 'done' -> the copy stays adopted; the scheduler keeps it while edited)
@@ -126,9 +130,11 @@ phase = 'ready'; scheduler.start()
 - **Decode before prompting,** so a damaged copy never gets a Restore button that then fails (recovery-prompt.md §5).
 - **The scheduler starts only after the decision.** Before that, the blank document's first snapshot or a `clear()` could replace or delete the copy being offered.
 - **Esc and an `onDismiss` restore** (recovery-prompt.md §3): the controller maps every answer but `'discard'` to `'restore'`.
-- **Close while the prompt shows** (ADR 0016 §3): `closeRequested()` calls `platform.window.close()` at once when the open dialog is `'recover'`. The claimed copy isn't adopted, so it is offered again next launch. Web: the document is clean, so `beforeunload` doesn't ask and the lock is released with the page.
+- **Check timeout** (`RECOVERY_CHECK_TIMEOUT_MS = 3000`): an IndexedDB `open` or a lock request may never settle, which would leave the workspace inert for good. After the timeout the app is ready and the scheduler starts, with no prompt. A claim that resolves later is released at once, so the copy is offered at the next launch.
+- **While the check runs** (and its prompt shows), shortcuts, commands and in-app menus are disabled along with the `inert` workspace. The macOS menu bar is not greyed out, so that it doesn't flicker at every launch; its commands are refused.
+- **Close while checking or prompting** (ADR 0016 §3): `closeRequested()` calls `platform.window.close()` at once when the open dialog is `'recover'`, or during the check before any dialog. No copy has been adopted, so it is offered again next launch. Web: the document is clean, so `beforeunload` doesn't ask and the lock is released with the page.
 
-**Scheduler** (`createRecoveryScheduler({ editor, session, recovery, codec, now? })`, uses global `setTimeout`, so `vi.useFakeTimers()` drives it):
+**Scheduler** (`createRecoveryScheduler({ editor, session, recovery, codec, now?, clock?, onFailure? })`, uses global `setTimeout`, so `vi.useFakeTimers()` drives it). `onFailure` is called for the first failed write only; the runtime shows the toast there. `clock` (default `performance.now`) times each encode:
 
 | Constant                   | Value  | Meaning                                                                              |
 | -------------------------- | ------ | ------------------------------------------------------------------------------------ |
@@ -137,16 +143,26 @@ phase = 'ready'; scheduler.start()
 | `RECOVERY_RETRY_MS`        | 10,000 | after a failed write, wait this long before trying again (no retry per edit)         |
 | `RECOVERY_IDLE_TIMEOUT_MS` | 1,000  | `requestIdleCallback` timeout once a write is due (plain timeout where it's missing) |
 
+**Cost rule.** Each snapshot encodes on the UI thread (until #81), so the scheduler times every `codec.write` and keeps the last cost. At `RECOVERY_HEAVY_MS = 50` or less, and before the first write, the constants above apply. Over it:
+
+| Wait                | Value                          | At 400 ms |
+| ------------------- | ------------------------------ | --------- |
+| debounce            | `clamp(20 × cost, 2, 30)` s    | 8 s       |
+| max wait            | `clamp(100 × cost, 10, 120)` s | 40 s      |
+| retry after failure | at least the max wait          | 40 s      |
+
+Continuous editing then spends about 1% of the main thread on copies, and the long task falls after a pause. `flush()` ignores the waits.
+
 - **Write only when edited and changed:** on each editor or session change, if `session.edited` and the save-point document or `name` differs from the last written, arm the debounce/max-wait timers. When due: if a gesture is open, wait for it to end (a drag is never interrupted by a zip; the max wait doesn't override this); then in idle time `savePoint()`, `codec.write`, `recovery.write`. Documents are frozen, so "differs" is an identity check.
 - **One write at a time.** Changes during a write re-arm the timers after it settles.
 - **Clear when not edited:** when `session.edited` turns false (a save succeeded, Don't save, New, Open, Close, Revert), cancel the timers and `recovery.clear()`, after any write in flight settles, so a slow write can't resurrect a cleared copy. Edits made during a save keep `edited` true, so the copy stays.
 - **Flush, best effort:** on `visibilitychange` to hidden, on `pagehide`, and from the existing `beforeunload` listener when it warns, call `scheduler.flush()` without awaiting it. While the browser's box is showing the write usually completes _(unchecked)_; nothing depends on it.
-- **`beforeunload` stays exactly as ADR 0015 §6.** A copy can be 10 s old, so it doesn't make leaving safe. The desktop close guard is unchanged.
+- **`beforeunload` stays exactly as ADR 0015 §6.** A copy can be 10 s old or more, so it doesn't make leaving safe. The desktop close guard is unchanged.
 - **Test hook** (e2e builds): `__bpTest.document.recovery(): { phase: 'checking' | 'ready'; writes: number; lastError: string | null }`, so a spec waits for a write instead of sleeping.
 
 ### 7. Errors never block editing
 
-- A failed `codec.write` (`too_large`) or `recovery.write` (`no_space`, `io`, `unsupported`): `console.warn('Blank Page: recovery copy failed.', { code, detail })` once per code, `lastError` set, retry after `RECOVERY_RETRY_MS`. On the **first** failure of a page's life, one toast through `runtime.showMessage`: proposed string `RECOVERY.writeFailed` = `Blank Page can’t make recovery copies right now. Save your work to keep it.` (UI/UX and Writer add it to recovery-prompt.md in this PR). Never a dialog; nothing awaits the scheduler.
+- A failed `codec.write` (`too_large`) or `recovery.write` (`no_space`, `io`, `unsupported`): `console.warn('Blank Page: recovery copy failed.', { code, detail })` once per code, `lastError` set, retry after `RECOVERY_RETRY_MS`. On the **first** failure of a page's life, one toast through `runtime.showMessage`: `RECOVERY.writeFailed` (wording in [recovery-prompt.md](../ui/recovery-prompt.md) section 7). Never a dialog; nothing awaits the scheduler.
 - A failed `clear()`: warn and forget; the stale copy is harmless (a later launch offers it, the user discards it).
 - Never log document content or an error's `cause` (#81).
 
@@ -167,9 +183,9 @@ Options, decided in 9b: (a) reuse `createWebRecovery` inside the webview, whose 
 
 ## Tests (#62)
 
-**Unit (Vitest), "snapshot scheduling (fake timers)":** no write while clean; one write 2 s after an edit; continuous edits every 500 ms give a write at 10 s; a gesture open at the due time delays the write until it ends; the written bytes are the save point (an open gesture excluded) and `readBp` gives an equal document and resources; an unchanged document isn't written twice; a change during a write writes again after it; save, Don't save, New, Open, Close and Revert clear, and a write in flight when the save finishes doesn't leave a copy; an edit during a save keeps the copy; a failing write retries after 10 s, not per edit, warns once per code, shows one toast per page life and never rejects; `flush()` writes at once when due.
+**Unit (Vitest), "snapshot scheduling (fake timers)":** no write while clean; one write 2 s after an edit; continuous edits every 500 ms give a write at 10 s; a gesture open at the due time delays the write until it ends; the written bytes are the save point (an open gesture excluded) and `readBp` gives an equal document and resources; an unchanged document isn't written twice; a change during a write writes again after it; save, Don't save, New, Open, Close and Revert clear, and a write in flight when the save finishes doesn't leave a copy; an edit during a save keeps the copy; a failing write retries after 10 s, not per edit, warns once per code, shows one toast per page life and never rejects; `flush()` writes at once when due; the cost rule of §6 (8 s of quiet and a 40 s max wait after a 400 ms encode, the 2 s and 10 s constants again once it drops, retry no sooner than the max wait).
 
-**Unit, "recovery detection":** runtime with the in-memory store: no copy shows nothing; a copy shows `recover` with name and time; Restore installs it with the name, edited, no handle, `canRevert` false, Save calling Save As with the name suggested, view reset; Discard removes it; Esc restores; a damaged copy is removed with the toast and no dialog; `newer_version` is released, not removed, nothing shown; `claim()` rejecting shows nothing and deletes nothing; nothing is written or cleared before the decision; `start()` twice claims once; `createDocumentRuntime` alone never touches the store; `closeRequested` with the prompt open closes the window and keeps the copy. Session: `restore` while edited prompts; the `restored` flag counts as edited and is cleared by a save and each install. Web adapter (`fake-indexeddb`, fake locks): write, claim from another "page", own copy never claimed, held lock skipped, two claimers get one copy, adopt then clear deletes, release keeps, invalid records deleted and skipped, `too_large`, `QuotaExceededError` → `no_space`. Tauri: `claim()` is null and `write` does nothing.
+**Unit, "recovery detection":** runtime with the in-memory store: no copy shows nothing; a copy shows `recover` with name and time; Restore installs it with the name, edited, no handle, `canRevert` false, Save calling Save As with the name suggested, view reset; Discard removes it; Esc restores; a damaged copy is removed with the toast and no dialog; `newer_version` is released, not removed, nothing shown; `claim()` rejecting shows nothing and deletes nothing; nothing is written or cleared before the decision; `start()` twice claims once; a `claim()` that never settles is given up after 3 s, and one that resolves later is released, not adopted or removed; `createDocumentRuntime` alone never touches the store; `closeRequested` with the prompt open closes the window and keeps the copy. Session: `restore` while edited prompts; the `restored` flag counts as edited and is cleared by a save and each install. Web adapter (`fake-indexeddb`, fake locks): write, claim from another "page", own copy never claimed, held lock skipped, two claimers get one copy, adopt then clear deletes, release keeps, invalid records deleted and skipped, `too_large`, `QuotaExceededError` → `no_space`. Tauri: `claim()` is null and `write` does nothing.
 
 **E2E (Playwright, web build), "edit, reload without saving → restore prompt → content restored"** (`e2e/recovery.spec.ts`; Chromium, Firefox and WebKit, since IndexedDB and Web Locks are in all three; a browser that fails is skipped with a linked issue, not silently):
 
@@ -181,9 +197,9 @@ Options, decided in 9b: (a) reuse `createWebRecovery` inside the webview, whose 
 
 ## Consequences and risks
 
-- **Main-thread cost until #81.** Each snapshot runs `writeBp` on the UI thread. The PR reports the time of one snapshot of #55's 20k-layer fixture in Chromium. If it is over 50 ms, raise `RECOVERY_DEBOUNCE_MS` for large documents or add the verified-id `WeakMap` of ADR 0012 §4 in `io` before merging; if over 200 ms, split the PR and land #81's worker first.
+- **Main-thread cost until #81.** Each snapshot runs `writeBp` on the UI thread, as Save does. Measured on #55's fixture (20,000 nodes, 100 images of 1 KiB; 9.3 MB of JSON; production build, headless Chromium, 2-core container): `writeBp` median 325 to 363 ms, longest main-thread task 400 to 436 ms, `serialize` alone about 155 ms, the IndexedDB write about 3 ms. The first draft of this ADR held the slice for a worker over 200 ms. It doesn't: the cost rule of §6 limits how often the pause happens, and a codec worker (its bundling and the cost of posting the document) is its own design under #55 and #81. When it lands, the scheduler calls it through the same `codec.write`, and the rule stays as a safety net.
 - **Desktop has no recovery until 9b,** and ADR 0016 §4 relies on autosave for the quit paths that don't ask. 9b must land before the first macOS or Windows build for users.
-- **A copy can be up to ~10 s old** (more during a long drag or after write failures). Storage can be evicted under disk pressure.
+- **A copy can be up to ~10 s old**, up to 120 s for a very large document (§6), and more during a long drag or after write failures. Storage can be evicted under disk pressure.
 - **Lock behavior was run only in Chromium.** If Firefox or WebKit release a reloaded page's lock late, the reload wouldn't see its own copy; the E2E covers it, and a short retry (`request` with a 500 ms `signal` instead of `ifAvailable`) is the fallback.
 - **Leaving with "Leave" in the browser's box keeps the copy,** so the next launch offers it. That is intended: the box doesn't say the work is gone for good.
 - **Restore doesn't re-attach the file** until 9c, so a restored document of a saved file needs Save As once. UI/UX's spec already allows this.

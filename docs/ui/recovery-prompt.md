@@ -6,7 +6,8 @@ XD offers to recover documents after a crash. We have no XD reference captures, 
 
 ## 1. When it appears
 
-- At launch (desktop start, web load or reload), when a recovery copy holds unsaved work that no running window or tab owns. This covers a crash, a forced quit and a reload that dropped unsaved changes.
+- At launch (web load or reload), when a recovery copy holds unsaved work that no running window or tab owns. This covers a crash, a forced quit and a reload that dropped unsaved changes.
+- **Slice 9a is web only.** The desktop app keeps no copies yet, so nothing here happens on desktop (start, quit or forced quit, including quitting with the prompt open) until 9b.
 - The normal shell renders first, with the blank `Untitled` document; the dialog opens **over** it with the standard backdrop. No splash screen or separate window.
 - The blank document takes no edits until the check has finished and the prompt is answered. Autosave must not overwrite or delete the offered copy before then.
 - One dialog per launch. If there are several copies (web tabs), offer the newest and leave the others for later launches.
@@ -57,7 +58,7 @@ XD offers to recover documents after a crash. We have no XD reference captures, 
 - The document is replaced by the copy, with its resources. The dialog closes, and focus goes to the canvas `main`.
 - App bar and window title show its name with the edited marker (document-dialogs.md section 9). It stays edited until saved.
 - Undo history is empty; view resets to 100% with no pan.
-- If the original file handle can still be used, Save writes to it. If not, Save behaves as Save As with the restored name suggested, and Revert is disabled. The name is kept either way.
+- The original file is not re-attached in slice 9a: Save always behaves as Save As with the restored name suggested, and Revert is disabled. Re-attaching the file may come with 9c.
 - Restore itself never writes to the user's file. The recovery copy is kept until a save succeeds or the user chooses `Don't save`.
 - No success message: the restored content and name are the confirmation.
 
@@ -67,8 +68,13 @@ XD offers to recover documents after a crash. We have no XD reference captures, 
 
 ## 5. Unreadable copy
 
-- A copy that is damaged or invalid, whether found at launch or on Restore, is deleted. No error dialog. The blank document stays.
-- Show the existing status toast (document-dialogs.md section 8.1, `runtime.showMessage`): `Blank Page couldn't restore your unsaved work. The recovery copy was damaged and has been removed.` If found at launch, the recovery dialog never appears.
+Copies are checked and decoded at launch, before any prompt. A damaged or invalid one is deleted, there is no error dialog, the recovery dialog never appears for it, and the blank document stays. There are two cases:
+
+- The stored record itself is invalid (wrong version, name, time, type or length): it is deleted **silently**, and the next copy is considered.
+- The record is sound but its `.bp` content can't be read: it is deleted, and the existing status toast (document-dialogs.md section 8.1, `runtime.showMessage`) says `Blank Page couldn't restore your unsaved work. The recovery copy was damaged and has been removed.`
+
+Also:
+
 - A copy made by a newer version of Blank Page is **not** damaged: keep it, don't overwrite it, show nothing.
 - If recovery storage itself can't be read, show nothing and delete nothing.
 - If a copy can't be **written** (storage full or unavailable), show the toast `RECOVERY.writeFailed` once per launch or load, never a dialog, and keep trying.
