@@ -5,15 +5,16 @@
 import { CommandRegistry, coreCommands, createEditor, type Editor } from '@bp/commands';
 import { BpFormatError, readBp, writeBp } from '@bp/io';
 import { createDocument } from '@bp/model';
-import { PlatformFsError, type ClaimedRecovery, type Platform, type PlatformFs } from '@bp/platform';
+import { PlatformFsError, type ClaimedRecovery, type FileHandle, type Platform, type PlatformFs } from '@bp/platform';
 import { createViewStore, type ViewStore } from '../canvas/viewStore';
 import { createLeftPanelStore, type LeftPanelStore } from '../shell/leftPanelStore';
 import { createDialogController, type DialogController } from './dialogs';
 import { fileErrorMessage, workStateLine } from './file-errors';
 import type { FileCommandId } from './file-shortcuts';
+import { createRecentFiles, type RecentFiles } from './recent';
 import { createRecoveryScheduler } from './recovery';
 import { createDocumentSession, type DocumentSession, type SessionResult } from './session';
-import { ERROR_TITLES, INTERNAL_ERROR, RECOVERY } from './strings';
+import { ERROR_RECENT_REMOVED, ERROR_TITLES, INTERNAL_ERROR, RECOVERY } from './strings';
 
 /** The last finished download. Its first one has id 1. */
 export interface DownloadStatus {
@@ -63,6 +64,15 @@ export interface DocumentRuntime {
   /** Shows a short status message on the toast, in place of the one showing. */
   showMessage(message: string): void;
   readonly recovery: DocumentRecovery;
+  /** Files opened or saved lately (ADR 0022 §5). `App` calls `start()`. */
+  readonly recent: RecentFiles;
+  /**
+   * File > Open Recent (ADR 0022 §4): opens the entry `id` as File > Open opens a file, and shows its failure. Call it
+   * from the click with no `await` before it (the browser's permission prompt needs the activation). Does nothing for
+   * the current document's own entry, for an id not in the list, while a dialog is open or recovery blocks. Never
+   * rejects.
+   */
+  openRecent(id: string): Promise<void>;
   /** Runs a file command and shows its failure. Never rejects; does nothing while a dialog is open or recovery blocks. */
   run(id: FileCommandId): Promise<void>;
   /**
@@ -78,6 +88,9 @@ export const RECOVERY_CHECK_TIMEOUT_MS = 3000;
 
 /** The file commands that put another document in the window. Save, Save As and Revert keep the view. */
 const RESETS_VIEW: ReadonlySet<FileCommandId> = new Set<FileCommandId>(['file.new', 'file.open', 'file.close']);
+
+/** Failures after which an Open Recent entry is removed (docs/ui/open-recent.md section 5.1). */
+const REMOVES_ENTRY: ReadonlySet<string> = new Set(['not_found', 'permission_denied', 'not_granted']);
 
 const COMMANDS: Readonly<Record<FileCommandId, (session: DocumentSession) => Promise<SessionResult>>> = {
   'file.new': (session) => session.newDocument(),
@@ -141,7 +154,22 @@ export function createDocumentRuntime(
     },
   };
   const codec = { read: readBp, write: writeBp };
-  const session = createDocumentSession({ editor, fs, prompts: dialogs, codec });
+  const recent = createRecentFiles(platform.recent);
+  const session = createDocumentSession({
+    editor,
+    fs,
+    prompts: dialogs,
+    codec,
+    // A downloaded copy can't be reopened (open-recent.md section 1.1).
+    onFile: (handle) => {
+      if (!platform.fs.savesByDownload(handle)) {
+        void recent.record(handle);
+      } else {
+        recent.follow(handle);
+      }
+    },
+  });
+  session.subscribe(() => recent.follow(session.getState().handle));
 
   const showMessage = (message: string): void => notify({ id: ++messages, message });
   const scheduler = createRecoveryScheduler({
@@ -251,16 +279,22 @@ export function createDocumentRuntime(
     getStats: scheduler.getState,
   };
 
-  async function run(id: FileCommandId): Promise<void> {
-    if (dialogs.getState() !== null || blocking()) {
-      return;
-    }
+  /**
+   * Shows what a file command's result asks for (ADR 0015 §4). `command` is the command the user chose, or File > Open
+   * for Open Recent; `note` may add a paragraph to the error dialog, and may act before it shows.
+   */
+  async function perform(
+    command: FileCommandId,
+    start: () => Promise<SessionResult>,
+    note?: (error: PlatformFsError | BpFormatError) => string | undefined,
+  ): Promise<void> {
     try {
-      const result = await COMMANDS[id](session); // no `await` before it: a picker needs the user activation
+      const result = await start(); // no `await` before it: a picker or prompt needs the user activation
       if (result.status === 'failed') {
         const { during, error } = result;
         // Never the error itself: consoles print its `cause` (#81).
         console.error(`Blank Page: ${during} failed.`, { code: error.code, detail: error.detail });
+        const extra = during === 'open' ? note?.(error) : undefined;
         // Read now: a prompt can save twice, and the first save gives an untitled document its file.
         const { handle } = session.getState();
         dialogs.showError({
@@ -268,27 +302,67 @@ export function createDocumentRuntime(
           message: fileErrorMessage(during, error.code),
           workState: workStateLine({
             during,
-            command: id,
+            command,
             hasHandle: handle !== null,
-            byDownload: platform.fs.savesByDownload(id === 'file.saveAs' ? null : handle),
+            byDownload: platform.fs.savesByDownload(command === 'file.saveAs' ? null : handle),
             platform: platform.kind,
           }),
+          ...(extra !== undefined && { note: extra }),
         });
       } else if (result.status === 'done') {
-        if (RESETS_VIEW.has(id)) {
+        if (RESETS_VIEW.has(command)) {
           view.reset(); // another document: back to 100% (docs/ui/canvas-navigation.md section 1)
         }
-        if (id === 'file.close') {
+        if (command === 'file.close') {
           await platform.window.close(); // on the web, the blank document stays
         }
       }
     } catch (error) {
       const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
-      console.error(`Blank Page: ${id} failed unexpectedly.`, text.slice(0, MAX_LOGGED_STACK));
+      console.error(`Blank Page: ${command} failed unexpectedly.`, text.slice(0, MAX_LOGGED_STACK));
       if (dialogs.getState() === null) {
         dialogs.showError(INTERNAL_ERROR);
       }
     }
+  }
+
+  async function run(id: FileCommandId): Promise<void> {
+    if (dialogs.getState() !== null || blocking()) {
+      return;
+    }
+    await perform(id, () => COMMANDS[id](session));
+  }
+
+  async function openRecent(id: string): Promise<void> {
+    if (dialogs.getState() !== null || blocking()) {
+      return;
+    }
+    if (!recent.getEntries().some((entry) => entry.id === id) || recent.currentId() === id) {
+      return; // the current document's own entry does nothing (open-recent.md section 5, step 1)
+    }
+    // A rejection of the permission request itself (no user activation on the web) is the app's failure, not the
+    // file's: that `permission_denied` keeps the entry (ADR 0022 §4).
+    let requestFailed = false;
+    const pick = (): Promise<FileHandle | null> =>
+      platform.recent.open(id).catch((error: unknown) => {
+        requestFailed = true;
+        throw error;
+      });
+    await perform(
+      'file.open',
+      () => session.open(pick),
+      (error) => {
+        const removes =
+          error instanceof PlatformFsError &&
+          REMOVES_ENTRY.has(error.code) &&
+          !(requestFailed && error.code === 'permission_denied');
+        if (!removes) {
+          return undefined;
+        }
+        void recent.remove(id); // before the dialog shows (open-recent.md section 5.1)
+        return ERROR_RECENT_REMOVED;
+      },
+    );
   }
 
   function closeRequested(): Promise<void> {
@@ -337,6 +411,8 @@ export function createDocumentRuntime(
     },
     showMessage,
     recovery,
+    recent,
+    openRecent,
     run,
     closeRequested,
   };

@@ -5,11 +5,15 @@ import { DELETE_REFUSED } from '../document/strings';
 import { PANEL_TITLES, type PanelId } from '../shell/leftPanelState';
 import { canZoomIn, canZoomOut, hasVisibleContent, zoomFit, zoomSelection, zoomStep, zoomTo } from '../canvas/zoom';
 import type { Viewport } from '@bp/render';
+import type { RecentFile } from '@bp/platform';
 
 /** `other` is Windows and Linux; browsers follow their OS. */
 export type PerOs<T> = T | { readonly mac: T; readonly other: T };
 
-/** What enablement and labels read. Primitives only, so two states can be compared field by field. */
+/**
+ * What enablement and labels read. Primitives, and one frozen array that stays the same object until it changes, so
+ * two states can be compared field by field.
+ */
 export interface CommandState {
   readonly dialogOpen: boolean;
   /** A file command is running. */
@@ -29,6 +33,8 @@ export interface CommandState {
   readonly hasContent: boolean;
   /** The view's zoom as a factor (1 is 100%): the dropdown's preset rows are checked from it. */
   readonly zoom: number;
+  /** File > Open Recent's entries, newest first: the recent files store's frozen array (ADR 0022 §6). */
+  readonly recent: readonly RecentFile[];
 }
 
 export interface BuiltCommand {
@@ -140,7 +146,12 @@ export const APP_COMMANDS = {
   'app.about': todo('About Blank Page', 61),
   'app.preferences': todo('Preferences…', 41),
 
-  'file.clearRecent': todo('Clear Recent', 9),
+  // Built in slice 9c-1 (ADR 0022 §6): "Clear Menu" in the macOS structure (docs/ui/open-recent.md section 1).
+  'file.clearRecent': {
+    label: { mac: 'Clear Menu', other: 'Clear Recent' },
+    enabled: (s) => !s.busy && s.recent.length > 0,
+    run: ({ recent }) => void recent.clear(),
+  },
   'file.import': todo('Import…', 27),
   'file.export.selected': todo('Selected…', 31),
   'file.export.batch': todo('Batch…', 31),
@@ -320,10 +331,11 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
     canZoomOut: canZoomOut(view),
     hasContent: hasVisibleContent(editor.document),
     zoom: view.viewport.zoom,
+    recent: runtime.recent.getEntries(),
   };
 }
 
-/** Field by field, which is all that `CommandState` holds: primitives. */
+/** Field by field: primitives by value, the recent list by identity (the store keeps one array until it changes). */
 export function sameState(a: CommandState, b: CommandState): boolean {
   return (Object.keys(a) as (keyof CommandState)[]).every((key) => a[key] === b[key]);
 }
@@ -353,4 +365,45 @@ export function runCommand(id: AppCommandId, runtime: DocumentRuntime): boolean 
   }
   (appCommand(id) as BuiltCommand).run(runtime);
   return true;
+}
+
+/**
+ * The ids of File > Open Recent's rows (ADR 0022 §6): an entry's position in the list that made the labels, 0 the most
+ * recent, or the empty list's row. No `AppCommandId` starts with `file.openRecent.`.
+ */
+export type RecentItemId = `file.openRecent.${number}` | 'file.openRecent.none';
+export const RECENT_ITEM_PREFIX = 'file.openRecent.';
+export const RECENT_NONE_ID: RecentItemId = 'file.openRecent.none';
+
+export const recentItemId = (position: number): RecentItemId => `${RECENT_ITEM_PREFIX}${position}` as RecentItemId;
+
+/** The position a recent row's id stands for; null for any other id, the empty row included. */
+export function recentPosition(id: string): number | null {
+  const match = /^file\.openRecent\.(0|[1-9][0-9]{0,8})$/.exec(id);
+  return match === null ? null : Number(match[1]);
+}
+
+export const isRecentItemId = (id: string): id is RecentItemId => id === RECENT_NONE_ID || recentPosition(id) !== null;
+
+/**
+ * How menus run a row: a recent file by its position in `recent`, the list the caller resolved its rows from, so that a
+ * row opens the file it showed; anything else through `runCommand`. Synchronous, for the user activation. Returns
+ * whether something ran.
+ */
+export function runMenuItem(
+  id: AppCommandId | RecentItemId,
+  runtime: DocumentRuntime,
+  recent: readonly RecentFile[],
+): boolean {
+  if (id.startsWith(RECENT_ITEM_PREFIX)) {
+    const position = recentPosition(id);
+    const entry = position === null ? undefined : recent[position];
+    const state = readCommandState(runtime);
+    if (entry === undefined || state.busy || state.dialogOpen) {
+      return false;
+    }
+    void runtime.openRecent(entry.id); // checked against the store's list there
+    return true;
+  }
+  return runCommand(id as AppCommandId, runtime);
 }

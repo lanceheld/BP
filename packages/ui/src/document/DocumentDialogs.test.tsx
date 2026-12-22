@@ -195,6 +195,23 @@ describe('error', () => {
     fireEvent.click(screen.getByTestId('error-dialog-ok'));
     expect(dialogs.getState()).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByTestId('error-dialog-recent')).toBeNull();
+  });
+
+  it('adds the note as a third paragraph when an Open Recent entry was removed', () => {
+    const { dialogs } = setup();
+    act(() =>
+      dialogs.showError({
+        title: 'Can’t open the file',
+        message: 'Message.',
+        workState: 'State.',
+        note: 'It has been removed from Open Recent.',
+      }),
+    );
+
+    const paragraphs = [...dialog().querySelectorAll('.bp-dialog-body p')].map((p) => p.getAttribute('data-testid'));
+    expect(paragraphs).toEqual(['error-dialog-message', 'error-dialog-state', 'error-dialog-recent']);
+    expect(screen.getByTestId('error-dialog-recent').textContent).toBe('It has been removed from Open Recent.');
   });
 });
 

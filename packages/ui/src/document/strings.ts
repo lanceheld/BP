@@ -39,6 +39,16 @@ export const ERROR_TITLES = {
   revert: 'Can’t revert the file',
 } as const;
 
+/** The error dialog's third paragraph when a failed Open Recent entry was removed (docs/ui/open-recent.md section 5.1). */
+export const ERROR_RECENT_REMOVED = 'It has been removed from Open Recent.';
+
+/** File > Open Recent (docs/ui/open-recent.md). */
+export const RECENT = {
+  none: 'No Recent Files',
+  /** The `title` of the empty row where the browser can't reopen files (section 7). */
+  unsupportedHint: 'This browser can’t reopen files. Use Open instead.',
+} as const;
+
 /** For a bug, whatever the command was: it claims nothing about the file. */
 export const INTERNAL_ERROR = {
   title: 'Something went wrong',

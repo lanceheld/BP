@@ -82,8 +82,19 @@
         "items": [
           {
             "kind": "item",
+            "id": "file.openRecent.none",
+            "label": "No Recent Files",
+            "keys": null,
+            "enabled": false,
+            "checked": null
+          },
+          {
+            "kind": "separator"
+          },
+          {
+            "kind": "item",
             "id": "file.clearRecent",
-            "label": "Clear Recent",
+            "label": "Clear Menu",
             "keys": null,
             "enabled": false,
             "checked": null

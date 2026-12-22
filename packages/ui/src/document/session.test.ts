@@ -98,7 +98,8 @@ function setup() {
   const { fs, script } = scriptedFs();
   const unsavedChanges = vi.fn<UnsavedChanges>().mockRejectedValue(new Error('unexpected prompt'));
   const confirmRevert = vi.fn<SessionPrompts['confirmRevert']>().mockRejectedValue(new Error('unexpected prompt'));
-  const session = createDocumentSession({ editor, fs, prompts: { unsavedChanges, confirmRevert } });
+  const onFile = vi.fn<(handle: FileHandle) => void>();
+  const session = createDocumentSession({ editor, fs, prompts: { unsavedChanges, confirmRevert }, onFile });
   const rename = (name: string) => {
     expect(editor.dispatch('node.rename', { id: 'a', name })).toEqual({ ok: true, recorded: true });
   };
@@ -117,7 +118,7 @@ function setup() {
     return handle;
   };
   const saved = async (handle: FileHandle) => (await readBp(script.disk.get(handle) as Uint8Array)).document;
-  return { editor, session, script, unsavedChanges, confirmRevert, rename, offer, openFile, saved };
+  return { editor, session, script, unsavedChanges, confirmRevert, onFile, rename, offer, openFile, saved };
 }
 
 /** Everything a failed or cancelled operation must leave alone. */
@@ -1038,5 +1039,133 @@ describe('restore', () => {
     await expect(session.save()).resolves.toMatchObject({ status: 'failed' });
 
     expect(session.getState()).toMatchObject({ name: 'Landing.bp', edited: true });
+  });
+});
+
+describe('open from a given handle (Open Recent, ADR 0022 §3)', () => {
+  it('calls pick synchronously instead of the Open dialog, then opens the file', async () => {
+    const { session, script, editor } = setup();
+    const handle = file('Recent.bp');
+    script.disk.set(handle, await writeBp(boardDocument('Recent'), new Map()));
+    const pick = vi.fn(async () => handle);
+
+    const opening = session.open(pick);
+    expect(pick).toHaveBeenCalledTimes(1); // before any await: it may need the user activation
+
+    await expect(opening).resolves.toEqual({ status: 'done' });
+    expect(script.calls).toEqual(['readFile']);
+    expect(boardName(editor.getState().document)).toBe('Recent');
+    expect(session.getState().handle).toBe(handle);
+  });
+
+  it('null is cancelled, with no prompt', async () => {
+    const { session, editor, unsavedChanges, rename } = setup();
+    rename('edited');
+    const before = snapshot(editor, session);
+
+    await expect(session.open(async () => null)).resolves.toEqual({ status: 'cancelled' });
+
+    expect(unsavedChanges).not.toHaveBeenCalled();
+    expectUnchanged(editor, session, before);
+  });
+
+  it('a rejection is a failed open', async () => {
+    const { session, editor } = setup();
+    const before = snapshot(editor, session);
+    const error = new PlatformFsError('permission_denied', 'no');
+
+    await expect(session.open(() => Promise.reject(error))).resolves.toEqual({
+      status: 'failed',
+      during: 'open',
+      error,
+    });
+
+    expectUnchanged(editor, session, before);
+  });
+
+  it('with unsaved changes: pick, then the prompt, then the read', async () => {
+    const { session, script, unsavedChanges, rename } = setup();
+    rename('edited');
+    const handle = file('Recent.bp');
+    script.disk.set(handle, await writeBp(boardDocument('Recent'), new Map()));
+    unsavedChanges.mockImplementationOnce(async () => {
+      script.calls.push('prompt');
+      return 'discard';
+    });
+
+    await session.open(async () => {
+      script.calls.push('pick');
+      return handle;
+    });
+
+    expect(script.calls).toEqual(['pick', 'prompt', 'readFile']);
+    expect(unsavedChanges).toHaveBeenCalledWith({ name: 'Untitled', before: 'open' });
+  });
+});
+
+describe('onFile (ADR 0022 §3, open-recent.md section 1.1)', () => {
+  it('is called after Open, Save and Save As, with the file, after subscribers are told', async () => {
+    const { session, script, onFile, rename, openFile } = setup();
+    const told: string[] = [];
+    session.subscribe(() => told.push(session.getState().name));
+    onFile.mockImplementation((handle) => told.push(`onFile ${handle.name}`));
+
+    const landing = await openFile('Landing.bp');
+    expect(onFile).toHaveBeenLastCalledWith(landing);
+    expect(told.indexOf('onFile Landing.bp')).toBeGreaterThan(told.indexOf('Landing.bp'));
+
+    rename('edited');
+    await session.save();
+    expect(onFile).toHaveBeenLastCalledWith(landing);
+
+    script.savePick = file('Copy.bp');
+    await session.saveAs();
+    expect(onFile).toHaveBeenLastCalledWith(script.savePick);
+    expect(onFile).toHaveBeenCalledTimes(3);
+  });
+
+  it('is called for a save from the unsaved-changes prompt, then for the opened file', async () => {
+    const { session, onFile, unsavedChanges, rename, openFile, offer } = setup();
+    const landing = await openFile('Landing.bp');
+    onFile.mockClear();
+    rename('edited');
+    const other = await offer('Other.bp');
+    unsavedChanges.mockResolvedValueOnce('save');
+
+    await session.open();
+
+    expect(onFile.mock.calls).toEqual([[landing], [other]]);
+  });
+
+  it('is never called after a failure, a cancel, New, Close, Revert or Restore', async () => {
+    const { session, script, onFile, unsavedChanges, confirmRevert, rename, openFile, offer } = setup();
+    await openFile('Landing.bp');
+    onFile.mockClear();
+
+    // Failures and cancels.
+    script.failures.readFile = diskFull();
+    await offer('Other.bp');
+    expect((await session.open()).status).toBe('failed');
+    delete script.failures.readFile;
+    script.openPick = null;
+    expect((await session.open()).status).toBe('cancelled');
+    rename('edited');
+    script.failures.saveFile = diskFull();
+    expect((await session.save()).status).toBe('failed');
+    delete script.failures.saveFile;
+    script.savePick = null;
+    expect((await session.saveAs()).status).toBe('cancelled');
+
+    // Revert, New, Close, Restore.
+    confirmRevert.mockResolvedValue(true);
+    expect((await session.revert()).status).toBe('done');
+    rename('edited again');
+    unsavedChanges.mockResolvedValue('discard');
+    expect((await session.close()).status).toBe('done');
+    const recovered = { document: boardDocument('Recovered'), resources: new Map(), migratedFrom: null } as never;
+    expect((await session.restore(recovered, 'Landing.bp')).status).toBe('done');
+    expect((await session.newDocument()).status).toBe('done');
+
+    expect(onFile).not.toHaveBeenCalled();
   });
 });

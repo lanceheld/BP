@@ -1,6 +1,6 @@
 # ADR 0018: The native macOS menu bar (#11, slice 11c)
 
-- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). The PR for slice 11c has the final status. §4 amended by [ADR 0020](0020-keymap.md) §6 (planned and disabled keys are prevented too). System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
+- **Status:** Proposed (2026-12-16); built in the PR for slice 11c, **not yet compiled or run on macOS** (see [As built](#as-built)). The PR for slice 11c has the final status. §4 amended by [ADR 0020](0020-keymap.md) §6 (planned and disabled keys are prevented too). §1 amended by [ADR 0022](0022-recent-files.md) §6: the number of Open Recent rows changes the structure, and the bar sends `menu_set` again then (slice 9c-2). System Architect persona; final approval by Lance on merge; needs Security review (new commands, fewer permissions)
 - **Issue:** #11; also the 11c items of #156 and #160. Builds on [ADR 0016](0016-window-close.md) §5 (Quit) and [ADR 0017](0017-menu-spec.md)
 
 ## Context

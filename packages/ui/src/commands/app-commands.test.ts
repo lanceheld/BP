@@ -7,6 +7,7 @@ import { createDocumentRuntime } from '../document/runtime';
 import { DELETE_REFUSED, INTERNAL_ERROR } from '../document/strings';
 import { CommandError } from '@bp/commands';
 import { createFakePlatform } from '../testing/fake-platform';
+import { createMemoryRecent } from '../testing/memory-recent';
 import { insertArtboard } from '../testing/insert-artboard';
 import { createLeftPanelStore } from '../shell/leftPanelStore';
 import { PANEL_IDS, type LeftPanelState, type PanelId } from '../shell/leftPanelState';
@@ -19,6 +20,7 @@ import {
   readCommandState,
   resolveLabel,
   runCommand,
+  runMenuItem,
   sameState,
   PANEL_COMMANDS,
   type AppCommandId,
@@ -55,6 +57,7 @@ const CLEAN: CommandState = {
   canZoomOut: true,
   hasContent: false,
   zoom: 1,
+  recent: [],
 };
 const BUILT: readonly AppCommandId[] = [
   'file.new',
@@ -63,6 +66,7 @@ const BUILT: readonly AppCommandId[] = [
   'file.saveAs',
   'file.revert',
   'file.close',
+  'file.clearRecent',
   'app.exit',
   'help.shortcuts',
   'edit.undo',
@@ -95,7 +99,7 @@ const ZOOMS: readonly AppCommandId[] = [
 const PANELS: readonly AppCommandId[] = ['view.panel.layers', 'view.panel.assets', 'view.panel.plugins'];
 
 describe('APP_COMMANDS', () => {
-  it('builds exactly the file, Exit, undo, redo, delete, panel, zoom and shortcuts window commands; the rest are planned with an issue', () => {
+  it('builds exactly the file, Clear Recent, Exit, undo, redo, delete, panel, zoom and shortcuts window commands; the rest are planned with an issue', () => {
     const ids = Object.keys(APP_COMMANDS) as AppCommandId[];
     const wrong = ids.filter((id) => {
       const command = appCommand(id);
@@ -704,5 +708,92 @@ describe('zoom commands on a real runtime (#14, slice 14a)', () => {
     runtime.dialogs.showError(INTERNAL_ERROR);
     expect(runCommand('view.zoom200', runtime)).toBe(false);
     expect(zoom(runtime).zoom).toBe(1);
+  });
+});
+
+describe('File > Open Recent (#9, slice 9c-1)', () => {
+  const entries = [
+    { id: 'r2', name: 'Beta.bp', openedAt: 2 },
+    { id: 'r1', name: 'Alpha.bp', openedAt: 1 },
+  ];
+
+  it.each<[string, Partial<CommandState>, boolean]>([
+    ['an empty list', {}, false],
+    ['entries', { recent: entries }, true],
+    ['entries while busy', { recent: entries, busy: true }, false],
+    ['entries with a dialog open', { recent: entries, dialogOpen: true }, false],
+  ])('Clear Recent with %s: enabled %s', (_name, state, enabled) => {
+    expect(isEnabled('file.clearRecent', { ...CLEAN, ...state })).toBe(enabled);
+  });
+
+  it('Clear Recent reads Clear Menu in the macOS structure only', () => {
+    expect(commandLabel('file.clearRecent', CLEAN, 'mac')).toBe('Clear Menu');
+    expect(commandLabel('file.clearRecent', CLEAN, 'other')).toBe('Clear Recent');
+  });
+
+  it('no command id starts with file.openRecent.', () => {
+    expect(Object.keys(APP_COMMANDS).filter((id) => id.startsWith('file.openRecent.'))).toEqual([]);
+  });
+
+  function recentSetup() {
+    const store = createMemoryRecent();
+    const runtime = createDocumentRuntime(createFakePlatform({}, {}, null, undefined, store.recent));
+    const openRecent = vi.spyOn(runtime, 'openRecent').mockResolvedValue();
+    return { runtime, openRecent };
+  }
+
+  it('runMenuItem opens the entry at the position, in the list it is given, synchronously', () => {
+    const { runtime, openRecent } = recentSetup();
+
+    expect(runMenuItem('file.openRecent.1', runtime, entries)).toBe(true);
+
+    expect(openRecent).toHaveBeenCalledExactlyOnceWith('r1');
+  });
+
+  it.each(['file.openRecent.none', 'file.openRecent.2', 'file.openRecent.-1', 'file.openRecent.01'] as const)(
+    'runMenuItem does nothing for %s',
+    (id) => {
+      const { runtime, openRecent } = recentSetup();
+      expect(runMenuItem(id as never, runtime, entries)).toBe(false);
+      expect(openRecent).not.toHaveBeenCalled();
+    },
+  );
+
+  it('runMenuItem refuses a recent row while a dialog is open', () => {
+    const { runtime, openRecent } = recentSetup();
+    runtime.dialogs.showShortcuts();
+    expect(runMenuItem('file.openRecent.0', runtime, entries)).toBe(false);
+    expect(openRecent).not.toHaveBeenCalled();
+  });
+
+  it('runMenuItem runs any other id as runCommand does', () => {
+    const { runtime, openRecent } = recentSetup();
+    const toggle = vi.spyOn(runtime.leftPanel, 'togglePanel');
+    expect(runMenuItem('view.panel.layers', runtime, entries)).toBe(true);
+    expect(toggle).toHaveBeenCalledWith('layers');
+    expect(runMenuItem('app.about', runtime, entries)).toBe(false);
+    expect(openRecent).not.toHaveBeenCalled();
+  });
+
+  it("readCommandState carries the store's array, the same object until it changes", async () => {
+    const { runtime } = recentSetup();
+    const before = readCommandState(runtime);
+    expect(before.recent).toEqual([]);
+    expect(sameState(before, readCommandState(runtime))).toBe(true);
+
+    await runtime.recent.record(landing);
+
+    const after = readCommandState(runtime);
+    expect(after.recent.map((entry) => entry.name)).toEqual(['Landing.bp']);
+    expect(sameState(before, after)).toBe(false);
+  });
+
+  it('Clear Recent empties the list', async () => {
+    const { runtime } = recentSetup();
+    await runtime.recent.record(landing);
+
+    expect(runCommand('file.clearRecent', runtime)).toBe(true);
+
+    expect(runtime.recent.getEntries()).toEqual([]);
   });
 });

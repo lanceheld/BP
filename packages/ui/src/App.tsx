@@ -150,6 +150,11 @@ function DocumentApp(canvas: CanvasProps) {
     void runtime.recovery.start();
   }, [runtime]);
 
+  // The recent files list, read off the first paint; the menu shows No Recent Files until it arrives (ADR 0022 §5).
+  useEffect(() => {
+    runtime.recent.start();
+  }, [runtime]);
+
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
       const { edited, busy } = session.getState();

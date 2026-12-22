@@ -11,6 +11,8 @@ export interface ErrorInfo {
   name?: string;
   message: string;
   workState: string;
+  /** A third paragraph: an Open Recent entry was removed (docs/ui/open-recent.md section 5.1). */
+  note?: string;
 }
 
 export type DialogRequest = { readonly id: number } & (
