@@ -71,6 +71,7 @@ XD offers to recover documents after a crash. We have no XD reference captures, 
 - Show the existing status toast (document-dialogs.md section 8.1, `runtime.showMessage`): `Blank Page couldn't restore your unsaved work. The recovery copy was damaged and has been removed.` If found at launch, the recovery dialog never appears.
 - A copy made by a newer version of Blank Page is **not** damaged: keep it, don't overwrite it, show nothing.
 - If recovery storage itself can't be read, show nothing and delete nothing.
+- If a copy can't be **written** (storage full or unavailable), show the toast `RECOVERY.writeFailed` once per launch or load, never a dialog, and keep trying.
 - Log the error code and detail only, never the document's content or `cause`.
 
 ## 6. Accessibility
@@ -94,6 +95,7 @@ New entries in `strings.ts` (catalog with #54). On screen, apostrophes and quote
 | `RECOVERY.restore`           | `Restore`                                                                                                |
 | `RECOVERY.discard`           | `Discard`                                                                                                |
 | `RECOVERY.unreadable`        | `Blank Page couldn't restore your unsaved work. The recovery copy was damaged and has been removed.`     |
+| `RECOVERY.writeFailed`       | `Blank Page can't make recovery copies right now. Save your work to keep it.`                            |
 | `RECOVERY.when.underAMinute` | `less than a minute ago`                                                                                 |
 | `RECOVERY.when.oneMinute`    | `1 minute ago`                                                                                           |
 | `RECOVERY.when.minutes`      | `{count} minutes ago`                                                                                    |
