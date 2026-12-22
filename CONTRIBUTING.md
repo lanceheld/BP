@@ -54,6 +54,7 @@ These rules come from issue #2. They decide where our knowledge of XD may come f
 - **MPL-2.0:** allowed for build-time tools that don't ship in the app (such as `lightningcss`). Allowed in shipped code only if we don't modify the MPL-licensed files.
 - **Needs Lance's sign-off (`needs-human`):** LGPL, and any license not listed here.
 - **Not allowed:** GPL, AGPL, SSPL, any other strong-copyleft or source-available license, and code with no license.
+- **Rust dependencies:** CI checks their licenses and security advisories with `cargo deny`, using `apps/desktop/src-tauri/deny.toml`. To run it locally, install it with `cargo install --locked cargo-deny@0.22.3` (the version CI uses), then run `cargo deny --locked check` in `apps/desktop/src-tauri`. A license exception or an advisory ignore needs a Security review, the same as adding a dependency (#63). An exception doesn't change the rules above: LGPL and unlisted licenses still need Lance's sign-off, and licenses under "Not allowed" stay not allowed.
 
 ### If in doubt
 

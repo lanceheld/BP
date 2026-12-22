@@ -134,3 +134,34 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked
+
+  rust-deny:
+    name: Rust dependencies (cargo deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # Also caches the installed cargo-deny binary.
+      - name: Cache cargo registry and binaries
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          cache-on-failure: true
+
+      # Built from crates.io at an exact version, with its own lockfile.
+      - name: Install cargo-deny
+        run: cargo install --locked cargo-deny@0.22.3
+
+      # Advisories, licenses, bans and sources, configured in deny.toml.
+      - name: Check dependencies
+        run: cargo deny --locked check

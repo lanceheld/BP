@@ -1,0 +1,43 @@
+# Checked in CI by the "Rust dependencies (cargo deny)" job; see CONTRIBUTING.md,
+# "Third-party assets and licenses". Covers the whole workspace, on every target.
+[graph]
+all-features = true
+
+[advisories]
+# Vulnerabilities are always errors.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+# Nothing is ignored today. An entry names one advisory, with a `reason` that says
+# which crate pulls the affected one in. Never ignore a whole category.
+ignore = []
+
+[licenses]
+# Only the licenses on the CONTRIBUTING allow-list that the tree needs today.
+allow = ["MIT", "BSD-3-Clause", "Apache-2.0", "Zlib", "Unicode-3.0"]
+confidence-threshold = 0.93
+exceptions = [
+    # MPL-2.0, per CONTRIBUTING "Third-party assets and licenses".
+    # Build-time only on Linux, macOS and Windows (Tauri's build and codegen parse HTML/CSS with these).
+    { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    { crate = "selectors", allow = ["MPL-2.0"] },
+    # Ships in the app, unmodified.
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    # Pending Lance's sign-off (PR #185): this license is not on the allow-list.
+    # Build-time only on Linux (system-deps -> cfg-expr -> target-lexicon).
+    # { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
+
+[licenses.private]
+# bp-desktop and bp-fs are proprietary and `publish = false`.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
