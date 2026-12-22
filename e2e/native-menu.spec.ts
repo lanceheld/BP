@@ -15,7 +15,7 @@ async function loadMac(page: Page, { rejectMenuSet = false } = {}): Promise<void
       if (reject && cmd === 'menu_set') {
         throw new Error('this system does not use the native menu bar');
       }
-      return null;
+      return cmd === 'recent_list' ? [] : null; // an empty recent files list (ADR 0022 §8)
     };
     // Detection reads userAgentData first (Chromium), then platform, so hide the first to pick the OS under test.
     Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });

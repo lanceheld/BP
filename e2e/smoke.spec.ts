@@ -22,7 +22,11 @@ for (const { name, url } of entries) {
         // A browser has no Rust side, so this stands in for what Tauri puts in the page; it records the commands.
         await page.addInitScript(() => {
           const commands: string[] = [];
-          const invoke = async (cmd: string) => void commands.push(cmd);
+          // The recent files list is empty (ADR 0022 §8); every other command answers null.
+          const invoke = async (cmd: string) => {
+            commands.push(cmd);
+            return cmd === 'recent_list' ? [] : null;
+          };
           Object.assign(window, { commands, __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 } });
         });
       }
@@ -48,9 +52,10 @@ for (const { name, url } of entries) {
 
       if (name === 'desktop') {
         // Without this call, closing the window would not ask about unsaved changes (ADR 0016).
-        // `recovery_claim` looks for unsaved work to restore (ADR 0021). The two have no fixed order.
+        // `recovery_claim` looks for unsaved work to restore (ADR 0021), and `recent_list` reads File > Open Recent
+        // (ADR 0022). They have no fixed order.
         const commands = await page.evaluate(() => (window as unknown as { commands: string[] }).commands);
-        expect([...commands].sort()).toEqual(['recovery_claim', 'window_guard_close']);
+        expect([...commands].sort()).toEqual(['recent_list', 'recovery_claim', 'window_guard_close']);
       }
       expect(errors).toEqual([]);
     });
