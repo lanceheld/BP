@@ -47,6 +47,8 @@ pub enum SettleAction {
     Remove,
 }
 
+type RemoveFile = fn(&Path) -> io::Result<()>;
+
 /// The ids this process holds a lock on.
 type Held = Arc<Mutex<HashSet<String>>>;
 
@@ -82,6 +84,8 @@ pub struct RecoveryStore {
     dir: Option<PathBuf>,
     max_bytes: u64,
     held: Held,
+    /// `fs::remove_file`; a test makes it fail.
+    remove_file: RemoveFile,
     /// Locked only to look up a window. Its own lock is held during its I/O, so one window's
     /// write never blocks another's.
     windows: Mutex<HashMap<String, Arc<Mutex<WindowSlots>>>>,
@@ -104,6 +108,7 @@ impl RecoveryStore {
             dir,
             max_bytes,
             held: Held::default(),
+            remove_file: |path| fs::remove_file(path),
             windows: Mutex::default(),
             counter: AtomicU64::new(0),
         }
@@ -120,7 +125,8 @@ impl RecoveryStore {
             return Ok(None);
         };
         for id in listing.others.difference(&listing.copies) {
-            self.sweep(dir, id)?;
+            // Tidying up must never cost the user a copy that can be offered.
+            log_cleanup_failure(self.sweep(dir, id));
         }
 
         let mut candidates: Vec<(u64, &String)> = listing
@@ -142,13 +148,13 @@ impl RecoveryStore {
                 Ok(meta) if meta.is_file() => meta,
                 Ok(_) => continue,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    remove_copy(dir, slot)?;
+                    log_cleanup_failure(self.remove_copy(dir, slot));
                     continue;
                 }
                 Err(error) => return Err(error.into()),
             };
             if meta.len() > self.max_bytes {
-                remove_copy(dir, slot)?;
+                log_cleanup_failure(self.remove_copy(dir, slot));
                 continue;
             }
             let (name, saved_at) = read_hint(dir, id, &meta);
@@ -185,7 +191,7 @@ impl RecoveryStore {
             // An earlier own copy is released with its files kept.
             SettleAction::Adopt => slots.own = Some(slot),
             SettleAction::Release => drop(slot),
-            SettleAction::Remove => remove_copy(dir, slot)?,
+            SettleAction::Remove => self.remove_copy(dir, slot)?,
         }
         Ok(())
     }
@@ -227,8 +233,8 @@ impl RecoveryStore {
         let slots = lock(&slots);
         let dir = self.dir()?;
         if let Some(slot) = &slots.own {
-            delete_file(&path_of(dir, &slot.id, "bp"))?;
-            delete_file(&path_of(dir, &slot.id, "meta"))?;
+            self.delete_file(&path_of(dir, &slot.id, "bp"))?;
+            self.delete_file(&path_of(dir, &slot.id, "meta"))?;
         }
         Ok(())
     }
@@ -340,10 +346,33 @@ impl RecoveryStore {
         };
         // Its owner may have written it and gone since the folder was listed.
         match fs::symlink_metadata(path_of(dir, id, "bp")) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => remove_copy(dir, slot),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.remove_copy(dir, slot),
             Err(error) => Err(error.into()),
             Ok(_) => Ok(()),
         }
+    }
+
+    /// Deletes a regular file. Anything else, or nothing, is left alone.
+    fn delete_file(&self, path: &Path) -> Result<(), FsError> {
+        if regular(path).is_none() {
+            return Ok(());
+        }
+        match (self.remove_file)(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Deletes all three files of a locked copy. The lock file is closed first, because Windows
+    /// may not delete an open file.
+    fn remove_copy(&self, dir: &Path, slot: Slot) -> Result<(), FsError> {
+        self.delete_file(&path_of(dir, &slot.id, "bp"))?;
+        self.delete_file(&path_of(dir, &slot.id, "meta"))?;
+        let lock_path = path_of(dir, &slot.id, "lock");
+        drop(slot);
+        // If this fails, a later claim sweeps it.
+        let _ = self.delete_file(&lock_path);
+        Ok(())
     }
 
     /// `<pid>-<nanoseconds>-<counter>` in hex: unique, and never shown to the page.
@@ -356,6 +385,12 @@ impl RecoveryStore {
             std::process::id(),
             self.counter.fetch_add(1, Ordering::Relaxed)
         )
+    }
+}
+
+fn log_cleanup_failure(result: Result<(), FsError>) {
+    if let Err(error) = result {
+        eprintln!("bp-fs: could not tidy the recovery folder: {error}");
     }
 }
 
@@ -396,29 +431,6 @@ fn regular(path: &Path) -> Option<Metadata> {
     fs::symlink_metadata(path)
         .ok()
         .filter(|meta| meta.is_file())
-}
-
-/// Deletes a regular file. Anything else, or nothing, is left alone.
-fn delete_file(path: &Path) -> Result<(), FsError> {
-    if regular(path).is_none() {
-        return Ok(());
-    }
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-        _ => Ok(()),
-    }
-}
-
-/// Deletes all three files of a locked copy. The lock file is closed first, because Windows
-/// may not delete an open file.
-fn remove_copy(dir: &Path, slot: Slot) -> Result<(), FsError> {
-    delete_file(&path_of(dir, &slot.id, "bp"))?;
-    delete_file(&path_of(dir, &slot.id, "meta"))?;
-    let lock_path = path_of(dir, &slot.id, "lock");
-    drop(slot);
-    // If this fails, a later claim sweeps it.
-    let _ = delete_file(&lock_path);
-    Ok(())
 }
 
 /// The id and extension of a name matching `^[0-9a-f-]{1,64}\.(bp|meta|lock)$`.
@@ -482,7 +494,7 @@ fn delete_stale_temp(path: &Path) {
         .and_then(|modified| SystemTime::now().duration_since(modified).ok())
         .is_some_and(|age| age > STALE_TEMP);
     if stale {
-        let _ = delete_file(path);
+        let _ = fs::remove_file(path);
     }
 }
 
@@ -548,6 +560,38 @@ mod tests {
 
         assert_eq!(error.code, FsErrorCode::TooLarge);
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_deleted_does_not_fail_the_claim() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().to_path_buf();
+        let mut store = RecoveryStore::with_limit(Some(dir.clone()), 4);
+        store.remove_file = |path| {
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("bad"))
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            fs::remove_file(path)
+        };
+        fs::write(dir.join("bad.meta"), "stray").unwrap(); // swept first
+        fs::write(dir.join("aa.bp"), "good").unwrap();
+        fs::write(dir.join("bad0.bp"), "too large").unwrap();
+        // The over-limit copy is the newest, so it is tried before the good one.
+        File::options()
+            .write(true)
+            .open(dir.join("bad0.bp"))
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+
+        let claim = store.claim("main").unwrap().expect("the good copy");
+
+        assert_eq!(claim.byte_length, 4);
+        assert!(dir.join("bad.meta").exists());
+        assert!(dir.join("bad0.bp").exists());
     }
 
     #[test]
