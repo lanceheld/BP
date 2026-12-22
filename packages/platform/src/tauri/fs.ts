@@ -12,8 +12,8 @@ import {
 /** `invoke` from `@tauri-apps/api/core`; injectable for tests. */
 export type Invoke = typeof coreInvoke;
 
-/** What `fs_open_dialog` and `fs_save_dialog` return for a picked file. */
-interface GrantDto {
+/** What `fs_open_dialog`, `fs_save_dialog` and `recent_open` return for a granted file. */
+export interface GrantDto {
   id: number;
   name: string;
   path: string;
@@ -25,14 +25,18 @@ export const GRANT_HEADER = 'bp-grant-id';
 /** Grant ids for handles this adapter created. Anything else is `not_granted`. */
 const grants = new WeakMap<FileHandle, number>();
 
-function toHandle(dto: GrantDto): FileHandle {
+/** A handle for a grant Rust made. Exported for `tauri/recent.ts` only (not from `tauri/index.ts`). */
+export function toHandle(dto: GrantDto): FileHandle {
   const handle: FileHandle = Object.freeze({ name: dto.name, path: dto.path });
   grants.set(handle, dto.id);
   return handle;
 }
 
+/** The grant id of a handle this adapter created, else undefined. For `tauri/recent.ts` only. */
+export const grantIdOf = (handle: FileHandle): number | undefined => grants.get(handle);
+
 function grantOf(handle: FileHandle): number {
-  const id = grants.get(handle);
+  const id = grantIdOf(handle);
   if (id === undefined) {
     throw new PlatformFsError('not_granted', 'File handle was not created by this adapter');
   }

@@ -1,5 +1,7 @@
-// The macOS menu bar through Rust (ADR 0018 §2, §3). Rust builds the whole bar once; after that only the label and
-// `enabled` of items change, by id, one call at a time.
+// The macOS menu bar through Rust (ADR 0018 §2, §3). Rust builds the whole bar with `menu_set`; after that only the
+// label and `enabled` of items change, by id, one call at a time. When the structure changes (the number of Open Recent
+// rows, ADR 0022 §6), or an update fails, the whole bar is sent again. `show` resolves once Rust has the nodes it was
+// given or newer ones, so the page can tell which rows the bar shows.
 import { Channel, invoke as coreInvoke } from '@tauri-apps/api/core';
 import type { MenuNode, PlatformMenuBar } from '../menu';
 import type { Invoke } from './fs';
@@ -23,23 +25,52 @@ function collect(nodes: readonly MenuNode[], into = new Map<string, ItemState>()
   return into;
 }
 
+/** What makes the structure: kinds, ids and roles, in order. Labels, keys and `enabled` are left out. */
+function structureKey(nodes: readonly MenuNode[]): string {
+  return nodes
+    .map((node) => {
+      switch (node.kind) {
+        case 'item':
+          return `i:${node.id}`;
+        case 'submenu':
+          return `m:${node.id}[${structureKey(node.items)}]`;
+        case 'separator':
+          return 's';
+        case 'system':
+          return `r:${node.role}`;
+      }
+    })
+    .join(',');
+}
+
 export function createTauriMenuBar(
   invoke: Invoke = coreInvoke,
   createChannel: CreateMenuChannel = (onMessage) => new Channel<string>(onMessage),
 ): PlatformMenuBar {
   /** What Rust has, as of the last call that succeeded. Null until `menu_set` has. */
   let sent: Map<string, ItemState> | null = null;
+  /** The structure of what `menu_set` last sent. */
+  let sentKey = '';
   let onCommand: (id: string) => void = () => {};
   /** The newest state that hasn't been looked at yet: states that arrive during a call replace each other. */
   let latest: readonly MenuNode[] | null = null;
   let running: Promise<void> | null = null;
   let isRunning = false;
 
+  /**
+   * Sends the whole bar. Each call gets a new channel: Rust drops the one it had, and Tauri then ends that channel on
+   * the page's side, so it can't be passed again.
+   */
+  async function set(nodes: readonly MenuNode[]): Promise<void> {
+    const channel = createChannel((id) => onCommand(id));
+    await invoke('menu_set', { nodes, onCommand: channel });
+    sent = collect(nodes);
+    sentKey = structureKey(nodes);
+  }
+
   async function send(nodes: readonly MenuNode[]): Promise<void> {
-    if (sent === null) {
-      const channel = createChannel((id) => onCommand(id));
-      await invoke('menu_set', { nodes, onCommand: channel });
-      sent = collect(nodes);
+    if (sent === null || structureKey(nodes) !== sentKey) {
+      await set(nodes);
       return;
     }
     const items: { id: string; label: string; enabled: boolean }[] = [];
@@ -58,8 +89,11 @@ export function createTauriMenuBar(
         sent.set(id, { label, enabled });
       }
     } catch (error) {
-      // Not recorded as sent, so the next change compares with what Rust has.
+      // Rust may now have some of the items and not others. The whole bar is sent again, so that what `show` resolves
+      // with is what the bar shows; if that fails too, `show` rejects (ADR 0018 §7: the page falls back to the
+      // hamburger).
       console.error('Blank Page: updating the menu failed.', error instanceof Error ? error.message : String(error));
+      await set(nodes);
     }
   }
 

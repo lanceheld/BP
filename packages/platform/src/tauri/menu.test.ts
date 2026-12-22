@@ -105,11 +105,13 @@ describe('createTauriMenuBar', () => {
     expect(calls.map(([cmd]) => cmd)).toEqual(['menu_set']);
   });
 
-  it('ignores an item that the first bar did not have', async () => {
+  it('sends the whole bar again for an item that the bar did not have', async () => {
     const { bar: menu, calls } = setup();
     await menu.show(bar(), () => {});
-    await menu.show([...bar(), { kind: 'submenu', id: 'new', label: 'New', items: [item('stranger')] }], () => {});
-    expect(calls).toHaveLength(1);
+    const more: MenuNode[] = [...bar(), { kind: 'submenu', id: 'new', label: 'New', items: [item('stranger')] }];
+    await menu.show(more, () => {});
+    expect(calls.map(([cmd]) => cmd)).toEqual(['menu_set', 'menu_set']);
+    expect(calls[1]?.[1]).toMatchObject({ nodes: more });
   });
 
   it('sends one update with the newest of three states that arrive during one call', async () => {
@@ -141,25 +143,104 @@ describe('createTauriMenuBar', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('logs a failed update and sends the item again with the next change', async () => {
-    let fail = true;
-    const { bar: menu, calls } = setup((cmd) => {
-      if (cmd === 'menu_update' && fail) {
+  it('logs a failed update and sends the whole bar again, on a new channel', async () => {
+    const {
+      bar: menu,
+      calls,
+      createChannel,
+    } = setup((cmd) => {
+      if (cmd === 'menu_update') {
         throw new Error('no such item');
       }
       return null;
     });
     await menu.show(bar(), () => {});
-    await expect(menu.show(undo('Undo Move', true), () => {})).resolves.toBeUndefined();
+    const nodes = undo('Undo Move', true);
+    await expect(menu.show(nodes, () => {})).resolves.toBeUndefined();
     expect(log).toHaveBeenCalledOnce();
     log.mockReset();
+    expect(calls.map(([cmd]) => cmd)).toEqual(['menu_set', 'menu_update', 'menu_set']);
+    expect(calls[2]?.[1]).toMatchObject({ nodes });
+    expect(createChannel).toHaveBeenCalledTimes(2);
 
-    fail = false;
-    await menu.show(undo('Undo Move', true), () => {}); // the same state: Rust still has the old one
-    expect(calls.slice(1).map(([cmd]) => cmd)).toEqual(['menu_update', 'menu_update']);
-    expect(calls[2]?.[1]).toEqual({ items: [{ id: 'edit.undo', label: 'Undo Move', enabled: true }] });
-    await menu.show(undo('Undo Move', true), () => {});
+    await menu.show(undo('Undo Move', true), () => {}); // what Rust has now: nothing to send
     expect(calls).toHaveLength(3);
+  });
+
+  it('rejects show if an update and the whole bar after it both fail', async () => {
+    let broken = false;
+    const { bar: menu } = setup((cmd) => {
+      if (cmd === 'menu_update' || broken) {
+        throw new Error('broken');
+      }
+      return null;
+    });
+    await menu.show(bar(), () => {});
+    broken = true;
+    await expect(menu.show(undo('Undo Move', true), () => {})).rejects.toThrow('broken');
+    expect(log).toHaveBeenCalledOnce();
+    log.mockReset();
+  });
+
+  it('sends the whole bar again, on a new channel, when the structure changes', async () => {
+    const { bar: menu, calls, createChannel, click } = setup();
+    const rows = (...labels: string[]): MenuNode[] => [
+      {
+        kind: 'submenu',
+        id: 'file',
+        label: 'File',
+        items: [
+          ...labels.map((label, n) => item(`file.openRecent.${n}`, label)),
+          { kind: 'separator' },
+          item('file.clearRecent', 'Clear Menu'),
+        ],
+      },
+      { kind: 'submenu', id: 'app', label: 'App', items: [{ kind: 'system', role: 'quit' }] },
+    ];
+    const first = vi.fn<(id: string) => void>();
+    const second = vi.fn<(id: string) => void>();
+    await menu.show(rows('A.bp'), first);
+    const two = rows('B.bp', 'A.bp');
+    await menu.show(two, second);
+    expect(calls[1]).toEqual(['menu_set', { nodes: two, onCommand: expect.anything() }]);
+    expect(createChannel).toHaveBeenCalledTimes(2);
+    click('file.openRecent.1');
+    expect(second.mock.calls).toEqual([['file.openRecent.1']]);
+    expect(first).not.toHaveBeenCalled();
+
+    // A reorder with the same number of rows is only a label change.
+    await menu.show(rows('A.bp', 'B.bp'), second);
+    expect(calls[2]).toEqual([
+      'menu_update',
+      {
+        items: [
+          { id: 'file.openRecent.0', label: 'A.bp', enabled: true },
+          { id: 'file.openRecent.1', label: 'B.bp', enabled: true },
+        ],
+      },
+    ]);
+    // A separator or a system item that moves is a structure change too.
+    await menu.show([...rows('A.bp', 'B.bp')].reverse(), second);
+    expect(calls[3]?.[0]).toBe('menu_set');
+    expect(createChannel).toHaveBeenCalledTimes(3);
+  });
+
+  it('resolves show only once the newest state has been sent', async () => {
+    const { bar: menu, calls, hold, release } = setup();
+    await menu.show(bar(), () => {});
+    hold(true);
+    let done = false;
+    const shown = menu
+      .show(undo('Undo A', true), () => {})
+      .then(() => {
+        done = true;
+      });
+    await settle();
+    expect(done).toBe(false);
+    release();
+    await shown;
+    expect(done).toBe(true);
+    expect(calls).toHaveLength(2);
   });
 
   it('rejects show if menu_set fails, and tries menu_set again with the next show', async () => {
