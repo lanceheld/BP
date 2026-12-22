@@ -348,8 +348,10 @@ for (const os of OSES) {
 
 test('it is disabled while a file command is running', async ({ page }) => {
   await page.addInitScript(() => {
-    // A picker that stays open until the test cancels it.
+    // A picker that stays open until the test cancels it. The app uses the pickers only where both exist, and Firefox
+    // and WebKit have neither.
     Object.assign(window, {
+      showSaveFilePicker: () => Promise.reject(new DOMException('', 'AbortError')),
       showOpenFilePicker: () =>
         new Promise((_, reject) => {
           Object.assign(window, { __bpCancelPicker: () => reject(new DOMException('', 'AbortError')) });
