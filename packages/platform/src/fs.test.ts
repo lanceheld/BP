@@ -41,10 +41,10 @@ describe('isPlatformFsErrorCode', () => {
   };
 
   it('matches the shared fixture exactly', () => {
-    const fromFixture = [...fixture.shared, ...fixture.tsOnly].sort();
+    const fromFixture = [...fixture.shared, ...(fixture.tsOnly as string[])].sort();
 
     expect(Object.keys(UNION).sort()).toEqual(fromFixture);
-    expect(fixture.tsOnly).toEqual(['unsupported']);
+    expect(fixture.tsOnly).toEqual([]); // `unsupported` is shared since ADR 0022 §8
   });
 
   it('accepts every code and nothing else', () => {

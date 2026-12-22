@@ -198,7 +198,7 @@ fn an_unknown_grant_is_not_granted() {
 }
 
 #[test]
-fn a_grant_without_a_valid_extension_is_not_recorded() {
+fn a_grant_without_a_valid_extension_is_unsupported() {
     let setup = Setup::new();
     let store = setup.store();
     let path = setup.doc("A.bp", b"x");
@@ -214,13 +214,15 @@ fn a_grant_without_a_valid_extension_is_not_recorded() {
         }],
     ] {
         let grant = setup.pick_with(&path, &accept);
-        assert_eq!(store.add(&setup.grants, grant.id).unwrap(), vec![]);
+        let error = store.add(&setup.grants, grant.id).unwrap_err();
+        assert_eq!(error.code, FsErrorCode::Unsupported);
     }
+    assert!(!setup.file().exists());
 }
 
 #[cfg(unix)]
 #[test]
-fn a_path_with_a_control_character_or_not_unicode_is_not_recorded() {
+fn a_path_with_a_control_character_or_not_unicode_is_unsupported() {
     use std::os::unix::ffi::OsStrExt;
 
     let setup = Setup::new();
@@ -232,9 +234,29 @@ fn a_path_with_a_control_character_or_not_unicode_is_not_recorded() {
         .join(std::ffi::OsStr::from_bytes(b"\xff.bp"));
     fs::write(&not_unicode, b"x").unwrap();
 
-    assert_eq!(setup.add(&store, &newline), vec![]);
-    assert_eq!(setup.add(&store, &not_unicode), vec![]);
+    for path in [&newline, &not_unicode] {
+        let error = store.add(&setup.grants, setup.pick(path).id).unwrap_err();
+        assert_eq!(error.code, FsErrorCode::Unsupported, "{path:?}");
+    }
     assert!(!setup.file().exists());
+}
+
+/// #205: an unstorable file next to stored ones leaves the list as it was, and the caller gets an
+/// error rather than a list whose first entry is another file.
+#[cfg(unix)]
+#[test]
+fn an_unstorable_file_is_an_error_and_leaves_the_list() {
+    let setup = Setup::new();
+    let store = setup.store();
+    let stored = setup.add(&store, &setup.doc("A.bp", b"a"));
+    let newline = setup.doc("b\nc.bp", b"x");
+
+    let error = store
+        .add(&setup.grants, setup.pick(&newline).id)
+        .unwrap_err();
+
+    assert_eq!(error.code, FsErrorCode::Unsupported);
+    assert_eq!(store.list().unwrap(), stored);
 }
 
 #[test]

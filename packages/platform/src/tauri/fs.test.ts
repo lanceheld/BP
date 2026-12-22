@@ -255,7 +255,7 @@ describe('createTauriFs: lazy save data', () => {
 });
 
 describe('createTauriFs: every error code survives the IPC rebuild', () => {
-  it.each(fixture.shared.concat(fixture.tsOnly))('%s', async (code) => {
+  it.each(fixture.shared.concat(fixture.tsOnly as string[]))('%s', async (code) => {
     const { invoke } = mockInvoke(() => {
       throw { code, message: `msg ${code}`, detail: `detail ${code}` };
     });

@@ -1,5 +1,5 @@
 {
   "$comment": "PlatformFsErrorCode contract (ADR 0013 §1). Read by packages/platform/src/fs.test.ts and by bp-fs's error tests; 'shared' must match FsErrorCode::ALL in wire order.",
-  "shared": ["not_granted", "not_found", "permission_denied", "no_space", "in_use", "too_large", "io"],
-  "tsOnly": ["unsupported"]
+  "shared": ["not_granted", "not_found", "permission_denied", "no_space", "in_use", "too_large", "io", "unsupported"],
+  "tsOnly": []
 }

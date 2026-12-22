@@ -114,6 +114,18 @@ describe('desktop recent files', () => {
     expect(calls.at(-1)).toEqual({ cmd: 'recent_add', args: { grantId: 7 } });
   });
 
+  it('rejects unsupported when Rust cannot record the file, so no other entry looks like it (#205)', async () => {
+    const { invoke } = mockInvoke({
+      fs_open_dialog: () => ({ id: 8, name: 'Odd.bp', path: '/Users/me/Odd.bp' }),
+      recent_add: () => {
+        throw { code: 'unsupported', message: 'Not supported', detail: "this file can't be kept" };
+      },
+    });
+    const handle = (await createTauriFs(invoke).openFile({ accept: [] })) as FileHandle;
+
+    await expect(createTauriRecent(invoke).add(handle)).rejects.toMatchObject({ code: 'unsupported' });
+  });
+
   it('ignores a handle it did not make, and gives the current list', async () => {
     const { invoke, calls } = mockInvoke({ recent_list: () => [entry('a-1')] });
 

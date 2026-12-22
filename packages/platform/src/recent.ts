@@ -30,7 +30,8 @@ export interface PlatformRecent {
   /**
    * Records a handle this platform's `fs` gave out, moving it to the top. A handle that can't be reopened later (a web
    * download-only handle) is ignored. Resolves the new list; a recorded handle's entry is first in it (`ui` takes it as
-   * the current document's entry).
+   * the current document's entry). A file the store can't keep (desktop: a path Rust won't store) rejects
+   * `unsupported`, so no other entry is taken for it.
    */
   add(handle: FileHandle): Promise<readonly RecentFile[]>;
   /**

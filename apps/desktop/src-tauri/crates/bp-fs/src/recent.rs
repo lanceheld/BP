@@ -105,10 +105,11 @@ impl RecentStore {
         read_store(file)
     }
 
-    /// Records the file of grant `grant_id`, or moves it to the top keeping its id. Resolves the
-    /// new list, whose first entry is that file. A path that can't be stored (not valid Unicode,
-    /// over 4,096 bytes, with a control character, or granted with no valid extension) isn't
-    /// recorded, and the list is returned unchanged.
+    /// Records the file of grant `grant_id`, or moves it to the top keeping its id, and resolves
+    /// the new list, whose first entry is that file. A grant that can't be stored (a path that
+    /// isn't valid Unicode, is over 4,096 bytes or has a control character, or extensions that
+    /// aren't 1 to 16 valid ones) is `unsupported`, and nothing is written, so the caller never
+    /// takes another file's entry for this one.
     pub fn add(&self, grants: &Grants, grant_id: u64) -> Result<Vec<RecentEntry>, FsError> {
         let grant = grants
             .get(grant_id)
@@ -123,7 +124,10 @@ impl RecentStore {
             .is_some()
             && are_valid_extensions(&grant.extensions);
         if !storable {
-            return Ok(entries);
+            return Err(FsError::with_detail(
+                FsErrorCode::Unsupported,
+                "this file can't be kept in the recent files list",
+            ));
         }
 
         let real = canonical(&grant.path);

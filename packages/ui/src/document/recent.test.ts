@@ -142,6 +142,21 @@ describe('the recent files store', () => {
     expect(names(store.getEntries())).toEqual(['Alpha.bp']);
   });
 
+  it('a file the platform cannot record leaves currentId unset and the list as it was (#205)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const memory = createMemoryRecent();
+    const store = createRecentFiles(memory.recent);
+    await store.record(file('Alpha.bp'));
+    const before = store.getEntries();
+    memory.fail.add = new PlatformFsError('unsupported', "this file can't be kept in the recent files list");
+
+    await store.record(file('Odd\nname.bp'));
+
+    expect(store.currentId()).toBeNull(); // not Alpha's id
+    expect(store.getEntries()).toBe(before);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
   it('clears currentId when its entry leaves the list', async () => {
     const memory = createMemoryRecent();
     const store = createRecentFiles(memory.recent);
