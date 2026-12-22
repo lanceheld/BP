@@ -169,3 +169,11 @@ Setup: add artboard `Alpha`, Save (writes `Untitled.bp`), copy its bytes in OPFS
 - What XD does for a missing file: message, and whether the entry stays.
 - We remove an entry on `permission_denied`. If that loses files that are only temporarily unreadable (network or cloud-synced folders), keep it instead.
 - Whether choosing the document that is already open does anything.
+
+## 11. As built (9c-2)
+
+Differences from, and details added to, the sections above. Not checked on macOS or Windows.
+
+- **Folder suffix:** every row in a group of equal labels gets the same number of folders (the fewest that makes them all differ). Folders with nothing visible are left out. The suffix is at most 60 characters and loses its end.
+- **Long names:** in the in-app menu the panel's CSS clipping can hide the suffix (and the native bar has no clipping). The desktop path `title` still tells the rows apart for pointer users.
+- **Reserved characters (differs from section 2):** desktop labels and path titles are cleaned like recovered names, so `< > : " | ? * \` in a file name are dropped there, and a name without `.bp` gains it. The app bar shows such a name unchanged. To be fixed in a follow-up.
