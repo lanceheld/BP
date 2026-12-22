@@ -176,6 +176,7 @@ function viewOf(
           <>
             <p data-testid="error-dialog-message">{request.message}</p>
             <p data-testid="error-dialog-state">{request.workState}</p>
+            {request.note !== undefined && <p data-testid="error-dialog-recent">{request.note}</p>}
           </>
         ),
         buttons: [{ testId: 'error-dialog-ok', label: ERROR_OK, look: 'primary', answer: 'ok', initial: true }],

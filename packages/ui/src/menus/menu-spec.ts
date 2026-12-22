@@ -5,10 +5,15 @@ import {
   commandLabel,
   isEnabled,
   isPlanned,
+  recentItemId,
+  RECENT_NONE_ID,
   type AppCommandId,
   type CommandState,
   type PerOs,
+  type RecentItemId,
 } from '../commands/app-commands';
+import { shortDisplayName } from '../document/display-name';
+import { RECENT } from '../document/strings';
 import type { MenuNode as PlatformMenuNode, SystemRole } from '@bp/platform';
 import { shortcutFor } from '../commands/shortcuts';
 import type { OsId } from '../shell/platform';
@@ -22,9 +27,11 @@ export type MenuEntry = { os?: 'mac' | 'other'; host?: 'desktop' } & (
   | { kind: 'submenu'; id: string; label: PerOs<string>; items: readonly MenuEntry[] }
   | { kind: 'separator' }
   | { kind: 'system'; role: SystemRole }
+  /** File > Open Recent's entries, from `CommandState.recent` (ADR 0022 §6): one row each, or No Recent Files. */
+  | { kind: 'recentFiles' }
 );
 
-export type MenuNode = PlatformMenuNode<AppCommandId>;
+export type MenuNode = PlatformMenuNode<AppCommandId | RecentItemId>;
 export type { SystemRole };
 
 const cmd = (id: AppCommandId, os?: 'mac' | 'other', host?: 'desktop'): MenuEntry => ({
@@ -91,7 +98,7 @@ export const MENU_BAR: readonly MenuEntry[] = [
   sub('file', 'File', [
     cmd('file.new'),
     cmd('file.open'),
-    sub('file.openRecent', 'Open Recent', [cmd('file.clearRecent')]),
+    sub('file.openRecent', 'Open Recent', [{ kind: 'recentFiles' }, sep, cmd('file.clearRecent')]),
     sep,
     cmd('file.close'),
     cmd('file.save'),
@@ -295,6 +302,25 @@ function tidy(nodes: MenuNode[]): MenuNode[] {
   return out;
 }
 
+/**
+ * File > Open Recent's rows (docs/ui/open-recent.md sections 1 to 3): ids are positions in `state.recent`. Labels are
+ * cleaned and shortened in the middle, keeping the extension, which also keeps them under what the native menu takes.
+ */
+function recentRows(state: CommandState): MenuNode[] {
+  if (state.recent.length === 0) {
+    return [{ kind: 'item', id: RECENT_NONE_ID, label: RECENT.none, keys: null, enabled: false, checked: null }];
+  }
+  const enabled = !state.busy && !state.dialogOpen;
+  return state.recent.map((entry, position) => ({
+    kind: 'item',
+    id: recentItemId(position),
+    label: shortDisplayName(entry.name),
+    keys: null,
+    enabled,
+    checked: null,
+  }));
+}
+
 /** Where the menu is shown, apart from the keys' OS. */
 export interface MenuHost {
   /** Which structure: macOS's (app menu, system items) or the other (Preferences under Edit, About under Help). Default: from the OS. A browser on a Mac shows `other`, with Mac keys. */
@@ -305,7 +331,8 @@ export interface MenuHost {
 
 /**
  * Pure. Picks the entries and labels of this host and fills in keys (`os`) and state. The result is plain JSON. State
- * changes `label`, `enabled` and `checked`, never the structure.
+ * changes `label`, `enabled` and `checked`, and never the structure, except for one thing: the number of recent files
+ * (ADR 0022 §6).
  *
  * Labels that show two states ("Lock / Unlock"): a planned item keeps its "A / B" label while it is disabled, the
  * action that applies in a new document first (objects start unlocked and visible, grids hidden, guides visible,
@@ -355,6 +382,9 @@ export function resolveMenu(
         break;
       case 'system':
         nodes.push({ kind: 'system', role: entry.role });
+        break;
+      case 'recentFiles':
+        nodes.push(...recentRows(state));
         break;
     }
   }

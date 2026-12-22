@@ -5,6 +5,7 @@ import { bindings } from '../commands/keymap';
 import { createDocumentRuntime, type DocumentRuntime } from '../document/runtime';
 import type { OsId } from '../shell/platform';
 import { createFakePlatform } from '../testing/fake-platform';
+import { createMemoryRecent } from '../testing/memory-recent';
 import { installModalDialog } from '../testing/modal-dialog';
 import { insertArtboard } from '../testing/insert-artboard';
 import { AppMenu } from './AppMenu';
@@ -836,5 +837,103 @@ describe('panel rows (#12, slice 12b)', () => {
     key(row('view.panel.plugins'), 'Enter');
     expect(runtime.leftPanel.getState().open).toBeNull();
     expect(document.activeElement).toBe(button());
+  });
+});
+
+describe('File > Open Recent (docs/ui/open-recent.md)', () => {
+  /** Mounts with Beta.bp and Alpha.bp in the list, and opens the submenu by keyboard. */
+  async function mountWithRecent({ supported = true, files = ['Alpha.bp', 'Beta.bp'] } = {}) {
+    const memory = createMemoryRecent({ supported });
+    for (const name of files) {
+      memory.seed(Object.freeze({ name }));
+    }
+    runtime = createDocumentRuntime(createFakePlatform({}, {}, null, undefined, memory.recent));
+    runtime.recent.start();
+    await vi.waitFor(() => expect(runtime.recent.getEntries()).toHaveLength(files.length));
+    render(
+      <>
+        <AppMenu runtime={runtime} os="windows" desktop={false} />
+        <main tabIndex={0} aria-label="Canvas" />
+      </>,
+    );
+    button().focus();
+    key(button(), 'ArrowDown');
+    key(row('file'), 'ArrowRight');
+    key(row('file.new'), 'ArrowDown');
+    key(row('file.open'), 'ArrowDown');
+    key(row('file.openRecent'), 'ArrowRight');
+    return memory;
+  }
+
+  beforeEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lists the entries newest first; Right focuses the first and Left goes back', async () => {
+    await mountWithRecent();
+    expect(labels(panel('file.openRecent'))).toEqual(['Beta.bp', 'Alpha.bp', 'Clear Recent']);
+    expect(document.activeElement).toBe(row('file.openRecent.0'));
+    key(row('file.openRecent.0'), 'ArrowLeft');
+    expect(document.activeElement).toBe(row('file.openRecent'));
+  });
+
+  it('a click on a row calls openRecent with its entry before the menu closes', async () => {
+    await mountWithRecent();
+    const alphaId = runtime.recent.getEntries()[1]!.id;
+    let menuOpenAtCall: boolean | null = null;
+    const openRecent = vi.spyOn(runtime, 'openRecent').mockImplementation(async () => {
+      menuOpenAtCall = screen.queryByTestId('app-menu-panel-file.openRecent') !== null;
+    });
+
+    fireEvent.click(row('file.openRecent.1'));
+
+    expect(openRecent).toHaveBeenCalledExactlyOnceWith(alphaId);
+    expect(menuOpenAtCall).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it("rows don't change while the menu is open, and a click opens the file the row showed", async () => {
+    await mountWithRecent();
+    const shown = runtime.recent.getEntries();
+    const openRecent = vi.spyOn(runtime, 'openRecent').mockResolvedValue();
+
+    await act(() => runtime.recent.record(Object.freeze({ name: 'Gamma.bp' })));
+    expect(runtime.recent.getEntries()).toHaveLength(3);
+
+    expect(labels(panel('file.openRecent'))).toEqual(['Beta.bp', 'Alpha.bp', 'Clear Recent']);
+    fireEvent.click(row('file.openRecent.0'));
+    expect(openRecent).toHaveBeenCalledWith(shown[0]!.id);
+
+    clickOpen();
+    fireEvent.click(row('file'));
+    fireEvent.click(row('file.openRecent'));
+    expect(labels(panel('file.openRecent'))).toEqual(['Gamma.bp', 'Beta.bp', 'Alpha.bp', 'Clear Recent']);
+  });
+
+  it('Clear Recent empties the list and closes the menu', async () => {
+    const memory = await mountWithRecent();
+    fireEvent.click(row('file.clearRecent'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(runtime.recent.getEntries()).toEqual([]);
+    await vi.waitFor(() => expect(memory.names()).toEqual([]));
+  });
+
+  it('the empty state: two disabled rows that keep the menu open, and the hint where the browser cannot reopen', async () => {
+    await mountWithRecent({ supported: false, files: [] });
+    const none = row('file.openRecent.none');
+    expect(labels(panel('file.openRecent'))).toEqual(['No Recent Files', 'Clear Recent']);
+    expect(none.getAttribute('aria-disabled')).toBe('true');
+    expect(none.title).toBe('This browser can’t reopen files. Use Open instead.');
+    expect(row('file.clearRecent').getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(none);
+
+    fireEvent.click(none);
+    fireEvent.click(row('file.clearRecent'));
+    expect(panel('file.openRecent')).toBeTruthy();
+  });
+
+  it('no hint on the empty row where the browser can reopen files', async () => {
+    await mountWithRecent({ files: [] });
+    expect(row('file.openRecent.none').title).toBe('');
   });
 });

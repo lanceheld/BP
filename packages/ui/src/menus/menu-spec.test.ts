@@ -3,6 +3,7 @@ import {
   APP_COMMANDS,
   appCommand,
   isPlanned,
+  isRecentItemId,
   KEYMAP_ONLY,
   type AppCommandId,
   type CommandState,
@@ -46,6 +47,7 @@ const CLEAN: CommandState = {
   canZoomOut: true,
   hasContent: false,
   zoom: 1,
+  recent: [],
 };
 /** Keys that macOS gives to the system items: Hide, Hide Others, Quit, Minimize, Full Screen, Cut, Copy, Paste. */
 const MAC_SYSTEM_KEYS: readonly Keys[] = [
@@ -64,8 +66,9 @@ const entriesOf = (entries: readonly MenuEntry[]): MenuEntry[] =>
 const itemsOf = (nodes: readonly MenuNode[]): MenuNode[] =>
   nodes.flatMap((node) => (node.kind === 'submenu' ? [node, ...itemsOf(node.items)] : [node]));
 const resolved = (os: OsId, state: CommandState = CLEAN) => resolveMenu(MENU_BAR, os, state);
+/** Command ids only: File > Open Recent's rows are positions, not commands. */
 const commandIds = (os: OsId): AppCommandId[] =>
-  itemsOf(resolved(os)).flatMap((node) => (node.kind === 'item' ? [node.id] : []));
+  itemsOf(resolved(os)).flatMap((node) => (node.kind === 'item' && !isRecentItemId(node.id) ? [node.id] : []));
 /** The shape of a menu, without what state changes. */
 const shape = (nodes: readonly MenuNode[]): unknown[] =>
   nodes.map((node) =>
@@ -594,5 +597,69 @@ describe('the zoom dropdown (docs/ui/canvas-navigation.md section 6)', () => {
     expect(
       rows(items({ ...CLEAN, dialogOpen: true, hasContent: true, selectionCount: 1 })).some((n) => n.enabled),
     ).toBe(false);
+  });
+});
+
+describe('File > Open Recent (docs/ui/open-recent.md sections 1 to 3)', () => {
+  const recentPanel = (state: CommandState, os: OsId = 'windows') => {
+    const file = resolveMenu(MENU_BAR, os, state).find((node) => node.kind === 'submenu' && node.id === 'file');
+    const sub = (file as Extract<MenuNode, { kind: 'submenu' }>).items.find(
+      (node) => node.kind === 'submenu' && node.id === 'file.openRecent',
+    );
+    return (sub as Extract<MenuNode, { kind: 'submenu' }>).items;
+  };
+  const three = [
+    { id: 'c', name: 'Checkout.bp', openedAt: 3 },
+    { id: 'b', name: 'Landing page.bp', openedAt: 2 },
+    { id: 'a', name: 'Alpha.bp', openedAt: 1 },
+  ];
+
+  it('empty: a disabled No Recent Files, a separator and a disabled Clear', () => {
+    expect(recentPanel(CLEAN)).toEqual([
+      { kind: 'item', id: 'file.openRecent.none', label: 'No Recent Files', keys: null, enabled: false, checked: null },
+      { kind: 'separator' },
+      { kind: 'item', id: 'file.clearRecent', label: 'Clear Recent', keys: null, enabled: false, checked: null },
+    ]);
+    expect(recentPanel(CLEAN, 'mac').at(-1)).toMatchObject({ label: 'Clear Menu' });
+  });
+
+  it('lists the entries newest first, with position ids, and an enabled Clear', () => {
+    const items = recentPanel({ ...CLEAN, recent: three });
+    expect(items.map((node) => (node.kind === 'item' ? [node.id, node.label, node.enabled, node.keys] : '-'))).toEqual([
+      ['file.openRecent.0', 'Checkout.bp', true, null],
+      ['file.openRecent.1', 'Landing page.bp', true, null],
+      ['file.openRecent.2', 'Alpha.bp', true, null],
+      '-',
+      ['file.clearRecent', 'Clear Recent', true, null],
+    ]);
+  });
+
+  it.each<[string, Partial<CommandState>]>([
+    ['busy', { busy: true }],
+    ['a dialog open', { dialogOpen: true }],
+  ])('disables every row with %s', (_name, state) => {
+    expect(recentPanel({ ...CLEAN, ...state, recent: three }).some((n) => n.kind === 'item' && n.enabled)).toBe(false);
+  });
+
+  it('cuts a long name in the middle, keeping .bp, and cleans it', () => {
+    const long = `${'a'.repeat(252)}.bp`;
+    const override = String.fromCodePoint(0x202e);
+    const [first, second] = recentPanel({
+      ...CLEAN,
+      recent: [
+        { id: 'x', name: long, openedAt: 2 },
+        { id: 'y', name: `Land${override}ing.bp`, openedAt: 1 },
+      ],
+    });
+    const label = (first as { label: string }).label;
+    expect(Array.from(label)).toHaveLength(80);
+    expect(label).toContain('…');
+    expect(label.endsWith('.bp')).toBe(true);
+    expect((second as { label: string }).label).toBe('Landing.bp');
+  });
+
+  it('survives a JSON round trip with entries', () => {
+    const menu = resolveMenu(MENU_BAR, 'mac', { ...CLEAN, recent: three });
+    expect(JSON.parse(JSON.stringify(menu))).toEqual(menu);
   });
 });

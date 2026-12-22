@@ -5,6 +5,7 @@ import type { AppCommandId } from '../commands/app-commands';
 import { createDocumentRuntime } from '../document/runtime';
 import { INTERNAL_ERROR } from '../document/strings';
 import { createFakePlatform } from '../testing/fake-platform';
+import { createMemoryRecent } from '../testing/memory-recent';
 import { insertArtboard } from '../testing/insert-artboard';
 import { connectNativeMenu } from './native-menu';
 
@@ -357,5 +358,48 @@ describe('connectNativeMenu', () => {
     insertArtboard(runtime.editor);
     await Promise.resolve();
     expect(onFailure).toHaveBeenCalledOnce();
+  });
+});
+
+describe('connectNativeMenu and File > Open Recent (ADR 0022 §6)', () => {
+  async function recentSetup() {
+    const memory = createMemoryRecent();
+    memory.seed(Object.freeze({ name: 'Alpha.bp' }));
+    memory.seed(Object.freeze({ name: 'Beta.bp' }));
+    const shows: { nodes: readonly PlatformMenuNode[]; onCommand: (id: string) => void }[] = [];
+    const bar: PlatformMenuBar = { show: async (nodes, onCommand) => void shows.push({ nodes, onCommand }) };
+    const runtime = createDocumentRuntime(createFakePlatform({}, {}, null, undefined, memory.recent));
+    const stop = connectNativeMenu(runtime, bar, () => {});
+    const recentRows = () => {
+      const file = shows.at(-1)!.nodes.find((n) => n.kind === 'submenu' && n.id === 'file');
+      const sub = (file as Extract<PlatformMenuNode, { kind: 'submenu' }>).items.find(
+        (n) => n.kind === 'submenu' && n.id === 'file.openRecent',
+      ) as Extract<PlatformMenuNode, { kind: 'submenu' }>;
+      return sub.items.map((n) => (n.kind === 'item' ? `${n.id} ${n.label}` : '-'));
+    };
+    return { memory, runtime, shows, stop, recentRows, click: (id: string) => shows.at(-1)!.onCommand(id) };
+  }
+
+  it('shows the list once it is read, with Clear Menu, and opens the entry a position showed', async () => {
+    const { runtime, recentRows, click, stop } = await recentSetup();
+    expect(recentRows()).toEqual(['file.openRecent.none No Recent Files', '-', 'file.clearRecent Clear Menu']);
+
+    runtime.recent.start();
+    await vi.waitFor(() => expect(recentRows()).toHaveLength(4));
+    expect(recentRows()).toEqual([
+      'file.openRecent.0 Beta.bp',
+      'file.openRecent.1 Alpha.bp',
+      '-',
+      'file.clearRecent Clear Menu',
+    ]);
+    const openRecent = vi.spyOn(runtime, 'openRecent').mockResolvedValue();
+
+    click('file.openRecent.1');
+    expect(openRecent).toHaveBeenCalledExactlyOnceWith(runtime.recent.getEntries()[1]!.id);
+
+    click('file.openRecent.7');
+    click('file.openRecent.none');
+    expect(openRecent).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

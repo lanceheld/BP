@@ -1,12 +1,14 @@
 // The macOS menu bar's side in the page (ADR 0018 §3, §5). No React: it subscribes to the editor, the session, the
 // dialogs and the left panel (whose View items say Show or Hide, shell-layout.md section 11.8.4), keeps the platform's
-// bar in step with `resolveMenu`, and turns a click into `runCommand`.
+// bar in step with `resolveMenu`, and turns a click into `runMenuItem`. The recent files store changes the Open Recent
+// rows (ADR 0022 §6), whose ids are positions in the list the bar was last given.
 import type { MenuNode as PlatformMenuNode, PlatformMenuBar } from '@bp/platform';
 import {
   APP_COMMANDS,
   commandLabel,
+  isRecentItemId,
   readCommandState,
-  runCommand,
+  runMenuItem,
   sameState,
   type AppCommandId,
   type CommandState,
@@ -84,9 +86,10 @@ export function connectNativeMenu(
     if (WAITS_FOR_FILE_COMMAND.includes(id) && readCommandState(runtime).busy) {
       return;
     }
-    // Anything else from outside is not ours to run (`runCommand` throws on an id it doesn't know).
-    if (isAppCommand(id)) {
-      runCommand(id, runtime);
+    // Anything else from outside is not ours to run (`runCommand` throws on an id it doesn't know). A recent row is
+    // resolved against the list its labels came from.
+    if (isAppCommand(id) || isRecentItemId(id)) {
+      runMenuItem(id, runtime, shown?.state.recent ?? []);
     }
   };
 
@@ -124,6 +127,7 @@ export function connectNativeMenu(
     runtime.dialogs.subscribe(onStateChange),
     runtime.leftPanel.subscribe(onStateChange),
     runtime.view.subscribe(onStateChange),
+    runtime.recent.subscribe(onStateChange),
     () => document.removeEventListener('focusin', onFocusIn),
     () => document.removeEventListener('focusout', onFocusOut),
   ];

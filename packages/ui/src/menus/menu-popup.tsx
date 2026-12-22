@@ -1,5 +1,5 @@
 // The in-app menu engine (docs/ui/app-menu.md, ADR 0019 §2): open state, submenus, timers, pointer, keyboard and
-// dismissal, and the panels. It renders what `resolveMenu` returns and runs commands only through `runCommand`. Two
+// dismissal, and the panels. It renders what `resolveMenu` returns and runs commands only through `runMenuItem`. Two
 // owners use it: the hamburger (`AppMenu`, slice 11b) and the canvas context menu (`CanvasContextMenu`, slice 11d).
 import {
   useCallback,
@@ -14,9 +14,10 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { readCommandState, runCommand, sameState } from '../commands/app-commands';
+import { readCommandState, RECENT_NONE_ID, runMenuItem, sameState, type AppCommandId } from '../commands/app-commands';
 import { ariaKeyshortcuts, formatKeys } from '../commands/shortcuts';
 import type { DocumentRuntime } from '../document/runtime';
+import { RECENT } from '../document/strings';
 import { Icon } from '../icons';
 import type { OsId } from '../shell/platform';
 import { DISPLAY_ONLY_HINTS, GRACE_MS } from './menu-constants';
@@ -227,9 +228,11 @@ export function useMenuPopup(options: MenuPopupOptions): MenuPopup {
     if (!open) {
       return undefined;
     }
+    // The recent files are kept as they were when the menu opened, so no row moves under the pointer and a click
+    // opens the file whose name it showed (docs/ui/open-recent.md section 3).
     const refresh = (): void =>
       setState((previous) => {
-        const next = readCommandState(runtime);
+        const next = { ...readCommandState(runtime), recent: previous.recent };
         return sameState(previous, next) ? previous : next;
       });
     refresh();
@@ -384,7 +387,7 @@ export function useMenuPopup(options: MenuPopupOptions): MenuPopup {
     // Focus first, so a dialog that the command opens remembers an element that still exists; then run, synchronously,
     // so a file picker still has the click's user activation.
     callbacks.current.focusTarget('command', openedBy.current)?.focus();
-    runCommand(row.id, runtime);
+    runMenuItem(row.id, runtime, state.recent);
     close(false);
   };
 
@@ -594,6 +597,7 @@ export function useMenuPopup(options: MenuPopupOptions): MenuPopup {
             checkRole={options.checkRole ?? 'menuitemcheckbox'}
             os={os}
             desktop={desktop}
+            emptyRecentHint={runtime.recent.supported ? undefined : RECENT.unsupportedHint}
             active={active}
             openPath={openPath}
             panelEls={panelEls}
@@ -642,6 +646,8 @@ interface MenuPanelProps {
   checkRole: 'menuitemcheckbox' | 'menuitemradio';
   os: OsId;
   desktop: boolean;
+  /** The `title` of No Recent Files, where the browser can't reopen files (open-recent.md section 7). */
+  emptyRecentHint: string | undefined;
   active: { depth: number; key: string } | null;
   openPath: readonly string[];
   panelEls: { readonly current: Map<string, HTMLElement> };
@@ -663,6 +669,7 @@ interface MenuPanelProps {
 function MenuPanel(props: MenuPanelProps) {
   const { panel, domId, testId, rootTestId, checkRole, os, desktop, active, openPath, panelEls, rowEls, placeRoot } =
     props;
+  const { emptyRecentHint } = props;
   const ref = useRef<HTMLDivElement>(null);
   const checkable = panel.items.some((node) => node.kind === 'item' && node.checked !== null);
 
@@ -720,7 +727,8 @@ function MenuPanel(props: MenuPanelProps) {
         const isActive = active?.depth === panel.depth && active.key === node.id;
         const submenu = node.kind === 'submenu';
         const keys = node.kind === 'item' ? node.keys : null;
-        const hint = node.kind === 'item' && os !== 'mac' && desktop ? DISPLAY_ONLY_HINTS[node.id] : undefined;
+        const hint =
+          node.kind === 'item' && os !== 'mac' && desktop ? DISPLAY_ONLY_HINTS[node.id as AppCommandId] : undefined;
         const shortcut = keys !== null ? formatKeys(keys, os) : hint;
         const disabled = node.kind === 'item' && !node.enabled;
         const checked = node.kind === 'item' ? node.checked : null;
@@ -742,6 +750,7 @@ function MenuPanel(props: MenuPanelProps) {
             aria-haspopup={submenu ? 'menu' : undefined}
             aria-expanded={submenu ? openPath[panel.depth] === node.id : undefined}
             aria-controls={submenu && openPath[panel.depth] === node.id ? props.panelDomId(node.id) : undefined}
+            title={node.id === RECENT_NONE_ID ? emptyRecentHint : undefined}
             className="bp-menu-row"
             data-testid={`${testId}-item-${node.id}`}
             data-active={isActive ? 'true' : undefined}

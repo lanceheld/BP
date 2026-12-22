@@ -46,7 +46,11 @@ export interface DocumentSession {
   getState(): DocumentSessionState;
   subscribe(listener: () => void): () => void;
   newDocument(): Promise<SessionResult>;
-  open(): Promise<SessionResult>;
+  /**
+   * `pick` replaces the Open dialog (default `fs.openFile`), for Open Recent (ADR 0022 §3). Same order: pick, approve,
+   * read, install. `pick` is called synchronously: it may need the caller's user activation.
+   */
+  open(pick?: () => Promise<FileHandle | null>): Promise<SessionResult>;
   /** Save As when the document was never saved. */
   save(): Promise<SessionResult>;
   saveAs(): Promise<SessionResult>;
@@ -68,6 +72,12 @@ export interface DocumentSessionDeps {
   codec?: { read: typeof readBp; write: typeof writeBp };
   /** Default: one empty page. */
   createDocument?: () => BpDocument;
+  /**
+   * The document is now tied to `handle`: after every install from a file (Open, Open Recent) and every successful
+   * write (Save, Save As, a save from the unsaved-changes prompt), right after subscribers are told. Never after a
+   * failure, a cancel, New, Close, Revert or Restore (ADR 0022 §3, open-recent.md section 1.1).
+   */
+  onFile?: (handle: FileHandle) => void;
 }
 
 const UNTITLED = 'Untitled';
@@ -84,7 +94,7 @@ function failed(during: 'open' | 'save' | 'revert', error: unknown): SessionResu
 }
 
 export function createDocumentSession(deps: DocumentSessionDeps): DocumentSession {
-  const { editor, fs, prompts } = deps;
+  const { editor, fs, prompts, onFile } = deps;
   const codec = deps.codec ?? { read: readBp, write: writeBp };
   const createDocument = deps.createDocument ?? (() => createEmptyDocument());
 
@@ -228,6 +238,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
     restoredName = null;
     editor.markSaved(point); // not the current state: edits made during the save stay edited
     notify();
+    onFile?.(saved);
     return DONE;
   }
 
@@ -271,10 +282,10 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
     return DONE;
   }
 
-  async function openPicked(): Promise<SessionResult> {
+  async function openPicked(pick: () => Promise<FileHandle | null>): Promise<SessionResult> {
     let picked: FileHandle | null;
     try {
-      picked = await fs.openFile({ accept: ACCEPT });
+      picked = await pick();
     } catch (error) {
       return failed('open', error);
     }
@@ -295,6 +306,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
       }
       if (editor.getState().document === approval.document) {
         install(file.document, picked, file.resources);
+        onFile?.(picked);
         return DONE;
       }
       // Edited while loading: ask again.
@@ -334,7 +346,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
       };
     },
     newDocument: () => run('new', () => replaceWithBlank('new')),
-    open: () => run('open', openPicked),
+    open: (pick = () => fs.openFile({ accept: ACCEPT })) => run('open', () => openPicked(pick)),
     save: () => run('save', () => write(handle)),
     saveAs: () => run('saveAs', () => write(null)),
     revert: () => run('revert', revertToSaved),

@@ -2,11 +2,13 @@ import { writeBp } from '@bp/io';
 import { createDocument, createNode } from '@bp/model';
 import { PlatformFsError, type FileHandle, type PlatformFs, type PlatformKind } from '@bp/platform';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BpFormatError } from '@bp/io';
 import { createFakePlatform } from '../testing/fake-platform';
+import { createMemoryRecent } from '../testing/memory-recent';
 import { insertArtboard } from '../testing/insert-artboard';
 import type { FileCommandId } from './file-shortcuts';
 import { createDocumentRuntime } from './runtime';
-import { WORK_STATE } from './strings';
+import { ERROR_RECENT_REMOVED, WORK_STATE } from './strings';
 import { documentHooks, registerDocumentRuntime } from './test-hooks';
 
 const log = vi.spyOn(console, 'error');
@@ -450,5 +452,230 @@ describe('test hooks', () => {
     expect(documentHooks().state().name).toBe('Untitled');
     other();
     expect(() => documentHooks()).toThrow(/not ready/);
+  });
+});
+
+describe('openRecent (ADR 0022 §4, docs/ui/open-recent.md section 5)', () => {
+  /** A runtime whose recent list has Beta.bp (newest) and Alpha.bp, both readable. */
+  async function recentSetup({ readFile }: { readFile?: PlatformFs['readFile'] } = {}) {
+    const memory = createMemoryRecent();
+    const alpha = file('Alpha.bp');
+    const beta = file('Beta.bp');
+    const alphaId = memory.seed(alpha);
+    const betaId = memory.seed(beta);
+    const boards = new Map<FileHandle, string>([
+      [alpha, 'Alpha'],
+      [beta, 'Beta'],
+    ]);
+    const fs = {
+      openFile: vi.fn<PlatformFs['openFile']>(async () => null),
+      readFile: vi.fn<PlatformFs['readFile']>(
+        readFile ??
+          (async (handle) => {
+            const document = createDocument();
+            const board = { ...createNode('artboard'), id: 'a', name: boards.get(handle) ?? '?' };
+            document.nodes = { a: board };
+            document.pages[0]?.children.push('a');
+            return writeBp(document, new Map());
+          }),
+      ),
+      saveFile: vi.fn<PlatformFs['saveFile']>(async (handle) => handle),
+      savesByDownload: vi.fn<PlatformFs['savesByDownload']>(() => false),
+    };
+    const platform = createFakePlatform(fs, {}, null, undefined, memory.recent);
+    const runtime = createDocumentRuntime(platform);
+    runtime.recent.start();
+    await vi.waitFor(() => expect(runtime.recent.getEntries()).toHaveLength(2));
+    memory.calls.length = 0;
+    const dialog = () => runtime.dialogs.getState();
+    const answer = (value: Parameters<typeof runtime.dialogs.answer>[1]) =>
+      runtime.dialogs.answer(dialog()?.id as number, value);
+    const boardName = () => runtime.editor.getState().document.nodes.a?.name;
+    const listed = () => runtime.recent.getEntries().map((entry) => entry.name);
+    return { runtime, memory, fs, alpha, beta, alphaId, betaId, dialog, answer, boardName, listed };
+  }
+
+  it('opens the entry, asking the platform synchronously, resets the view and moves it to the top', async () => {
+    const { runtime, memory, alpha, alphaId, boardName, listed } = await recentSetup();
+    runtime.view.setViewport({ zoom: 2, panX: 10, panY: 5 });
+
+    const opening = runtime.openRecent(alphaId);
+    expect(memory.calls).toEqual([{ call: 'open', arg: alphaId }]);
+    await opening;
+    await vi.waitFor(() => expect(listed()).toEqual(['Alpha.bp', 'Beta.bp']));
+
+    expect(boardName()).toBe('Alpha');
+    expect(runtime.session.getState()).toMatchObject({ name: 'Alpha.bp', handle: alpha, edited: false });
+    expect(runtime.view.getState().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
+    expect(runtime.recent.currentId()).toBe(alphaId);
+    expect(runtime.dialogs.getState()).toBeNull();
+  });
+
+  it("does nothing for the current document's own entry, even when it is edited", async () => {
+    const { runtime, memory, alphaId, dialog } = await recentSetup();
+    await runtime.openRecent(alphaId);
+    await vi.waitFor(() => expect(runtime.recent.currentId()).toBe(alphaId));
+    expect(runtime.editor.dispatch('node.rename', { id: 'a', name: 'Edited' }).ok).toBe(true);
+    memory.calls.length = 0;
+
+    await runtime.openRecent(alphaId);
+
+    expect(memory.calls).toEqual([]);
+    expect(dialog()).toBeNull();
+    expect(runtime.session.getState().edited).toBe(true);
+  });
+
+  it('asks about unsaved changes after the permission, as File > Open does', async () => {
+    const { runtime, betaId, dialog, answer, boardName } = await recentSetup();
+    insertArtboard(runtime.editor);
+
+    const opening = runtime.openRecent(betaId);
+    await vi.waitFor(() => expect(dialog()).toMatchObject({ kind: 'unsaved', before: 'open' }));
+    answer('cancel');
+    await opening;
+    expect(runtime.session.getState().edited).toBe(true);
+
+    const again = runtime.openRecent(betaId);
+    await vi.waitFor(() => expect(dialog()).toMatchObject({ kind: 'unsaved' }));
+    answer('discard');
+    await again;
+    expect(boardName()).toBe('Beta');
+  });
+
+  it.each<[string, () => Error, boolean]>([
+    ['not_found', () => new PlatformFsError('not_found', 'gone'), true],
+    ['permission_denied', () => new PlatformFsError('permission_denied', 'no'), true],
+    ['not_granted', () => new PlatformFsError('not_granted', 'no'), true],
+    ['in_use', () => new PlatformFsError('in_use', 'busy'), false],
+    ['io', () => new PlatformFsError('io', 'broken'), false],
+    ['too_large', () => new PlatformFsError('too_large', 'big'), false],
+    ['newer_version', () => new BpFormatError('newer_version', 'newer'), false],
+    ['corrupt', () => new BpFormatError('corrupt', 'bad'), false],
+  ])('a read that fails with %s: removed %s', async (_code, error, removed) => {
+    const { runtime, alphaId, dialog, listed } = await recentSetup({
+      readFile: () => Promise.reject(error()),
+    });
+
+    await runtime.openRecent(alphaId);
+
+    expect(dialog()).toMatchObject({
+      kind: 'error',
+      title: 'Can’t open the file',
+      workState: WORK_STATE.openFailed,
+    });
+    if (removed) {
+      expect(dialog()).toMatchObject({ note: ERROR_RECENT_REMOVED });
+      expect(listed()).toEqual(['Beta.bp']); // already when the dialog shows
+    } else {
+      expect(dialog()).not.toHaveProperty('note');
+      expect(listed()).toEqual(['Beta.bp', 'Alpha.bp']);
+    }
+  });
+
+  it('removes an entry the platform no longer knows (not_found from open)', async () => {
+    const { runtime, memory, alphaId, dialog, listed } = await recentSetup();
+    memory.opens.set(alphaId, () => Promise.reject(new PlatformFsError('not_found', 'gone')));
+
+    await runtime.openRecent(alphaId);
+
+    expect(dialog()).toMatchObject({ kind: 'error', note: ERROR_RECENT_REMOVED });
+    expect(listed()).toEqual(['Beta.bp']);
+  });
+
+  it('keeps the entry when the permission request itself throws permission_denied (no user activation)', async () => {
+    const { runtime, memory, alphaId, dialog, listed } = await recentSetup();
+    memory.opens.set(alphaId, () => Promise.reject(new PlatformFsError('permission_denied', 'SecurityError')));
+
+    await runtime.openRecent(alphaId);
+
+    expect(dialog()).toMatchObject({ kind: 'error', title: 'Can’t open the file' });
+    expect(dialog()).not.toHaveProperty('note');
+    expect(listed()).toEqual(['Beta.bp', 'Alpha.bp']);
+    expect(memory.calls.some((call) => call.call === 'remove')).toBe(false);
+  });
+
+  it('a declined prompt shows nothing and keeps the entry and the document', async () => {
+    const { runtime, memory, alphaId, dialog, listed } = await recentSetup();
+    insertArtboard(runtime.editor);
+    memory.opens.set(alphaId, async () => null);
+
+    await runtime.openRecent(alphaId);
+
+    expect(dialog()).toBeNull();
+    expect(listed()).toEqual(['Beta.bp', 'Alpha.bp']);
+    expect(runtime.session.getState()).toMatchObject({ name: 'Untitled', edited: true });
+  });
+
+  it('is refused while a dialog is open, while busy, during the recovery check and for an id not in the list', async () => {
+    const { runtime, memory, fs, alphaId, dialog } = await recentSetup();
+
+    await runtime.openRecent('r999');
+    expect(memory.calls).toEqual([]);
+
+    runtime.dialogs.showShortcuts();
+    await runtime.openRecent(alphaId);
+    expect(memory.calls).toEqual([]);
+    runtime.dialogs.answer(dialog()?.id as number, 'ok');
+
+    let finish: (handle: FileHandle | null) => void = () => {};
+    fs.openFile.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const opening = runtime.run('file.open');
+    await runtime.openRecent(alphaId);
+    expect(memory.calls).toEqual([]); // the session refused before calling pick
+    finish(null);
+    await opening;
+
+    const blocked = createDocumentRuntime(
+      createFakePlatform(
+        {},
+        {},
+        null,
+        { claim: () => new Promise(() => {}), write: async () => {}, clear: async () => {} },
+        memory.recent,
+      ),
+    );
+    blocked.recent.start();
+    await vi.waitFor(() => expect(blocked.recent.getEntries()).toHaveLength(2));
+    void blocked.recovery.start();
+    memory.calls.length = 0;
+    await blocked.openRecent(alphaId);
+    expect(memory.calls).toEqual([]);
+  });
+
+  it('records Open, Save and Save As, but not a download', async () => {
+    const memory = createMemoryRecent();
+    const landing = file('Landing.bp');
+    const copy = file('Copy.bp');
+    const downloaded = file('Downloaded.bp');
+    let byDownload = false;
+    const platform = createFakePlatform(
+      {
+        openFile: async () => landing,
+        readFile: async () => writeBp(createDocument(), new Map()),
+        saveFile: async (handle) => handle ?? (byDownload ? downloaded : copy),
+        savesByDownload: (handle) => byDownload || handle === downloaded,
+      },
+      {},
+      null,
+      undefined,
+      memory.recent,
+    );
+    const runtime = createDocumentRuntime(platform);
+    const listed = () => runtime.recent.getEntries().map((entry) => entry.name);
+
+    await runtime.run('file.open');
+    await vi.waitFor(() => expect(listed()).toEqual(['Landing.bp']));
+    await runtime.run('file.saveAs');
+    await vi.waitFor(() => expect(listed()).toEqual(['Copy.bp', 'Landing.bp']));
+    await runtime.run('file.new');
+    byDownload = true;
+    await runtime.run('file.saveAs');
+    await runtime.run('file.save');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(listed()).toEqual(['Copy.bp', 'Landing.bp']);
+    expect(memory.calls.filter((call) => call.call === 'add').map((call) => call.arg)).toEqual([
+      'Landing.bp',
+      'Copy.bp',
+    ]);
   });
 });
