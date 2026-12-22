@@ -3,9 +3,11 @@ import {
   type Platform,
   type PlatformFs,
   type PlatformMenuBar,
+  type PlatformRecent,
   type PlatformRecovery,
   type PlatformWindow,
 } from '@bp/platform';
+import { createMemoryRecent } from './memory-recent';
 import { createRecoveryStore } from './memory-recovery';
 
 /**
@@ -18,6 +20,7 @@ export function createFakePlatform(
   window: Partial<PlatformWindow> = {},
   menuBar: PlatformMenuBar | null = null,
   recovery: PlatformRecovery = createRecoveryStore().window().recovery,
+  recent: PlatformRecent = createMemoryRecent().recent,
 ): Platform {
   const unsupported = () => Promise.reject(new PlatformFsError('unsupported', 'fake platform'));
   return {
@@ -25,6 +28,7 @@ export function createFakePlatform(
     fs: { openFile: unsupported, saveFile: unsupported, readFile: unsupported, savesByDownload: () => false, ...fs },
     window: { onCloseRequested: () => () => {}, close: async () => {}, ...window },
     recovery,
+    recent,
     menuBar,
   };
 }
