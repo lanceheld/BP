@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import type { FileCommandId } from '../document/file-shortcuts';
 import { APP_COMMANDS, type AppCommandId } from './app-commands';
+import type { OsId } from '../shell/platform';
 import { bindings } from './keymap';
-import { formatKeys, shortcutFor, type Keys } from './shortcuts';
+import { formatKeys, shortcutFor, spokenKeys, type Keys } from './shortcuts';
 
 const FILE_IDS: readonly FileCommandId[] = [
   'file.new',
@@ -92,5 +93,35 @@ describe('the file commands', () => {
     for (const os of ['mac', 'windows', 'linux'] as const) {
       expect(FILE_IDS.filter((id) => shortcutFor(id, os) === null)).toEqual(['file.revert']);
     }
+  });
+});
+
+describe('spokenKeys', () => {
+  it.each<[Keys, OsId, string]>([
+    ['Mod+Shift+S', 'mac', 'Command Shift S'],
+    ['Mod+Shift+S', 'windows', 'Control Shift S'],
+    ['Mod+Shift+S', 'linux', 'Control Shift S'],
+    ['Ctrl+Mod+C', 'mac', 'Control Command C'],
+    ['Mod+Alt+U', 'mac', 'Command Option U'],
+    ['Mod+Alt+U', 'windows', 'Control Alt U'],
+    ['Alt+Shift+K', 'mac', 'Option Shift K'],
+    ['Alt+Shift+K', 'windows', 'Alt Shift K'],
+    ['Mod+Comma', 'mac', 'Command Comma'],
+    ['Mod+Period', 'mac', 'Command Period'],
+    ['Mod+Equal', 'windows', 'Control Equals'],
+    ['Mod+Minus', 'windows', 'Control Minus'],
+    ['Mod+Quote', 'mac', 'Command Quote'],
+    ['Mod+Semicolon', 'mac', 'Command Semicolon'],
+    ['Mod+Shift+BracketLeft', 'mac', 'Command Shift Left Bracket'],
+    ['Mod+BracketRight', 'windows', 'Control Right Bracket'],
+    ['Mod+Shift+ArrowUp', 'windows', 'Control Shift Up Arrow'],
+    ['Ctrl+Mod+ArrowDown', 'mac', 'Control Command Down Arrow'],
+    ['ArrowLeft', 'mac', 'Left Arrow'],
+    ['ArrowRight', 'windows', 'Right Arrow'],
+    ['Backspace', 'mac', 'Backspace'],
+    ['F1', 'windows', 'F1'],
+    ['V', 'mac', 'V'],
+  ])('spells out %s on %s', (keys, os, spoken) => {
+    expect(spokenKeys(keys, os)).toBe(spoken);
   });
 });
