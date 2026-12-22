@@ -433,4 +433,19 @@ describe('the recovery check in the app', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(calls()).toBe(2);
   });
+
+  it('writes the copy on pagehide', async () => {
+    // `flush` itself is the listener, so what it does is watched: a copy long before the 2 s debounce.
+    const store = createRecoveryStore();
+    const tab = store.window();
+    window.history.replaceState(null, '', '/?os=windows');
+    render(<App platform={createFakePlatform({}, {}, null, tab.recovery)} load={() => new Promise(() => {})} />);
+    await act(async () => {});
+    act(() => runtimes.forEach((r) => insertArtboard(r.editor)));
+    expect(store.copies()).toEqual([]);
+
+    window.dispatchEvent(new Event('pagehide'));
+
+    await waitFor(() => expect(store.copies()).toHaveLength(1), { timeout: 1000 });
+  });
 });
