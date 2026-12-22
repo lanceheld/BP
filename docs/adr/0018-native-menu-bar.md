@@ -155,6 +155,7 @@ Before any macOS build reaches users, together with ADR 0016's list:
 7. Once a text field exists: Cmd+X, C, V, A, Z, Shift+Cmd+Z and Backspace act on its text, not on the canvas.
 8. In the Save As panel, with edits in the document: Cmd+Z, Shift+Cmd+Z and Backspace don't change the document (Undo, Redo and Delete are grey while it is open), and Cmd+X, C, V act on the name field. Cmd+A is known not to (§5). Also File > Open's panel.
 9. With a hung page: Quit with the mouse, then Cmd+Q. Note what each does in #154.
+10. With the canvas context menu open, and then the zoom dropdown: Cmd+Y and Backspace run nothing (the Layers panel doesn't toggle, the selection isn't deleted), and there is no beep. Arrow keys, Enter and Escape still work in the menu. ADR 0020 "Slice 12c" §A.
 
 ## Risks
 
