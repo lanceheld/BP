@@ -123,7 +123,7 @@ export interface Platform {
     savesByDownload(handle: FileHandle | null): boolean; // saving there downloads a copy (null = Save As); for wording only (ADR 0015)
     recent(): Promise<FileHandle[]>; // added by #9
   };
-  // ADR 0021 (#9): one recovery copy per window, a whole `.bp` file. A no-op on desktop until 9b.
+  // ADR 0021 (#9): one recovery copy per window, a whole `.bp` file. Web: IndexedDB; desktop: files in the app's local data folder (9b).
   recovery: {
     claim(): Promise<ClaimedRecovery | null>; // the newest copy no running window owns
     write(copy: { bytes: Uint8Array; name: string | null; savedAt: number }): Promise<void>;
@@ -149,15 +149,15 @@ export interface Platform {
 }
 ```
 
-| Capability          | Tauri (desktop)                                                                          | Browser (web build)                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013) | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
-| Autosave / recovery | None yet (9b of #9; App data directory or IndexedDB)                                     | IndexedDB, one copy per tab owned through Web Locks (ADR 0021)                                    |
-| Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)   | `beforeunload`                                                                                    |
-| Menus               | macOS: native menu bar (ADR 0018). Windows, Linux: hamburger menu in the page            | Hamburger menu, rendered from the same spec (ADR 0017)                                            |
-| Canvas context menu | In-app panels on every OS, rendered from the same spec (ADR 0019)                        | The same                                                                                          |
-| Fonts               | System font enumeration via Rust                                                         | Bundled fonts, user-added font files, Local Font Access where available                           |
-| Clipboard           | Tauri clipboard plugin (multiple formats)                                                | Async Clipboard API (format support varies)                                                       |
+| Capability          | Tauri (desktop)                                                                                                                              | Browser (web build)                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Open / save         | Rust-side native dialogs + atomic-write commands on dialog-granted paths only (ADR 0013)                                                     | File System Access API; fallback to `<input type=file>` and download in Firefox/Safari (ADR 0014) |
+| Autosave / recovery | `.bp` files in `app_local_data_dir()/recovery/`, one per window, owned through OS file locks, written by `recovery_*` commands (ADR 0021 9b) | IndexedDB, one copy per tab owned through Web Locks (ADR 0021)                                    |
+| Closing the window  | Rust holds the close until the page answers, then offers to close after 5 s (ADR 0016)                                                       | `beforeunload`                                                                                    |
+| Menus               | macOS: native menu bar (ADR 0018). Windows, Linux: hamburger menu in the page                                                                | Hamburger menu, rendered from the same spec (ADR 0017)                                            |
+| Canvas context menu | In-app panels on every OS, rendered from the same spec (ADR 0019)                                                                            | The same                                                                                          |
+| Fonts               | System font enumeration via Rust                                                                                                             | Bundled fonts, user-added font files, Local Font Access where available                           |
+| Clipboard           | Tauri clipboard plugin (multiple formats)                                                                                                    | Async Clipboard API (format support varies)                                                       |
 
 **Document session.** New, Open, Save, Save As, Revert, Close and Restore live in `packages/ui/src/document/session.ts`, a headless module that joins the editor (`commands`), the codec (`io`) and `platform.fs` ([ADR 0014](adr/0014-web-fs-document-session.md)). It owns the file handle, the resource bytes and the unsaved-changes decision. Its prompts are DOM dialogs in `ui`, so `Platform` has no dialogs member; `window.confirm` doesn't work in the desktop webview.
 

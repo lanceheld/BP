@@ -1,9 +1,9 @@
-# ADR 0021: Recovery copies and the restore prompt (#9, slice 9a)
+# ADR 0021: Recovery copies and the restore prompt (#9, slices 9a and 9b)
 
 - **Status:** Proposed
 - **Date:** 2026-12-22
-- **Issue:** #9 (slice 9a); builds on [ADR 0012](0012-bp-container-format.md), [ADR 0014](0014-web-fs-document-session.md), [ADR 0015](0015-document-ui-wiring.md) and [ADR 0016](0016-window-close.md); look and wording in [recovery-prompt.md](../ui/recovery-prompt.md)
-- **Deciders:** System Architect persona; final approval by Lance on merge; needs Security review (new `Platform` member, new dev dependency)
+- **Issue:** #9 (slice 9a; slice 9b, the desktop adapter, in its own section below); builds on [ADR 0012](0012-bp-container-format.md), [ADR 0014](0014-web-fs-document-session.md), [ADR 0015](0015-document-ui-wiring.md) and [ADR 0016](0016-window-close.md); look and wording in [recovery-prompt.md](../ui/recovery-prompt.md)
+- **Deciders:** System Architect persona; final approval by Lance on merge; needs Security review (new `Platform` member, new dev dependency; 9b: five `recovery_*` commands and their capability entries)
 
 ## Context
 
@@ -170,9 +170,101 @@ Continuous editing then spends about 1% of the main thread on copies, and the lo
 
 One copy per tab (§3). A new tab claims only copies whose tab is gone, newest first, one per launch; the others wait for later launches (recovery-prompt.md §1). Two tabs editing at once each keep their own copy. A tab that adopts a copy owns it from then on. There is no cap on orphaned copies in 9a: they exist only after crashes or dropped reloads, each is removed when offered and discarded, and a newer-version copy stays until that version opens it.
 
-## 9b: desktop adapter (follow-up, needed before #154's builds ship)
+## 9b: desktop adapter (one PR, needed before #154's builds ship)
 
-Options, decided in 9b: (a) reuse `createWebRecovery` inside the webview, whose IndexedDB lives in the app's data directory on all three webviews _(unchecked: persistence across restarts and eviction policy in WKWebView, WebView2 and WebKitGTK, and Web Locks on the `tauri://` origin)_; or (b) files in `appDataDir()/recovery/` through Rust commands reusing ADR 0013's atomic write, with a new capability and Security review. (a) is likely one line; (b) matches #9's "recovery folder" literally. Either way, the interface of §2 doesn't change.
+**Decision: (b), plain `.bp` files in the app's local data folder, written by Rust.** (a), `createWebRecovery` in the webview, is rejected:
+
+- **#9 asks for an app-data recovery folder,** and a copy that is a plain `.bp` file can be opened with File > Open, or handed to support, even when the app itself won't start.
+- **Webview storage is the weak part.** Persistence and eviction of IndexedDB in WKWebView, WebView2 and WebKitGTK are _(unchecked)_; the origin differs per OS and between dev and release (`tauri://localhost`, `http://tauri.localhost`, `http://127.0.0.1:1420`), and changing it (Tauri's `useHttpsScheme`, an identifier change) orphans every copy without a trace. Quotas for 1 GiB values are unknown.
+- **Web Locks follow the web content process, not the app.** Whether two app processes share a lock manager (WebKitGTK runs one network process per app process) is _(unchecked)_, and none of it can be tested: E2E runs against the web build, and tauri-driver is #145.
+- **(b) is testable now:** the store is std-only Rust in `bp-fs`, run by `cargo test` in CI. Its cost is five commands and a Security review, with no new crate and no path from the page.
+
+The interface of §2 doesn't change, and nothing in `ui` changes.
+
+### 9b.1 Layout
+
+The folder is `app_local_data_dir()/recovery/`, not `app_data_dir()`: on Windows that is `%APPDATA%` (Roaming), where 1 GiB files would travel with a roaming profile. macOS: `~/Library/Application Support/com.rarifiederr.blankpage/recovery`; Linux: `~/.local/share/com.rarifiederr.blankpage/recovery`; Windows: `%LOCALAPPDATA%\com.rarifiederr.blankpage\recovery`. Created on first use (`create_dir_all`, mode `0o700` on Unix). One copy is three files, named by an id Rust makes (`<pid hex>-<nanos hex>-<counter hex>`, unique, never shown to the page):
+
+| File        | Content                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| `<id>.lock` | empty; held with an exclusive OS lock (`File::try_lock`) for as long as a window owns the copy |
+| `<id>.bp`   | the `.bp` bytes, written with `bp_fs::write_atomic` (temp file, fsync, rename; ADR 0013 §2)    |
+| `<id>.meta` | UTF-8, at most 4 KiB: `bp-recovery 1`, `savedAt` in decimal ms, the name (empty line = null)   |
+
+- **The `.bp` file is the copy; `.meta` is a hint.** `.meta` is written after `.bp`, each atomically. A missing, oversized or malformed `.meta`, or one older than its `.bp` (a crash between the two writes), gives `name: null` and `savedAt` = the `.bp` file's mtime; it never makes a copy count as damaged. The name changes only on Save and Save As, which clear the copy anyway.
+- **Only regular files named `^[0-9a-f-]{1,64}\.(bp|meta|lock)$` are touched** (checked with `symlink_metadata`, never followed). Anything else in the folder is ignored. Temp files of `write_atomic` (`.~bp-*.tmp`) older than one hour are deleted by `claim`; a crash mid-write is the only way to leave one.
+
+### 9b.2 Ownership, claims and windows
+
+- **Owned = its `.lock` is locked.** The OS releases the lock when the process ends, crash and kill included, so a copy is **orphaned** exactly when `try_lock` on its `.lock` succeeds. `std::fs::File::try_lock` (flock on macOS and Linux, `LockFileEx` on Windows) locks per open file, so it excludes a second handle in the same process as well as another process: two app instances, which Windows and Linux allow, are safe without a single-instance plugin. `bp-fs` and the app crate move to `rust-version = "1.89"` for it (CI already builds with stable).
+- **State per window,** keyed by window label, in a managed `RecoveryStore`: `own: Option<Slot>` and `claimed: Option<Slot>`, where a `Slot` is an id plus its open, locked `.lock` file. The global map lock is held only to look up the window's entry; the window's own lock is held during its I/O, so a 1 GiB write in one window never blocks another. (The app has one window today, ADR 0016; keying by label costs nothing and is ready for more.)
+- **`claim`**: release any earlier unsettled claim of this window; list `*.bp`; skip this process's own slots; newest `savedAt` first, `try_lock` the `.lock` (creating it if missing); the first one locked is the claim. An entry over `MAX_FILE_BYTES` is deleted and skipped; a `.lock` or `.meta` without a `.bp` is deleted once locked. Two windows or processes claiming at once can't both get one copy. Only metadata is read here; the bytes come with `recovery_claimed_read`.
+- **`adopt`**: the claimed slot becomes `own`; the previous own slot, if any, is released (its files stay, as on the web; none is written before the decision, §6). **`release`**: unlock and drop the claimed slot, files kept. **`remove`**: delete `.bp` and `.meta`, then close the `.lock` handle and delete it (Windows can't delete an open file).
+- **`write`**: create `own` on first use (a new id, `.lock` created with `create_new` and locked), then write `.bp` and `.meta`. **`clear`**: delete own `.bp` and `.meta`; the slot and its lock stay for the next write.
+- **Reloads and closed windows.** A reloaded page must be able to claim the copy of the page it replaces, as on the web. `create_windows` adds `on_page_load` (`PageLoadEvent::Started`), and `on_window_event` handles `WindowEvent::Destroyed`; both call `RecoveryStore::forget_window(label)`, which drops the window's slots, releasing their locks and keeping their files. A window that closes after Don't save has already cleared its copy (§6); one destroyed without asking (#154) leaves it for the next launch, which is the point.
+
+### 9b.3 Commands and capability
+
+All five act on the **calling window's** state (`WebviewWindow` argument, like `window_close`). The page never names a path or an id.
+
+```rust
+#[tauri::command] async fn recovery_claim(window: WebviewWindow) -> Result<Option<ClaimDto>, ErrorDto>;
+// ClaimDto { name: Option<String>, saved_at: f64, byte_length: u64 }  (serde camelCase)
+#[tauri::command] async fn recovery_claimed_read(window: WebviewWindow) -> Result<Response, ErrorDto>; // raw bytes
+#[tauri::command] async fn recovery_settle(window: WebviewWindow, action: SettleAction) -> Result<(), ErrorDto>;
+// SettleAction: "adopt" | "release" | "remove"  (serde lowercase enum; anything else fails to deserialize)
+#[tauri::command] async fn recovery_write(window: WebviewWindow, request: Request<'_>) -> Result<(), ErrorDto>;
+// raw body = `.bp` bytes; headers `bp-recovery-saved-at`, optional `bp-recovery-name`; block_in_place as fs_write
+#[tauri::command] async fn recovery_clear(window: WebviewWindow) -> Result<(), ErrorDto>;
+```
+
+- The logic is in `bp-fs` (`RecoveryStore` in `src/recovery.rs`, header parsing `parse_recovery_write_request` in `src/ipc.rs`); `lib.rs` keeps thin wrappers over `blocking(...)`, as ADR 0013 asks. `RecoveryStore::new(dir)` is managed in `setup`; if `app_local_data_dir()` fails, the store is created disabled and every command returns `io`.
+- **Capability:** `build.rs` lists the five commands; `capabilities/default.json` adds `allow-recovery-claim`, `allow-recovery-claimed-read`, `allow-recovery-settle`, `allow-recovery-write` and `allow-recovery-clear`, and its description gains one sentence (recovery copies only in the app's own folder, through `recovery_*`, ADR 0021). The generated `permissions/autogenerated/recovery_*.toml` are committed. Still no `fs:*`, `dialog:*` or `core:default`. The test `the_page_gets_exactly_these_permissions` lists them.
+- **What the page can do with them:** keep at most one 1 GiB file per window in a folder it can't name, read back only a copy it holds the claim on, and delete only its own or its claimed copy. Security review is required.
+
+**Write request** (`parse_recovery_write_request(saved_at, name, body)`, tested without a webview): `bp-recovery-saved-at` is 1 to 16 ASCII digits, at most 8.64e15; `bp-recovery-name`, when present, is `encodeURIComponent` of the name (header values must be Latin-1), at most 3,060 bytes, decoding to valid UTF-8 of 1 to 255 UTF-16 units with no control or bidi control character (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). A bad header is `io` with detail `malformed recovery header`; a non-raw body is `io` with `RAW_IPC_UNAVAILABLE`; more than `MAX_FILE_BYTES` is `too_large` before anything touches the disk.
+
+### 9b.4 Errors
+
+`FsError` codes pass through unchanged as `{ code, message, detail? }` and are rebuilt by the existing `toError` of `tauri/fs.ts` (exported for this): `ENOSPC` gives `no_space`, over the limit `too_large`, the rest `io` (or `permission_denied` and `in_use` where the OS says so; the scheduler doesn't branch on codes, §7). `recovery_claimed_read` and `recovery_settle` without an unsettled claim give `not_found`. A file system without file locks (`ErrorKind::Unsupported`) gives `io`: recovery then fails as it does on the web without IndexedDB, with a warning and one toast, never a dialog.
+
+### 9b.5 TypeScript adapter
+
+`createTauriRecovery(invoke = coreInvoke)` in `packages/platform/src/tauri/recovery.ts`, given `invoke` by `createTauriPlatform`:
+
+- **Every call goes through one promise queue,** so a fire-and-forget `adopt()` or `release()` (they return `void` in §2) reaches Rust before the next `write`. Their failures are logged (`console.warn('Blank Page: recovery copy failed.', { code, detail })`), never thrown.
+- `claim()`: `recovery_claim`; null gives null; otherwise check the DTO (`savedAt` a valid date, `byteLength ≤ MAX_FILE_BYTES`, `name` null or a string), then `recovery_claimed_read`, bytes through `toBytes`. A DTO that fails, or bytes whose length isn't `byteLength`, are settled with `remove` and `claim()` resolves null (one offer per launch, §8; the next launch tries the next copy).
+- `write`: `checkSize`, then `invoke('recovery_write', bytes, { headers })`, with the name cleaned first (9b.6).
+
+### 9b.6 Recovered names (#190, Security 3)
+
+The name is never part of a path in 9b (files are named by id), but it reaches two places that matter: the restore prompt, where a bidi override can disguise it, and the Save dialog's suggested name. So:
+
+- **`cleanRecoveredName(name: string | null): string | null`** in new `packages/platform/src/recovery-name.ts`: `sanitizeName(name, BP_ACCEPT)` (ADR 0014 §5: drops separators, control, bidi and other default-ignorable characters and characters file systems reserve, trims dots and spaces so `..` is blank, prefixes Windows device names, caps at 255 bytes, keeps or adds `.bp`), returning null instead of `Untitled.bp` when nothing visible is left. `sanitizeName` moves from `web/name.ts` to `src/name.ts` (it uses no browser API) so both adapters share it.
+- **Applied in both adapters, on the way in and out:** every `ClaimedRecovery.copy.name` from `createWebRecovery` and `createTauriRecovery` is cleaned, and so is the name each `write` stores. `ui` changes nothing; the runtime receives clean names from the platform.
+- **Rust, defence in depth:** `recovery_write` refuses control and bidi characters (9b.3), and `bp_fs::sanitize_file_name` (the Save dialog's prefill) also drops the bidi controls listed in 9b.3 and treats a name of only dots and spaces as blank.
+
+### 9b.7 #190: what this PR does
+
+- **Done here:** Security 3 (9b.6).
+- **Wait for a "9a follow-ups" PR** (web and `ui`, unrelated to the desktop store): Security 4 (orphaned `bytes` entries in IndexedDB), the menu bar unit test during the check and prompt, the 3 s timeout in recovery-prompt.md and a time limit on recovery writes, and IndexedDB `onblocked`/`onversionchange` before schema version 2. The write time limit covers desktop too without any adapter change: it belongs in the scheduler.
+
+### 9b.8 Files
+
+- `apps/desktop/src-tauri/crates/bp-fs`: new `src/recovery.rs` (+ unit tests) and `tests/recovery.rs`; `src/ipc.rs` (`parse_recovery_write_request`, header names), `src/service.rs` (`sanitize_file_name`), `src/lib.rs` (exports), `Cargo.toml` (`rust-version = "1.89"`).
+- `apps/desktop/src-tauri`: `src/lib.rs` (five commands, `manage`, `on_page_load`, `Destroyed`), `build.rs`, `capabilities/default.json`, `permissions/autogenerated/recovery_*.toml` (generated), `Cargo.toml` (`rust-version`).
+- `packages/platform`: `src/tauri/recovery.ts` (+ test), `src/tauri/index.ts`, `src/tauri/fs.ts` (export `toError`, `toBytes`); new `src/name.ts` (moved from `src/web/name.ts`, with its test), new `src/recovery-name.ts` (+ test); `src/web/recovery.ts`, `src/web/fs.ts` (imports, cleaned names) and `src/web/recovery.test.ts`.
+- Docs: `docs/ARCHITECTURE.md` (platform sketch comment, capability table) is updated with this decision.
+
+### 9b.9 Tests
+
+**Rust (`cargo test -p bp-fs`, `tempfile`; a second `RecoveryStore` on the same folder stands in for another process, since locks are per open file):** write then claim from another store gives the bytes, name and `savedAt`; a window's own copy is never claimed by its own store; a copy whose owning store is alive is skipped, and is claimable once that store is dropped; of two stores claiming one copy, only one gets it; newest first; adopt then write replaces the claimed files and clear deletes them; release keeps the files and frees the lock; remove deletes all three; `forget_window` then claim by the same label returns the page's previous copy (reload); a missing, oversized or malformed `.meta`, or one older than its `.bp`, gives `name: null` and the mtime, never deletion; a `.bp` over the limit (sparse file) is deleted and skipped; stray `.lock` and `.meta` are deleted; a symlink, a directory and other names in the folder are ignored and not followed; temp files older than an hour are deleted, newer ones kept; `claimed_read` and `settle` without a claim are `not_found`; `too_large` before any file exists; a header table for `parse_recovery_write_request` (saved-at bounds and forms; name absent, percent-decoding, invalid UTF-8, a control and each bidi control, 255 and 256 UTF-16 units, over 3,060 bytes); a non-raw body is `io` with `RAW_IPC_UNAVAILABLE`; `sanitize_file_name` drops bidi controls and blanks `..`. In `lib.rs`: the permissions list.
+
+**Unit (Vitest), `tauri/recovery.test.ts` with a mocked `invoke`:** no copy gives null; a copy gives a frozen `ClaimedRecovery` with the bytes and the cleaned name; `adopt`, `release` and `remove` send `recovery_settle` with their action; a slow `adopt` still reaches `invoke` before the next `write`; `write` sends the raw bytes, `bp-recovery-saved-at` and the percent-encoded name, and no name header for null; `too_large` before `invoke`; Rust errors become `PlatformFsError` with their code (`no_space`, `not_found`), anything else `io`; a failing `adopt` or `release` warns and doesn't throw; a bad DTO or a wrong byte length is removed and gives null; `createTauriPlatform` wires it. **`recovery-name.test.ts`:** null; `Landing.bp` unchanged; `Landing` gets `.bp`; separators and `../` dropped; `..`, `''`, spaces and bidi-only give null; U+202E and the other bidi controls, C0 and C1 controls removed; a ZWJ emoji kept; `CON.bp` prefixed; 300 characters capped at 255 bytes. Web adapter: a stored name with U+202E comes back cleaned.
+
+**E2E:** none new. The web build's `e2e/recovery.spec.ts` covers the shared `ui` path; the desktop store is covered by the Rust tests and the adapter by the mocked `invoke`, until the tauri-driver smoke test (#145) can kill and relaunch the app.
+
+**Risks:** file locks on network home folders (NFS) may be unsupported, which gives `io` (no recovery, a toast) rather than a wrong claim. A hung disk holds only that window's lock. Copies keep document content in the user's profile, like the web build's IndexedDB; each is deleted on save and on discard.
 
 ## Files
 
