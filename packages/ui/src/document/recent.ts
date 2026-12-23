@@ -7,6 +7,8 @@ export interface RecentFiles {
   readonly supported: boolean;
   /** Frozen; the same array until the list changes (for `useSyncExternalStore` and `sameState`). */
   getEntries(): readonly RecentFile[];
+  /** True once the first read has answered, or failed: before that an empty list doesn't mean there are no files. */
+  isLoaded(): boolean;
   /** The current document's own entry, if it has one: choosing it does nothing (open-recent.md section 5, step 1). */
   currentId(): string | null;
   subscribe(listener: () => void): () => void;
@@ -41,8 +43,15 @@ export function createRecentFiles(recent: PlatformRecent): RecentFiles {
   let currentHandle: FileHandle | null = null;
   let current: string | null = null;
   let started = false;
+  let loaded = false;
   const listeners = new Set<() => void>();
   const warned = new Set<string>();
+
+  const emit = (): void => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
 
   function set(next: readonly RecentFile[]): void {
     if (sameEntries(entries, next)) {
@@ -52,9 +61,7 @@ export function createRecentFiles(recent: PlatformRecent): RecentFiles {
     if (current !== null && !entries.some((entry) => entry.id === current)) {
       current = null;
     }
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    emit();
   }
 
   /** Once per code; never the error itself, nor a name or path beyond what `detail` already has (#81). */
@@ -91,14 +98,21 @@ export function createRecentFiles(recent: PlatformRecent): RecentFiles {
 
   const reread = (): Promise<void> =>
     queued(() => recent.list()).then((list) => {
+      const first = !loaded;
+      const before = entries;
+      loaded = true;
       if (list !== undefined) {
         set(list);
+      }
+      if (first && entries === before) {
+        emit(); // the first answer is news even when the list stays empty
       }
     });
 
   return {
     supported: recent.supported,
     getEntries: () => entries,
+    isLoaded: () => loaded,
     currentId: () => current,
     subscribe(listener) {
       listeners.add(listener);
