@@ -491,6 +491,7 @@ test.describe('with a recovery copy', () => {
     await page.getByTestId('recovery-restore').click();
     await expect(home(page)).toHaveCount(0);
     await expect(main(page)).toBeFocused();
+    await ready(page); // the dialog can be answered before CanvasKit has loaded
     expect(await json(page)).toBe(edited);
   });
 
@@ -500,6 +501,7 @@ test.describe('with a recovery copy', () => {
     await expect(page.getByTestId('recovery-dialog')).toHaveCount(0);
     await expect(home(page)).toBeVisible();
     await expect(tile(page, 'iphone')).toBeFocused();
+    await ready(page);
     await expectBlank(page);
   });
 });
