@@ -56,6 +56,26 @@ describe('the recent files store', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it('is loaded once the first read has answered or failed, and says so even when the list is empty', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const failing of [false, true]) {
+      const memory = createMemoryRecent();
+      if (failing) {
+        memory.fail.list = new PlatformFsError('io');
+      }
+      const store = createRecentFiles(memory.recent);
+      const listener = vi.fn<() => void>();
+      store.subscribe(listener);
+      store.start();
+      expect(store.isLoaded()).toBe(false);
+
+      await settle();
+
+      expect(store.isLoaded()).toBe(true);
+      expect(listener).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('re-reads when the tab becomes visible again, not when it is hidden', async () => {
     const memory = createMemoryRecent();
     const store = createRecentFiles(memory.recent);

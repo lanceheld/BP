@@ -221,7 +221,9 @@ function DocumentApp(canvas: CanvasProps) {
         view={runtime.view}
         zoomMenu={<ZoomMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onZoomMenuOpenChange} />}
         menu={showMenu && <AppMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onMenuOpenChange} />}
-        home={homeOpen && <HomeScreen runtime={runtime} ready={recoveryPhase === 'ready'} isMenuOpen={isMenuOpen} />}
+        home={
+          homeOpen && <HomeScreen runtime={runtime} os={os} ready={recoveryPhase === 'ready'} isMenuOpen={isMenuOpen} />
+        }
       >
         <DocumentCanvas {...canvas} runtime={runtime} handleRef={canvasHandle} />
         <CanvasContextMenu

@@ -969,6 +969,99 @@ body {
   background: var(--bp-color-chrome-raised);
 }
 
+/* Open from computer and the recent files (section 9), under the tiles. */
+.bp-home-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: var(--bp-space-7);
+}
+
+.bp-home-recent {
+  align-self: stretch;
+  margin-top: var(--bp-space-6);
+}
+
+.bp-home-recent-title {
+  margin: 0 0 var(--bp-space-3);
+  font-size: var(--bp-font-size-body);
+  line-height: var(--bp-line-height-body);
+  font-weight: var(--bp-font-weight-semibold);
+  color: var(--bp-color-text-primary);
+}
+
+.bp-home-recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bp-home-recent-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--bp-space-5);
+  width: 100%;
+  min-height: var(--bp-size-home-recent-row);
+  padding: 0 var(--bp-space-4);
+  border: 0;
+  border-bottom: 1px solid var(--bp-color-separator);
+  background: transparent;
+  color: var(--bp-color-text-primary);
+  font: var(--bp-font-weight-regular) var(--bp-font-size-body) / var(--bp-line-height-body) var(--bp-font-family);
+  text-align: start;
+  cursor: default;
+}
+
+.bp-home-recent-row:hover {
+  background: var(--bp-color-chrome-hover);
+}
+
+.bp-home-recent-row:active {
+  background: var(--bp-color-chrome-pressed);
+}
+
+.bp-home-recent-row:focus-visible {
+  outline: var(--bp-focus-ring);
+  outline-offset: var(--bp-focus-ring-offset-inset);
+}
+
+.bp-home-recent-file {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bp-home-recent-name,
+.bp-home-recent-folder {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bp-home-recent-folder,
+.bp-home-recent-date,
+.bp-home-recent-empty {
+  font-size: var(--bp-font-size-small);
+  line-height: var(--bp-line-height-small);
+  color: var(--bp-color-text-secondary);
+}
+
+.bp-home-recent-date {
+  flex: none;
+}
+
+.bp-home-recent-empty {
+  margin: 0;
+}
+
+.bp-home-open[aria-disabled='true'],
+.bp-home-recent-row[aria-disabled='true'],
+.bp-home-recent-row[aria-disabled='true'] span {
+  color: var(--bp-color-text-disabled);
+}
+
 .bp-home-custom-item {
   width: var(--bp-size-home-tile-width);
 }
