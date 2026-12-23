@@ -38,7 +38,7 @@ afterEach(() => {
 const LANDING: FileHandle = Object.freeze({ name: 'Landing.bp' });
 
 async function setup(os = 'windows', fs: Partial<PlatformFs> = {}) {
-  window.history.replaceState(null, '', `/?os=${os}`);
+  window.history.replaceState(null, '', `/?os=${os}&home=0`);
   let requestClose: () => Promise<void> = async () => {};
   const close = vi.fn<PlatformWindow['close']>(async () => {});
   const platform = createFakePlatform(
@@ -79,7 +79,7 @@ const row = (id: string) => screen.getByTestId(`shortcuts-row-${id}`);
 
 describe('help.shortcuts', () => {
   it('is disabled while a file command runs, and while any dialog is open', async () => {
-    window.history.replaceState(null, '', '/?os=windows');
+    window.history.replaceState(null, '', '/?os=windows&home=0');
     await setup('windows', { saveFile: () => new Promise(() => {}) });
     const runtime = runtimes[0] as DocumentRuntime;
     const enabled = () => isEnabled('help.shortcuts', readCommandState(runtime));

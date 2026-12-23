@@ -12,7 +12,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-const withOs = (os: string) => window.history.replaceState(null, '', `/?os=${os}`);
+const withOs = (os: string) => window.history.replaceState(null, '', `/?os=${os}&home=0`);
 
 const TEST_IDS = [
   'workspace',

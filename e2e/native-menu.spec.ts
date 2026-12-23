@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DESKTOP_PORT } from './ports';
+import { closeHome } from './support/home';
 import { appReady } from './support/ready';
 
 // The macOS menu bar's side in the page (ADR 0018). A browser has no Rust side, so a stand-in for
@@ -24,6 +25,19 @@ async function loadMac(page: Page, { rejectMenuSet = false } = {}): Promise<void
   }, rejectMenuSet);
   await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
   await appReady(page);
+  await closeHome(page);
+  if (rejectMenuSet) {
+    return;
+  }
+  // Closing Home sends the bar its enabled document items: wait for that, and count updates from after it.
+  await expect.poll(async () => (await calls(page, 'menu_update')).length).toBe(1);
+  await page.evaluate(() => {
+    const { calls: recorded } = window as unknown as Recorded;
+    recorded.splice(
+      recorded.findIndex((call) => call.cmd === 'menu_update'),
+      1,
+    );
+  });
 }
 
 const calls = (page: Page, cmd: string) =>
@@ -47,6 +61,7 @@ test('the hamburger menu replaces the native bar when menu_set is rejected', asy
 
   await page.reload();
   await appReady(page);
+  await closeHome(page);
   await expect(page.getByTestId('app-menu-button')).toBeVisible();
   expect((await calls(page, 'menu_set')).length).toBeGreaterThan(0);
 });

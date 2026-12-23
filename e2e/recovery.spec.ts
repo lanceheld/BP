@@ -15,7 +15,7 @@ type Hooks = {
 };
 type TestWindow = { __bpTest?: Hooks };
 
-const URL_APP = `http://127.0.0.1:${WEB_PORT}/?os=windows`;
+const URL_APP = `http://127.0.0.1:${WEB_PORT}/?os=windows&home=0`;
 /** Noon, local time, so five minutes earlier is the same day. */
 const NOW = new Date(2026, 2, 10, 12, 0, 0);
 

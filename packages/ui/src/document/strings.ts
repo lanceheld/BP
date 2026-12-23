@@ -183,3 +183,30 @@ export const RECOVERY = {
     earlier: 'on {date} at {time}',
   },
 } as const;
+
+/** The Home screen (docs/ui/home-screen.md). The presets' own labels are in `home/presets.ts`. */
+export const HOME = {
+  heading: 'New document',
+  close: 'Close Home',
+  presets: 'Artboard presets',
+  /** A preset tile's accessible name. */
+  presetName: '{label}, {w} by {h}',
+  custom: 'Custom',
+  widthLetter: 'W',
+  heightLetter: 'H',
+  width: 'Width',
+  height: 'Height',
+  create: 'Create',
+  errors: {
+    width: {
+      empty: 'Enter a width.',
+      notWhole: 'Width must be a whole number.',
+      outOfRange: 'Width must be between 1 and 16384.',
+    },
+    height: {
+      empty: 'Enter a height.',
+      notWhole: 'Height must be a whole number.',
+      outOfRange: 'Height must be between 1 and 16384.',
+    },
+  },
+} as const;

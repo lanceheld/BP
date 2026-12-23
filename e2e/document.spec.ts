@@ -27,7 +27,7 @@ type Hooks = {
 };
 type TestWindow = { __bpTest?: Hooks };
 
-const url = (os: string) => `http://127.0.0.1:${WEB_PORT}/?os=${os}`;
+const url = (os: string) => `http://127.0.0.1:${WEB_PORT}/?os=${os}&home=0`;
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', import.meta.url), 'utf8')) as {
   nodes: Record<string, Record<string, unknown>>;

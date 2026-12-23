@@ -75,6 +75,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
       return (
         current.canvas.current?.isReady() !== true ||
         runtime.dialogs.getState() !== null ||
+        runtime.home.getState() ||
         runtime.editor.getState().inGesture ||
         current.isMenuOpen()
       );

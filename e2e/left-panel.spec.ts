@@ -5,7 +5,7 @@ import { pressKeys } from './support/keys';
 import { open, pageErrors } from './support/page';
 import { appReady } from './support/ready';
 
-const URL = `http://127.0.0.1:${WEB_PORT}/`;
+const URL = `http://127.0.0.1:${WEB_PORT}/?home=0`;
 const KEY = 'bp.ui.leftPanel';
 
 const box = async (page: Page, id: string) => {

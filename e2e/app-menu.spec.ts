@@ -19,7 +19,7 @@ type Hooks = {
 };
 type TestWindow = { __bpTest?: Hooks };
 
-const url = (os: string) => `http://127.0.0.1:${WEB_PORT}/?os=${os}`;
+const url = (os: string) => `http://127.0.0.1:${WEB_PORT}/?os=${os}&home=0`;
 const TOP = [
   ['file', 'File'],
   ['edit', 'Edit'],
@@ -76,6 +76,7 @@ test.describe('each top-level menu opens', () => {
       if (id === 'file') {
         await expect(sub.locator('.bp-menu-label')).toHaveText([
           'New',
+          'New from Home…',
           'Open…',
           'Open Recent',
           'Close',

@@ -7,6 +7,9 @@ import { BpFormatError, readBp, writeBp } from '@bp/io';
 import { createDocument } from '@bp/model';
 import { PlatformFsError, type ClaimedRecovery, type FileHandle, type Platform, type PlatformFs } from '@bp/platform';
 import { createViewStore, type ViewStore } from '../canvas/viewStore';
+import { newArtboardView } from '../canvas/zoom';
+import { createHomeStore, type HomeStore } from '../home/homeStore';
+import { createArtboardDocument, type ArtboardSpec } from '../home/presets';
 import { createLeftPanelStore, type LeftPanelStore } from '../shell/leftPanelStore';
 import { createDialogController, type DialogController } from './dialogs';
 import { fileErrorMessage, workStateLine } from './file-errors';
@@ -56,6 +59,8 @@ export interface DocumentRuntime {
   readonly leftPanel: LeftPanelStore;
   /** The canvas's pan and zoom and its size: per window, not saved (docs/ui/canvas-navigation.md). */
   readonly view: ViewStore;
+  /** Whether the Home screen is showing. It closes when New or Open succeeds (docs/ui/home-screen.md section 2). */
+  readonly home: HomeStore;
   /** For the "Downloaded a copy" message and the messages of `showMessage`. */
   readonly status: {
     getState(): StatusNotice | null;
@@ -73,6 +78,11 @@ export interface DocumentRuntime {
    * rejects.
    */
   openRecent(id: string): Promise<void>;
+  /**
+   * A tile or Create on the Home screen (docs/ui/home-screen.md section 7): File > New with one artboard of `spec`,
+   * shown centered. Does nothing while Home is closed, a dialog is open or recovery blocks. Never rejects.
+   */
+  newArtboard(spec: ArtboardSpec): Promise<void>;
   /** Runs a file command and shows its failure. Never rejects; does nothing while a dialog is open or recovery blocks. */
   run(id: FileCommandId): Promise<void>;
   /**
@@ -106,12 +116,15 @@ export interface DocumentRuntimeOptions {
   readonly leftPanel?: LeftPanelStore;
   /** Default: a new one at 100% with no pan. */
   readonly view?: ViewStore;
+  /** Whether the Home screen is open to begin with (default: no). */
+  readonly showHome?: boolean;
 }
 
 export function createDocumentRuntime(
   platform: Platform,
-  { leftPanel = createLeftPanelStore(), view = createViewStore() }: DocumentRuntimeOptions = {},
+  { leftPanel = createLeftPanelStore(), view = createViewStore(), showHome = false }: DocumentRuntimeOptions = {},
 ): DocumentRuntime {
+  const home = createHomeStore(showHome);
   const registry = new CommandRegistry();
   registry.register(...coreCommands);
   const editor = createEditor({
@@ -217,6 +230,7 @@ export function createDocumentRuntime(
     claimed.adopt();
     if ((await session.restore(file, name)).status === 'done') {
       view.reset();
+      home.close();
     }
   }
 
@@ -313,6 +327,9 @@ export function createDocumentRuntime(
         if (RESETS_VIEW.has(command)) {
           view.reset(); // another document: back to 100% (docs/ui/canvas-navigation.md section 1)
         }
+        if (command === 'file.new' || command === 'file.open') {
+          home.close(); // Close keeps Home as it is (docs/ui/home-screen.md section 2)
+        }
         if (command === 'file.close') {
           await platform.window.close(); // on the web, the blank document stays
         }
@@ -333,12 +350,58 @@ export function createDocumentRuntime(
     await perform(id, () => COMMANDS[id](session));
   }
 
+  /**
+   * Centers the document just installed, at up to 100%. The canvas may have no size yet, when a tile is chosen before
+   * CanvasKit has loaded: then as soon as it reports one, unless the document is another by then.
+   */
+  function showNewArtboard(): void {
+    const installed = editor.getState().document;
+    const apply = (): void => {
+      const next = newArtboardView(view.getState(), installed);
+      if (next !== null) {
+        view.setViewport(next);
+      }
+    };
+    if (view.getState().size !== null) {
+      apply();
+      return;
+    }
+    const stop = view.subscribe(() => {
+      if (editor.getState().document !== installed) {
+        stop();
+      } else if (view.getState().size !== null) {
+        stop();
+        apply();
+      }
+    });
+  }
+
+  async function newArtboard(spec: ArtboardSpec): Promise<void> {
+    if (!home.getState() || dialogs.getState() !== null || blocking()) {
+      return;
+    }
+    let installed = false;
+    await perform('file.new', async () => {
+      const result = await session.newDocument(() => createArtboardDocument(spec));
+      installed = result.status === 'done';
+      return result;
+    });
+    if (installed) {
+      showNewArtboard(); // after the reset that New performs
+    }
+  }
+
   async function openRecent(id: string): Promise<void> {
     if (dialogs.getState() !== null || blocking()) {
       return;
     }
-    if (!recent.getEntries().some((entry) => entry.id === id) || recent.currentId() === id) {
-      return; // the current document's own entry does nothing (open-recent.md section 5, step 1)
+    if (!recent.getEntries().some((entry) => entry.id === id)) {
+      return;
+    }
+    // The current document's own entry only leaves Home (open-recent.md section 5, step 1; home-screen.md section 9).
+    if (recent.currentId() === id) {
+      home.close();
+      return;
     }
     // A rejection of the permission request itself (no user activation on the web) is the app's failure, not the
     // file's: that `permission_denied` keeps the entry (ADR 0022 §4).
@@ -400,6 +463,7 @@ export function createDocumentRuntime(
     dialogs,
     leftPanel,
     view,
+    home,
     status: {
       getState: () => notice,
       subscribe(listener) {
@@ -413,6 +477,7 @@ export function createDocumentRuntime(
     recovery,
     recent,
     openRecent,
+    newArtboard,
     run,
     closeRequested,
   };

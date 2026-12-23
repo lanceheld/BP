@@ -19,7 +19,7 @@ type Hooks = {
 };
 type TestWindow = { __bpTest?: Hooks; __bpPermissionCalls?: number };
 
-const URL_APP = `http://127.0.0.1:${WEB_PORT}/?os=windows`;
+const URL_APP = `http://127.0.0.1:${WEB_PORT}/?os=windows&home=0`;
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/render-basic.bp', import.meta.url), 'utf8')) as {
   nodes: Record<string, Record<string, unknown>>;
@@ -262,6 +262,7 @@ test.describe('File > Open Recent lists and opens recent files', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowRight'); // File
     await expect(item(page, 'file.new')).toBeFocused();
+    await page.keyboard.press('ArrowDown'); // New from Home
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await expect(item(page, 'file.openRecent')).toBeFocused();
@@ -373,6 +374,7 @@ test.describe('File > Open Recent, empty', () => {
     await page.getByTestId('app-menu-button').focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown'); // New from Home
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await expect(item(page, 'file.openRecent')).toBeFocused();
