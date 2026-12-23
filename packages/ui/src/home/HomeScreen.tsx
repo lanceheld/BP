@@ -1,15 +1,19 @@
 // The start screen: artboard presets and a custom size (docs/ui/home-screen.md). It covers the workspace below the app
-// bar; a document always exists behind it. Slice 13b adds Open from computer and the recent files under the tiles.
+// bar; a document always exists behind it.
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useKeyPressGuard } from '../document/key-press-guard';
 import type { DocumentRuntime } from '../document/runtime';
 import { HOME } from '../document/strings';
 import { Icon } from '../icons';
+import type { OsId } from '../shell/platform';
 import { CustomSize } from './CustomSize';
+import { HomeRecent } from './HomeRecent';
 import { PRESETS, type Preset } from './presets';
 
 export interface HomeScreenProps {
   runtime: DocumentRuntime;
+  /** For the path separator in a recent file's tooltip. */
+  os: OsId;
   /** The app takes input: the recovery check at launch is done. The first tile gets the focus then. */
   ready: boolean;
   /** An in-app menu is open, and takes Escape first. */
@@ -42,7 +46,7 @@ function nextTile(key: string, index: number): number | null {
   }
 }
 
-export function HomeScreen({ runtime, ready, isMenuOpen }: HomeScreenProps) {
+export function HomeScreen({ runtime, os, ready, isMenuOpen }: HomeScreenProps) {
   const { session, home, dialogs, recovery } = runtime;
   const getBusy = () => session.getState().busy !== null;
   const busy = useSyncExternalStore(session.subscribe, getBusy, getBusy);
@@ -145,6 +149,7 @@ export function HomeScreen({ runtime, ready, isMenuOpen }: HomeScreenProps) {
           </div>
           <CustomSize busy={busy} onCreate={(spec) => void runtime.newArtboard(spec)} />
         </div>
+        <HomeRecent runtime={runtime} os={os} busy={busy} />
       </div>
     </section>
   );

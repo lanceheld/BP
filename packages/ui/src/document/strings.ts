@@ -197,6 +197,9 @@ export const HOME = {
   width: 'Width',
   height: 'Height',
   create: 'Create',
+  openFromComputer: 'Open from computer…',
+  recent: 'Recent',
+  noRecent: 'No recent files.',
   errors: {
     width: {
       empty: 'Enter a width.',
