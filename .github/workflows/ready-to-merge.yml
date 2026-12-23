@@ -4,11 +4,23 @@ name: Merge gate
 # EM persona adds after every required persona review has approved and all conversations
 # are resolved. "Ready to merge" is a required status check in the Main branch protection
 # ruleset, so auto-merge can't fire before the agents are done.
+#
+# Runs on pull_request_target, so the version of this file on main is always the one
+# that runs: a PR can't weaken its own gate by editing it (same reasoning as
+# auto-merge.yml). It never checks out or runs PR code, uses no secrets and has no
+# token permissions; it only reads the PR's labels from the event. Keep it that way.
+#
+# Residual risk: a PR can still add a different workflow with a job named "Ready to merge".
+# Reviewers must treat any .github/workflows/ change as gate-sensitive (those PRs are
+# already merged by Lance by hand).
+#
+# Bootstrap: the PR that switched this from pull_request got no "Ready to merge" run,
+# because neither its copy nor main's old copy listened for the other's trigger.
 
 permissions: {}
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
 
 jobs:
