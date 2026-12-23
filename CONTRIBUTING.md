@@ -94,4 +94,10 @@ Don't guess. Label the issue or PR `needs-human`, explain the question in a comm
   - `pnpm lint && pnpm typecheck && pnpm test` before every PR
   - `pnpm e2e` for the Playwright tests, run against the web and desktop builds in Chromium, WebKit and Firefox. A fresh checkout needs `pnpm exec playwright install` once first (add `--with-deps` on Linux if system packages are missing)
 - **E2E helpers:** specs share `e2e/support/`: `open` (loads the web build, waits for the hooks, loads a fixture document and viewport, collects page errors), `hooks` (typed from the real `BpTestHooks`, so a hook change fails `pnpm typecheck`), `probe` / `near` / `color` (pixel checks), `docToPage` / `drag` (document coordinates to real mouse events) and `fixtureJson` with `artboard` / `rect` (documents built over the `@bp/model` factories). Use them instead of redeclaring the hook types or hand-building JSON in a spec; `e2e/support.spec.ts` tests them.
+- **Test ids:** every piece of chrome has a `data-testid`: each button, input, menu row, tab and anything else that takes a click or the keyboard focus, and the panels, menus, dialogs and bars around them. `packages/ui/src/test-ids.test.tsx` renders the shell and enforces this, so add new surfaces to it.
+  - **Form:** lowercase kebab-case, the area first and then the control: `home-close`, `unsaved-save`, `left-panel-resizer`, `preview-button`.
+  - **One of a set:** the set's name, then the item's id or index: `mode-tab-design`, `panel-toggle-layers`, `home-preset-ipad`, `home-recent-0`.
+  - **Keyed by a command or menu id:** the id is kept exactly as the code spells it (dots and camelCase): `app-menu-item-view.zoomIn`, `context-menu-panel-object.arrange`, `zoom-menu-item-view.zoom200`, `shortcuts-row-file.saveAs`. The prefixes allowed to do this are `<app-menu|context-menu|zoom-menu>-<item|panel>` and `shortcuts-row`.
+  - **Unique:** no two elements on screen share a test id.
+  - **Stable:** E2E specs select by these, so renaming one means updating `e2e/` in the same PR.
 - **Secrets:** never commit secrets, credentials or signing keys.
