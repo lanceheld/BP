@@ -66,6 +66,7 @@ function ToastMessage({ notice, covered }: { notice: StatusNotice; covered: bool
     <div
       ref={ref}
       className="bp-toast-message"
+      data-testid="toast-message"
       data-leaving={phase === 'leaving' ? 'true' : undefined}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
