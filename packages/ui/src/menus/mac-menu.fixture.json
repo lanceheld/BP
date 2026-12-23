@@ -69,6 +69,14 @@
       },
       {
         "kind": "item",
+        "id": "file.newFromHome",
+        "label": "New from Home…",
+        "keys": null,
+        "enabled": true,
+        "checked": null
+      },
+      {
+        "kind": "item",
         "id": "file.open",
         "label": "Open…",
         "keys": "Mod+O",

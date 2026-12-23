@@ -35,6 +35,7 @@ const FILE_IDS: readonly FileCommandId[] = [
 ];
 const CLEAN: CommandState = {
   dialogOpen: false,
+  homeOpen: false,
   busy: false,
   canRevert: false,
   canUndo: false,

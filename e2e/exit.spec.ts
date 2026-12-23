@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DESKTOP_PORT } from './ports';
+import { closeHome } from './support/home';
 import { appReady } from './support/ready';
 
 // Exit in the desktop build (issue #160; docs/ui/app-menu.md section 11). A browser has no Rust side, so a stand-in for
@@ -26,6 +27,7 @@ async function load(
   await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
   await expect.poll(async () => [...(await commands(page))].sort()).toEqual(startup);
   await appReady(page);
+  await closeHome(page);
 }
 
 const commands = (page: Page) => page.evaluate(() => (window as unknown as Recorded).commands);

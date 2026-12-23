@@ -197,6 +197,7 @@ describe('keys', () => {
     expect(document.activeElement).toBe(row('file.new'));
     expect(labels(panel('file'))).toEqual([
       'New',
+      'New from Home…',
       'Open…',
       'Open Recent',
       'Close',
@@ -221,6 +222,7 @@ describe('keys', () => {
     key(row('file.new'), 'ArrowRight');
     expect(panel('file')).toBeTruthy();
     key(row('file.new'), 'ArrowDown');
+    key(row('file.newFromHome'), 'ArrowDown');
     key(row('file.open'), 'ArrowDown');
     key(row('file.openRecent'), 'ArrowDown');
     key(row('file.close'), 'ArrowUp');
@@ -302,6 +304,7 @@ describe('keys', () => {
     openFile();
     const run = vi.spyOn(runtime, 'run').mockResolvedValue();
     key(row('file.new'), 'ArrowDown');
+    key(row('file.newFromHome'), 'ArrowDown');
     key(row('file.open'), 'ArrowDown');
     key(row('file.openRecent'), 'ArrowDown');
     key(row('file.close'), 'ArrowDown');
@@ -863,6 +866,7 @@ describe('File > Open Recent (docs/ui/open-recent.md)', () => {
     key(button(), 'ArrowDown');
     key(row('file'), 'ArrowRight');
     key(row('file.new'), 'ArrowDown');
+    key(row('file.newFromHome'), 'ArrowDown');
     key(row('file.open'), 'ArrowDown');
     key(row('file.openRecent'), 'ArrowRight');
     return memory;

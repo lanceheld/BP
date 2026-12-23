@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DESKTOP_PORT } from './ports';
 import { artboard } from './support/doc';
+import { closeHome } from './support/home';
 import { hooks } from './support/hooks';
 import { pressKeys, type Keys } from './support/keys';
 import { idle, open, pageErrors } from './support/page';
@@ -396,6 +397,7 @@ test.describe('in the macOS desktop app', () => {
       .poll(async () => (await commands(page)).sort())
       .toEqual(['menu_set', 'recent_list', 'recovery_claim', 'window_guard_close']);
     await appReady(page);
+    await closeHome(page);
   }
 
   const commands = (page: Page) => page.evaluate(() => (window as unknown as Desktop).calls.map((c) => c.cmd));

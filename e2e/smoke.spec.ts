@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { DESKTOP_PORT, WEB_PORT } from './ports';
+import { closeHome } from './support/home';
 import { appReady } from './support/ready';
 
 const entries = [
-  { name: 'web', url: `http://127.0.0.1:${WEB_PORT}/` },
+  { name: 'web', url: `http://127.0.0.1:${WEB_PORT}/?home=0` },
   { name: 'desktop', url: `http://127.0.0.1:${DESKTOP_PORT}/` },
 ];
 
@@ -33,6 +34,9 @@ for (const { name, url } of entries) {
 
       await page.goto(url);
       await appReady(page);
+      if (name === 'desktop') {
+        await closeHome(page);
+      }
       await expect(page).toHaveTitle('Blank Page');
 
       const canvas = page.getByTestId('canvas');

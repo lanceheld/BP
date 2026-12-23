@@ -8,7 +8,7 @@ XD offers to recover documents after a crash. We have no XD reference captures, 
 
 - At launch (starting the desktop app, or loading or reloading the web page), when a recovery copy holds unsaved work that no running window or tab owns. This covers a crash, a forced quit and a reload that dropped unsaved changes.
 - **Web and desktop** behave the same. On desktop, recovery copies are `.bp` files in the app's local data folder (ADR 0021, 9b).
-- The normal shell renders first, with the blank `Untitled` document; the dialog opens **over** it with the standard backdrop. No splash screen or separate window.
+- The normal shell renders first, with the blank `Untitled` document; the dialog opens **over** it with the standard backdrop. No splash screen or separate window. With the Home screen (#13), Home is what the dialog opens over: see [home-screen.md](home-screen.md) section 2.
 - The blank document takes no edits until the check has finished and the prompt is answered. Autosave must not overwrite or delete the offered copy before then.
 - One dialog per launch. If there are several copies (web tabs), offer the newest and leave the others for later launches.
 - No copy: nothing is shown.

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { WEB_PORT } from './ports';
 import { appReady } from './support/ready';
 
-const URL = `http://127.0.0.1:${WEB_PORT}/`;
+const URL = `http://127.0.0.1:${WEB_PORT}/?home=0`;
 
 // Workspace layout landmarks (issue #10, slice 10a; spec docs/ui/shell-layout.md). Viewport is 1440x900.
 test.describe('workspace shell', () => {
@@ -175,7 +175,7 @@ test.describe('workspace shell', () => {
 test.describe('app bar platform variant', () => {
   for (const os of ['windows', 'linux'] as const) {
     test(`?os=${os} shows the hamburger button`, async ({ page }) => {
-      await page.goto(`${URL}?os=${os}`);
+      await page.goto(`${URL}&os=${os}`);
       await appReady(page);
       await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', os);
       const button = page.getByTestId('app-menu-button');
@@ -210,7 +210,7 @@ test.describe('app bar platform variant', () => {
   // The web build on a Mac has no native menu bar, so it shows the button (docs/ui/app-menu.md section 1). The desktop
   // app on macOS, which hides it, is covered by a render test: E2E runs the web build.
   test('?os=mac (web) shows the hamburger and tabs start at x=56', async ({ page }) => {
-    await page.goto(`${URL}?os=mac`);
+    await page.goto(`${URL}&os=mac`);
     await appReady(page);
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', 'mac');
     await expect(page.getByTestId('app-menu-button')).toBeVisible();
@@ -231,7 +231,7 @@ test.describe('app bar platform variant', () => {
     });
     const expected = /mac|iphone|ipad/.test(reported) ? 'mac' : reported.includes('win') ? 'windows' : 'linux';
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
-    await page.goto(`${URL}?os=beos`);
+    await page.goto(`${URL}&os=beos`);
     await appReady(page);
     await expect(page.getByTestId('workspace')).toHaveAttribute('data-os', expected);
     await expect(page.getByTestId('app-menu-button')).toHaveCount(1);

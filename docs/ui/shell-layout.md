@@ -131,15 +131,16 @@ Light theme only in 10a. Dark would be a second `[data-theme='dark']` block over
 | Panel heading            | 12 / 16, letter-spacing 0.02em | 600    |
 | Body                     | 14 / 20                        | 400    |
 | Small                    | 12 / 16                        | 400    |
+| Home heading             | 24 / 32                        | 600    |
 
 ### Spacing, radii, sizes, layers
 
-| Group              | Tokens                                                                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spacing (4px base) | `--bp-space-0..7` = 0, 2, 4, 8, 12, 16, 24, 32 px                                                                                                                                                      |
-| Radii              | sm 2px, md 4px, lg 8px, round 9999px                                                                                                                                                                   |
-| Layout             | app bar 40px, toolbar 48px, left panel 240px (200-400), inspector 240px, control height 28px, min window 960x600; panel header 40px, panel toggle 40 hit / 32 visual, resizer hit 8px, resize step 8px |
-| Z-index            | canvas 0, panel 10, app bar 20, popover 100, modal 200, toast 300                                                                                                                                      |
+| Group              | Tokens                                                                                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spacing (4px base) | `--bp-space-0..7` = 0, 2, 4, 8, 12, 16, 24, 32 px                                                                                                                                                                                                             |
+| Radii              | sm 2px, md 4px, lg 8px, round 9999px                                                                                                                                                                                                                          |
+| Layout             | app bar 40px, toolbar 48px, left panel 240px (200-400), inspector 240px, control height 28px, min window 960x600; panel header 40px, panel toggle 40 hit / 32 visual, resizer hit 8px, resize step 8px; Home: content max 880px, tile 160x176px, preview 96px |
+| Z-index            | canvas 0, panel 10, app bar 20, popover 100, modal 200, toast 300                                                                                                                                                                                             |
 
 ## 9. Contrast (WCAG AA, computed)
 

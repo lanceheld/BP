@@ -196,7 +196,7 @@ describe('toggle tooltips and aria-keyshortcuts (section 11.8.5)', () => {
     ['windows', ['Assets (Ctrl+Shift+Y)', 'Layers (Ctrl+Y)', 'Plugins'], ['Control+Shift+Y', 'Control+Y', null]],
     ['linux', ['Assets (Ctrl+Shift+Y)', 'Layers (Ctrl+Y)', 'Plugins'], ['Control+Shift+Y', 'Control+Y', null]],
   ])('on %s', (os, titles, keys) => {
-    window.history.replaceState(null, '', `/?os=${os}`);
+    window.history.replaceState(null, '', `/?os=${os}&home=0`);
     render(<Workspace />);
     const ids = ['assets', 'layers', 'plugins'];
     expect(ids.map((id) => toggle(id).getAttribute('title'))).toEqual(titles);

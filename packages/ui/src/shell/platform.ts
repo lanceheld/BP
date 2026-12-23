@@ -42,3 +42,15 @@ export function currentOs(): OsId {
   const search = typeof location === 'undefined' ? '' : location.search;
   return resolveOs(navigator as NavigatorLike, search, allow);
 }
+
+/** Home shows at launch unless `?home=0` says not to and `allowOverride` is true (docs/ui/home-screen.md section 2). */
+export function resolveShowHome(search: string, allowOverride: boolean): boolean {
+  return !(allowOverride && new URLSearchParams(search).get('home') === '0');
+}
+
+/** For the running page. The override is honored in dev and `e2e` builds only, and only changes what shows at launch. */
+export function showHomeAtLaunch(): boolean {
+  const allow = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
+  const search = typeof location === 'undefined' ? '' : location.search;
+  return resolveShowHome(search, allow);
+}

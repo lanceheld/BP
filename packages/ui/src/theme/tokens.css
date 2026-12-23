@@ -63,6 +63,8 @@
   --bp-letter-spacing-panel-heading: 0.02em;
   --bp-font-size-body: 14px;
   --bp-line-height-body: 20px;
+  --bp-font-size-home-title: 24px;
+  --bp-line-height-home-title: 32px;
   --bp-font-size-small: 12px;
   --bp-line-height-small: 16px;
 
@@ -116,6 +118,10 @@
   --bp-size-menu-side-padding: 12px;
   --bp-size-menu-check-column: 20px;
   --bp-size-menu-shortcut-gap: 24px; /* label to shortcut */
+  --bp-size-home-content-max: 880px; /* Home screen (docs/ui/home-screen.md section 10) */
+  --bp-size-home-tile-width: 160px;
+  --bp-size-home-tile-height: 176px;
+  --bp-size-home-preview: 96px;
   --bp-size-min-window-width: 960px;
   --bp-size-min-window-height: 600px;
 

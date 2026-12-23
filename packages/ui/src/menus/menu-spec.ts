@@ -97,6 +97,7 @@ export const MENU_BAR: readonly MenuEntry[] = [
   ),
   sub('file', 'File', [
     cmd('file.new'),
+    cmd('file.newFromHome'),
     cmd('file.open'),
     sub('file.openRecent', 'Open Recent', [{ kind: 'recentFiles' }, sep, cmd('file.clearRecent')]),
     sep,

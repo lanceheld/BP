@@ -45,7 +45,8 @@ export interface DocumentSession {
   /** Frozen; the same object until something changes (for `useSyncExternalStore`). */
   getState(): DocumentSessionState;
   subscribe(listener: () => void): () => void;
-  newDocument(): Promise<SessionResult>;
+  /** `create` replaces the blank document, as for a Home screen preset. It is installed as New's: clean, no file. */
+  newDocument(create?: () => BpDocument): Promise<SessionResult>;
   /**
    * `pick` replaces the Open dialog (default `fs.openFile`), for Open Recent (ADR 0022 §3). Same order: pick, approve,
    * read, install. `pick` is called synchronously: it may need the caller's user activation.
@@ -264,12 +265,12 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
     return { document: editor.getState().document };
   }
 
-  async function replaceWithBlank(before: 'new' | 'close'): Promise<SessionResult> {
+  async function replaceWithBlank(before: 'new' | 'close', create = createDocument): Promise<SessionResult> {
     const approval = await approve(before);
     if (approval.document === null) {
       return approval.result;
     }
-    install(createDocument(), null, new Map());
+    install(create(), null, new Map());
     return DONE;
   }
 
@@ -345,7 +346,7 @@ export function createDocumentSession(deps: DocumentSessionDeps): DocumentSessio
         listeners.delete(listener);
       };
     },
-    newDocument: () => run('new', () => replaceWithBlank('new')),
+    newDocument: (create) => run('new', () => replaceWithBlank('new', create)),
     open: (pick = () => fs.openFile({ accept: ACCEPT })) => run('open', () => openPicked(pick)),
     save: () => run('save', () => write(handle)),
     saveAs: () => run('saveAs', () => write(null)),

@@ -8,6 +8,7 @@ import { MENU_BAR, resolveMenu, type MenuNode } from './menu-spec';
 
 const CLEAN: CommandState = {
   dialogOpen: false,
+  homeOpen: false,
   busy: false,
   canRevert: false,
   canUndo: false,
@@ -115,6 +116,7 @@ function render(nodes: readonly MenuNode[], depth = 0): string[] {
 const fileMenu = (clear: string) => [
   'File <file>',
   '  New (file.new)',
+  '  New from Home… (file.newFromHome)',
   '  Open… (file.open)',
   '  Open Recent <file.openRecent>',
   '    No Recent Files (file.openRecent.none)',
