@@ -45,6 +45,7 @@ function setup(overrides: Partial<PlatformFs> = {}) {
 
 const CLEAN: CommandState = {
   dialogOpen: false,
+  homeOpen: false,
   busy: false,
   canRevert: false,
   canUndo: false,
@@ -61,6 +62,7 @@ const CLEAN: CommandState = {
 };
 const BUILT: readonly AppCommandId[] = [
   'file.new',
+  'file.newFromHome',
   'file.open',
   'file.save',
   'file.saveAs',
@@ -134,6 +136,7 @@ describe('isEnabled', () => {
       {},
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -149,6 +152,7 @@ describe('isEnabled', () => {
       { canRevert: true, canUndo: true },
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -166,6 +170,7 @@ describe('isEnabled', () => {
       { canRedo: true },
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -182,6 +187,7 @@ describe('isEnabled', () => {
       { selectionCount: 2 },
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -204,6 +210,7 @@ describe('isEnabled', () => {
       { hasContent: true },
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -220,6 +227,7 @@ describe('isEnabled', () => {
       { canZoomIn: false },
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -240,6 +248,7 @@ describe('isEnabled', () => {
       { canZoomOut: false },
       [
         'file.new',
+        'file.newFromHome',
         'file.open',
         'file.save',
         'file.saveAs',
@@ -795,5 +804,42 @@ describe('File > Open Recent (#9, slice 9c-1)', () => {
     expect(runCommand('file.clearRecent', runtime)).toBe(true);
 
     expect(runtime.recent.getEntries()).toEqual([]);
+  });
+});
+
+describe('while the Home screen is open (docs/ui/home-screen.md section 6)', () => {
+  const full: CommandState = {
+    ...CLEAN,
+    homeOpen: true,
+    canRevert: true,
+    canUndo: true,
+    canRedo: true,
+    selectionCount: 1,
+    hasContent: true,
+    recent: [{ id: 'a', name: 'A.bp', openedAt: 1 }],
+  };
+
+  it('enables only New, Open, Clear Recent, Close, Exit and the Help items', () => {
+    const enabled = (Object.keys(APP_COMMANDS) as AppCommandId[]).filter((id) => isEnabled(id, full));
+    expect(enabled.sort()).toEqual(
+      ['app.exit', 'file.clearRecent', 'file.close', 'file.new', 'file.open', 'help.shortcuts'].sort(),
+    );
+  });
+
+  it('New from Home is off then, while busy and under a dialog, and on otherwise', () => {
+    expect(isEnabled('file.newFromHome', CLEAN)).toBe(true);
+    for (const state of [{ homeOpen: true }, { busy: true }, { dialogOpen: true }]) {
+      expect(isEnabled('file.newFromHome', { ...CLEAN, ...state })).toBe(false);
+    }
+  });
+
+  it('New from Home opens it', () => {
+    const { runtime } = setup();
+    expect(readCommandState(runtime).homeOpen).toBe(false);
+
+    expect(runCommand('file.newFromHome', runtime)).toBe(true);
+
+    expect(runtime.home.getState()).toBe(true);
+    expect(readCommandState(runtime).homeOpen).toBe(true);
   });
 });

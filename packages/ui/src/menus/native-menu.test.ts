@@ -61,6 +61,22 @@ const focus = (tag: 'input' | 'div' = 'input'): HTMLElement => {
 };
 
 describe('connectNativeMenu', () => {
+  it('greys out the document items while Home is open, and New from Home with them back (#13)', () => {
+    const { runtime, find } = setup();
+    expect(find('file.newFromHome')).toMatchObject({ label: 'New from Home…', enabled: true, keys: null });
+
+    runtime.home.show();
+
+    expect([find('file.newFromHome'), find('file.save'), find('view.zoom100')].map((i) => i.enabled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(find('file.new').enabled).toBe(true);
+    runtime.home.close();
+    expect(find('file.save').enabled).toBe(true);
+  });
+
   it('shows the macOS bar at once, with everything that needs a document disabled', () => {
     const { shows, find } = setup();
     expect(shows).toHaveLength(1);

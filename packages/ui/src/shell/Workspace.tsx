@@ -38,6 +38,11 @@ export interface WorkspaceProps {
   view?: ViewStore;
   /** The zoom readout with its field and dropdown (the runtime's). Without it, the readout is inert. */
   zoomMenu?: ReactNode;
+  /**
+   * The Home screen, while it is open: it covers everything below the app bar, which keeps only the menu button. The
+   * rest stays mounted and laid out, so the canvas keeps its size, but takes no input.
+   */
+  home?: ReactNode;
   /** Takes no input: the recovery check at launch isn't done (ADR 0021 §6). */
   inert?: boolean;
 }
@@ -74,8 +79,10 @@ export function Workspace({
   leftPanel,
   view,
   zoomMenu,
+  home,
   inert,
 }: WorkspaceProps) {
+  const covered = Boolean(home);
   const [os] = useState(currentOs);
   const [mode, setMode] = useState<ModeId>('design');
   const [store] = useState(() => leftPanel ?? createLeftPanelStore());
@@ -152,7 +159,7 @@ export function Workspace({
   };
 
   return (
-    <div className="bp-workspace" data-testid="workspace" data-os={os} inert={inert}>
+    <div className="bp-workspace" data-testid="workspace" data-os={os} data-home={covered || undefined} inert={inert}>
       <header role="banner" className="bp-app-bar" data-testid="app-bar">
         <div className="bp-app-bar-left">
           {menu}
@@ -221,7 +228,7 @@ export function Workspace({
           </button>
         </div>
       </header>
-      <div className="bp-toolbar-column" data-testid="toolbar-column">
+      <div className="bp-toolbar-column" data-testid="toolbar-column" inert={covered}>
         <div
           role="toolbar"
           aria-label="Tools"
@@ -262,6 +269,7 @@ export function Workspace({
         onPreviewWidth={panel.previewWidth}
         onCommitWidth={panel.setWidth}
         elementRef={panelRef}
+        inert={covered}
       />
       <main
         aria-label="Canvas"
@@ -269,15 +277,18 @@ export function Workspace({
         tabIndex={0}
         className="bp-canvas-area"
         data-testid="canvas-area"
+        inert={covered}
       >
         {children}
       </main>
-      <aside aria-label="Properties" className="bp-inspector" data-testid="inspector">
+      <aside aria-label="Properties" className="bp-inspector" data-testid="inspector" inert={covered}>
         <div className="bp-inspector-empty" data-testid="inspector-empty">
           <div className="bp-inspector-empty-title">No selection</div>
           <div>Select an object to see its properties.</div>
         </div>
       </aside>
+      {/* Last, so that it paints over the regions above; they are inert, so Tab still goes from the app bar to it. */}
+      {home}
     </div>
   );
 }

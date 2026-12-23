@@ -6,6 +6,7 @@ import { DownloadToast } from './document/DownloadToast';
 import { runCommand } from './commands/app-commands';
 import { listenForShortcuts, type KeyDispatch } from './commands/shortcut-listener';
 import { connectCanvasNavigation } from './canvas/navigation';
+import { HomeScreen } from './home/HomeScreen';
 import type { CanvasHandle } from './canvas/CanvasView';
 import { AppMenu } from './menus/AppMenu';
 import { CanvasContextMenu } from './menus/CanvasContextMenu';
@@ -14,7 +15,7 @@ import { connectNativeMenu } from './menus/native-menu';
 import { createDocumentRuntime } from './document/runtime';
 import { windowTitle } from './document/window-title';
 import { PlatformContext, usePlatform } from './platform/context';
-import { currentOs } from './shell/platform';
+import { currentOs, showHomeAtLaunch } from './shell/platform';
 import { Workspace } from './shell/Workspace';
 
 type CanvasProps = Omit<DocumentCanvasProps, 'runtime' | 'handleRef'>;
@@ -38,11 +39,12 @@ function DocumentApp(canvas: CanvasProps) {
   // effect cleanups must not call it (ADR 0015 §1).
   const firstPlatform = usePlatform();
   const [platform] = useState(firstPlatform);
-  const [runtime] = useState(() => createDocumentRuntime(platform));
+  const [runtime] = useState(() => createDocumentRuntime(platform, { showHome: showHomeAtLaunch() }));
   const [os] = useState(currentOs);
   const { session } = runtime;
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const title = windowTitle(state, os);
+  const homeOpen = useSyncExternalStore(runtime.home.subscribe, runtime.home.getState, runtime.home.getState);
   const recoveryPhase = useSyncExternalStore(
     runtime.recovery.subscribe,
     runtime.recovery.getPhase,
@@ -62,9 +64,21 @@ function DocumentApp(canvas: CanvasProps) {
   useEffect(() => {
     if (recoveryPhase === 'ready' && prompted.current) {
       prompted.current = false;
+      if (!runtime.home.getState()) {
+        document.querySelector<HTMLElement>('main')?.focus();
+      }
+    }
+  }, [recoveryPhase, runtime]);
+
+  // Leaving Home, by any route, puts the focus on the canvas (docs/ui/home-screen.md sections 2 and 7). After the
+  // commit, when the canvas area is no longer inert.
+  const wasHome = useRef(homeOpen);
+  useEffect(() => {
+    if (wasHome.current && !homeOpen) {
       document.querySelector<HTMLElement>('main')?.focus();
     }
-  }, [recoveryPhase]);
+    wasHome.current = homeOpen;
+  }, [homeOpen]);
 
   // The page may be going away: get the copy up to date while it still can (ADR 0021 §6).
   useEffect(() => {
@@ -138,7 +152,8 @@ function DocumentApp(canvas: CanvasProps) {
     () =>
       connectCanvasNavigation(window, {
         view: runtime.view,
-        blocked: () => isMenuOpen() || runtime.dialogs.getState() !== null || runtime.recovery.blocking(),
+        blocked: () =>
+          isMenuOpen() || runtime.home.getState() || runtime.dialogs.getState() !== null || runtime.recovery.blocking(),
       }),
     [runtime, isMenuOpen],
   );
@@ -206,6 +221,7 @@ function DocumentApp(canvas: CanvasProps) {
         view={runtime.view}
         zoomMenu={<ZoomMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onZoomMenuOpenChange} />}
         menu={showMenu && <AppMenu runtime={runtime} os={os} desktop={desktop} onOpenChange={onMenuOpenChange} />}
+        home={homeOpen && <HomeScreen runtime={runtime} ready={recoveryPhase === 'ready'} isMenuOpen={isMenuOpen} />}
       >
         <DocumentCanvas {...canvas} runtime={runtime} handleRef={canvasHandle} />
         <CanvasContextMenu

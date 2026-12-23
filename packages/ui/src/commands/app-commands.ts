@@ -16,6 +16,8 @@ export type PerOs<T> = T | { readonly mac: T; readonly other: T };
  */
 export interface CommandState {
   readonly dialogOpen: boolean;
+  /** The Home screen covers the document. */
+  readonly homeOpen: boolean;
   /** A file command is running. */
   readonly busy: boolean;
   readonly canRevert: boolean;
@@ -109,6 +111,11 @@ const fileCommand = (
 export const APP_COMMANDS = {
   // Built in slice 11a (Exit is slice 11b, #160).
   'file.new': fileCommand('file.new', 'New'),
+  'file.newFromHome': {
+    label: 'New from Home…',
+    enabled: (s) => !s.busy && !s.homeOpen,
+    run: ({ home }) => home.show(),
+  },
   'file.open': fileCommand('file.open', 'Open…'),
   'file.save': fileCommand('file.save', 'Save'),
   'file.saveAs': fileCommand('file.saveAs', 'Save As…'),
@@ -319,6 +326,7 @@ export function readCommandState(runtime: DocumentRuntime): CommandState {
   const view = runtime.view.getState();
   return {
     dialogOpen: runtime.dialogs.getState() !== null || runtime.recovery.blocking(),
+    homeOpen: runtime.home.getState(),
     busy: session.busy !== null,
     canRevert: session.canRevert,
     canUndo: editor.canUndo,
@@ -340,10 +348,28 @@ export function sameState(a: CommandState, b: CommandState): boolean {
   return (Object.keys(a) as (keyof CommandState)[]).every((key) => a[key] === b[key]);
 }
 
-/** Pure: a built command, no dialog open, and its own rule. */
+/**
+ * What works while the Home screen is open (docs/ui/home-screen.md section 6): everything else acts on the document,
+ * which isn't visible. Open Recent's rows are not commands and stay enabled.
+ */
+const WORKS_ON_HOME: ReadonlySet<AppCommandId> = new Set<AppCommandId>([
+  'file.new',
+  'file.open',
+  'file.clearRecent',
+  'file.close',
+  'app.exit',
+  'app.about',
+  'app.preferences',
+  'help.docs',
+  'help.shortcuts',
+  'help.checkUpdates',
+]);
+
+/** Pure: a built command, no dialog open, not hidden by Home, and its own rule. */
 export function isEnabled(id: AppCommandId, state: CommandState): boolean {
   const command = appCommand(id);
-  return !isPlanned(command) && !state.dialogOpen && command.enabled(state);
+  const hidden = state.homeOpen && !WORKS_ON_HOME.has(id);
+  return !isPlanned(command) && !state.dialogOpen && !hidden && command.enabled(state);
 }
 
 export function resolveLabel(label: BuiltCommand['label'], state: CommandState, os: 'mac' | 'other'): string {

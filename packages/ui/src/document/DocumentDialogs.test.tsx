@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function setup({ os = 'windows', byDownload = false, strict = false, kind = 'web' as 'web' | 'tauri' } = {}) {
-  window.history.replaceState(null, '', `/?os=${os}`);
+  window.history.replaceState(null, '', `/?os=${os}&home=0`);
   const platform = { ...createFakePlatform({ savesByDownload: () => byDownload }), kind };
   const runtime = createDocumentRuntime(platform);
   const wrap = (children: ReactNode) => {

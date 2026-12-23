@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectOs, parseOsOverride, resolveOs } from './platform';
+import { detectOs, parseOsOverride, resolveOs, resolveShowHome } from './platform';
 
 describe('detectOs', () => {
   it.each([
@@ -42,5 +42,15 @@ describe('resolveOs', () => {
   });
   it('falls back to detection for invalid values', () => {
     expect(resolveOs({ platform: 'Win32' }, '?os=beos', true)).toBe('windows');
+  });
+});
+
+describe('resolveShowHome', () => {
+  it('skips Home for ?home=0 only, and only where the override is allowed', () => {
+    expect(resolveShowHome('?os=mac&home=0', true)).toBe(false);
+    expect(resolveShowHome('?home=0', false)).toBe(true);
+    for (const search of ['', '?home=1', '?home=', '?home=false', '?os=mac']) {
+      expect(resolveShowHome(search, true)).toBe(true);
+    }
   });
 });

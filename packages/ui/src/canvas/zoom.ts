@@ -77,6 +77,15 @@ export function zoomFit(view: ViewState, doc: BpDocument): Viewport | null {
   return box === null ? null : fitRect(box, view.size);
 }
 
+/**
+ * The view of a document just made from the Home screen (docs/ui/home-screen.md section 7): as Zoom to Fit, but never
+ * above 100%. `null` as {@link zoomFit}.
+ */
+export function newArtboardView(view: ViewState, doc: BpDocument): Viewport | null {
+  const fit = zoomFit(view, doc);
+  return fit === null || fit.zoom <= 1 ? fit : zoomAt(fit, viewCenter(view.size!), 1);
+}
+
 /** Zoom to Selection: the selected objects, centered. `null` with no selection, no bounds or no canvas size yet. */
 export function zoomSelection(view: ViewState, doc: BpDocument, ids: readonly NodeId[]): Viewport | null {
   if (view.size === null) {

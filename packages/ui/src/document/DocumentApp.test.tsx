@@ -44,7 +44,7 @@ afterEach(() => {
 const LANDING: FileHandle = Object.freeze({ name: 'Landing.bp' });
 
 async function setup(fs: Partial<PlatformFs> = {}, os = 'windows', platformWindow: Partial<PlatformWindow> = {}) {
-  window.history.replaceState(null, '', `/?os=${os}`);
+  window.history.replaceState(null, '', `/?os=${os}&home=0`);
   const platform = createFakePlatform({ saveFile: async (handle) => handle ?? LANDING, ...fs }, platformWindow);
   const page = (p = platform) => (
     <StrictMode>
@@ -269,7 +269,7 @@ describe('App and the document', () => {
     });
 
     it('does nothing while the canvas context menu is open, but Ctrl+S is still kept from the browser', async () => {
-      window.history.replaceState(null, '', '/?os=windows');
+      window.history.replaceState(null, '', '/?os=windows&home=0');
       const renderer = {
         setDocument: vi.fn<(...args: unknown[]) => void>(),
         setViewport: vi.fn<(...args: unknown[]) => void>(),
@@ -335,7 +335,7 @@ describe('App and the document', () => {
 
 describe('the canvas context menu in the app', () => {
   function mountWithRenderer() {
-    window.history.replaceState(null, '', '/?os=windows');
+    window.history.replaceState(null, '', '/?os=windows&home=0');
     const renderer = {
       setDocument: vi.fn<(...args: unknown[]) => void>(),
       setViewport: vi.fn<(...args: unknown[]) => void>(),
@@ -395,7 +395,7 @@ describe('the recovery check in the app', () => {
   };
 
   it('keeps the workspace inert until the prompt is answered, then focuses the canvas', async () => {
-    window.history.replaceState(null, '', '/?os=windows');
+    window.history.replaceState(null, '', '/?os=windows&home=0');
     const store = createRecoveryStore();
     store.leave(await LEFT());
     const platform = createFakePlatform({}, {}, null, store.window().recovery);
@@ -438,7 +438,7 @@ describe('the recovery check in the app', () => {
     // `flush` itself is the listener, so what it does is watched: a copy long before the 2 s debounce.
     const store = createRecoveryStore();
     const tab = store.window();
-    window.history.replaceState(null, '', '/?os=windows');
+    window.history.replaceState(null, '', '/?os=windows&home=0');
     render(<App platform={createFakePlatform({}, {}, null, tab.recovery)} load={() => new Promise(() => {})} />);
     await act(async () => {});
     act(() => runtimes.forEach((r) => insertArtboard(r.editor)));

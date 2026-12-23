@@ -26,6 +26,8 @@ export interface LeftPanelProps {
   onCommitWidth: (width: number) => void;
   /** Also set to the `aside`, for the focus rule in `Workspace` (shell-layout.md section 11.8.2). */
   elementRef?: RefObject<HTMLElement | null>;
+  /** Takes no input: the Home screen covers it. */
+  inert?: boolean;
 }
 
 const endDragOnBody = (): void => {
@@ -34,7 +36,7 @@ const endDragOnBody = (): void => {
 };
 
 /** The left panel: header, empty state and resizer. Closed panels stay in the DOM, hidden. */
-export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth, elementRef }: LeftPanelProps) {
+export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth, elementRef, inert }: LeftPanelProps) {
   const panelRef = useRef<HTMLElement | null>(null);
   const drag = useRef<{ left: number; width: number } | null>(null);
   const title = open ? PANEL_TITLES[open] : '';
@@ -113,6 +115,7 @@ export function LeftPanel({ open, width, onPreviewWidth, onCommitWidth, elementR
       hidden={open === null}
       className="bp-left-panel"
       data-testid="left-panel"
+      inert={inert}
       style={{ '--bp-left-panel-current': `${width}px` } as React.CSSProperties}
     >
       {open !== null && (

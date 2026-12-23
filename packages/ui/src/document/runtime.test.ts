@@ -543,6 +543,19 @@ describe('openRecent (ADR 0022 §4, docs/ui/open-recent.md section 5)', () => {
     expect(runtime.session.getState().edited).toBe(true);
   });
 
+  it("only leaves Home for the current document's own entry", async () => {
+    const { runtime, memory, alphaId } = await recentSetup();
+    await runtime.openRecent(alphaId);
+    await vi.waitFor(() => expect(runtime.recent.currentId()).toBe(alphaId));
+    memory.calls.length = 0;
+    runtime.home.show();
+
+    await runtime.openRecent(alphaId);
+
+    expect(runtime.home.getState()).toBe(false);
+    expect(memory.calls).toEqual([]);
+  });
+
   it('asks about unsaved changes after the permission, as File > Open does', async () => {
     const { runtime, betaId, dialog, answer, boardName } = await recentSetup();
     insertArtboard(runtime.editor);
@@ -695,5 +708,32 @@ describe('openRecent (ADR 0022 §4, docs/ui/open-recent.md section 5)', () => {
       'Landing.bp',
       'Copy.bp',
     ]);
+  });
+});
+
+describe('newArtboard (docs/ui/home-screen.md section 7)', () => {
+  const spec = { name: 'iPad – 1', width: 768, height: 1024 };
+
+  it('does nothing while Home is closed or a dialog is open', async () => {
+    const { runtime } = setup();
+    const before = runtime.editor.getState().document;
+
+    await runtime.newArtboard(spec);
+    runtime.home.show();
+    runtime.dialogs.showShortcuts();
+    await runtime.newArtboard(spec);
+
+    expect(runtime.editor.getState().document).toBe(before);
+  });
+
+  it('gives up on centering once the document is another', async () => {
+    const { runtime } = setup();
+    runtime.home.show();
+    await runtime.newArtboard(spec);
+    await runtime.run('file.new');
+
+    runtime.view.setSize({ width: 500, height: 400 });
+
+    expect(runtime.view.getState().viewport).toEqual({ zoom: 1, panX: 0, panY: 0 });
   });
 });
