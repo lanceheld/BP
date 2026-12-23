@@ -1,5 +1,6 @@
 // The frame every dialog shares (docs/ui/document-dialogs.md section 1): a modal `<dialog>`, its focus and its keys.
-import { useLayoutEffect, useRef, type DialogHTMLAttributes, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, type DialogHTMLAttributes } from 'react';
+import { useKeyPressGuard } from './key-press-guard';
 
 export interface DialogFrameProps extends Omit<
   DialogHTMLAttributes<HTMLDialogElement>,
@@ -11,28 +12,7 @@ export interface DialogFrameProps extends Omit<
 
 export function DialogFrame({ onDismiss, className, children, ...attributes }: DialogFrameProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const spacePressed = useRef(false);
-
-  // A key that was already down when the dialog opened must not answer it: the Enter that ran New would otherwise press
-  // Save as soon as it repeats, and Space when it is let go. Only a press that starts in this dialog counts.
-  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || !(event.target instanceof HTMLButtonElement)) {
-      return;
-    }
-    if (event.repeat) {
-      event.preventDefault();
-    } else if (event.key === ' ') {
-      spacePressed.current = true;
-    }
-  };
-  const onKeyUp = (event: KeyboardEvent<HTMLDialogElement>): void => {
-    if (event.key === ' ') {
-      if (!spacePressed.current) {
-        event.preventDefault(); // the release is what clicks a button
-      }
-      spacePressed.current = false;
-    }
-  };
+  const guard = useKeyPressGuard();
 
   // A layout effect, because its cleanup runs while the dialog is still in the page: only then does close() give the
   // focus back.
@@ -57,8 +37,8 @@ export function DialogFrame({ onDismiss, className, children, ...attributes }: D
       {...attributes}
       ref={ref}
       className={className === undefined ? 'bp-dialog' : `bp-dialog ${className}`}
-      onKeyDown={onKeyDown}
-      onKeyUp={onKeyUp}
+      onKeyDown={guard.onKeyDown}
+      onKeyUp={guard.onKeyUp}
       onCancel={(event) => {
         event.preventDefault();
         onDismiss();
