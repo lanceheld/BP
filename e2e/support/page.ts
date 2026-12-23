@@ -4,8 +4,9 @@ import { WEB_PORT } from '../ports';
 import { hooks, type Viewport } from './hooks';
 import { appReady } from './ready';
 
-export const URL_DEFAULT = `http://127.0.0.1:${WEB_PORT}/`;
-export const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software`;
+/** `?home=0`: without the Home screen, which covers the canvas at launch (docs/ui/home-screen.md section 2). */
+export const URL_DEFAULT = `http://127.0.0.1:${WEB_PORT}/?home=0`;
+export const URL_SOFTWARE = `http://127.0.0.1:${WEB_PORT}/?bpRenderer=software&home=0`;
 
 /** The pixel tolerance the pixel specs share. A spec with another value passes its own to `near`. */
 export const TOLERANCE = 3;

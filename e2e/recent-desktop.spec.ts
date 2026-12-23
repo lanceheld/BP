@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { writeBp } from '../packages/io/src/index';
 import { DESKTOP_PORT } from './ports';
 import { artboard, fixtureDoc } from './support/doc';
+import { closeHome } from './support/home';
 import { appReady } from './support/ready';
 
 // File > Open Recent in the desktop entry (issue #9, slice 9c-2; ADR 0022 §6, §8). A browser has no Rust side, so a
@@ -74,6 +75,7 @@ async function load(page: Page, platform: string, { gone = false } = {}): Promis
   );
   await page.goto(`http://127.0.0.1:${DESKTOP_PORT}/`);
   await appReady(page);
+  await closeHome(page);
 }
 
 const calls = (page: Page, ...cmds: string[]) =>
