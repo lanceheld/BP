@@ -8,7 +8,7 @@
     "lint": "oxlint --no-error-on-unmatched-pattern",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "audit": "pnpm audit --prod",
+    "audit": "pnpm audit --prod && pnpm audit --audit-level high",
     "dev": "pnpm --filter @bp/desktop tauri dev",
     "dev:web": "pnpm --filter @bp/web dev",
     "typecheck": "tsc -b",
