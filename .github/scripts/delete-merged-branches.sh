@@ -21,8 +21,8 @@ DRY_RUN="${DRY_RUN:-0}"
 MAX_PAGES="${MAX_PAGES:-20}"
 [ -n "$REPO" ] || { echo "REPO (owner/name) is required" >&2; exit 2; }
 
-# Must stay in sync with the protected-files rule in .github/workflows/auto-merge.yml.
-PROTECTED_RE='(^|/)CLAUDE\.md$|^\.claude/agents/|^\.github/'
+# The protected-files rule, shared with .github/workflows/auto-merge.yml.
+PROTECTED_CHECK="$(dirname "${BASH_SOURCE[0]}")/pr-touches-protected-files.sh"
 
 failures=0
 deleted=0
@@ -58,13 +58,18 @@ while IFS= read -r b; do
   [ -z "$b" ] || branch_exists["$b"]=1
 done < <(list_all "branches?" | jq -r '.[].name')
 
+# Turn auto-merge off on a PR that must not have it. Fails harmlessly when it was never on.
+disable_auto_merge() {
+  [ "$DRY_RUN" = "1" ] || gh pr merge --disable-auto "$1" >/dev/null 2>&1 || true
+}
+
 # Enable auto-merge on a retargeted child using the same rule as auto-merge.yml:
-# same-repo, non-draft PRs only; leave it off if the PR touches protected files. Fails closed:
-# if the file list can't be read completely, auto-merge stays off and an error is counted.
+# same-repo, non-draft PRs only; leave it off unless the shared check says the PR touches no
+# protected files. Fails closed: a check error keeps auto-merge off and is counted.
 # Repo names are case-insensitive on GitHub (the API reports "lanceheld/BP"), so the repo
 # comparison lowercases both sides.
 enable_auto_merge() {
-  local n="$1" count pr url head_repo draft head_sha changed files page=1 chunk protected
+  local n="$1" pr url head_repo draft head_sha reason rc=0
   if ! pr=$(gh api "repos/$REPO/pulls/$n"); then
     log "  ERROR #$n: could not read PR, auto-merge left off"
     failures=$((failures + 1))
@@ -74,7 +79,6 @@ enable_auto_merge() {
   head_repo=$(jq -r '.head.repo.full_name // ""' <<<"$pr")
   draft=$(jq -r '.draft' <<<"$pr")
   head_sha=$(jq -r '.head.sha' <<<"$pr")
-  changed=$(jq -r '.changed_files' <<<"$pr")
   if [ "${head_repo,,}" != "${REPO,,}" ]; then
     log "  #$n: from a fork, auto-merge left off"
     return 0
@@ -83,27 +87,16 @@ enable_auto_merge() {
     log "  #$n: draft, auto-merge left off (auto-merge.yml enables it on ready_for_review)"
     return 0
   fi
-  files=""
-  while :; do
-    if ! chunk=$(gh api "repos/$REPO/pulls/$n/files?per_page=100&page=$page" --jq '.[].filename'); then
-      log "  ERROR #$n: could not list changed files, auto-merge left off"
-      failures=$((failures + 1))
-      return 0
-    fi
-    [ -n "$chunk" ] || break
-    files+="$chunk"$'\n'
-    [ "$(wc -l <<<"$chunk")" -ge 100 ] || break
-    page=$((page + 1))
-    [ "$page" -le 30 ] || break
-  done
-  count=$(grep -c . <<<"$files" || true)
-  if [ "$count" -ne "$changed" ] || [ "$changed" -ge 3000 ]; then
-    log "  #$n: file list incomplete ($count of $changed, API caps at 3000), treated as protected, auto-merge left off"
+  reason=$("$PROTECTED_CHECK" "$REPO" "$n") || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    log "  #$n: auto-merge left off (Lance merges by hand): $reason"
+    disable_auto_merge "$url"
     return 0
   fi
-  protected=$(grep -E "$PROTECTED_RE" <<<"$files" || true)
-  if [ -n "$protected" ]; then
-    log "  #$n: touches protected files, auto-merge left off (Lance merges by hand): $(tr '\n' ' ' <<<"$protected")"
+  if [ "$rc" -ne 0 ]; then
+    log "  ERROR #$n: protected-files check failed (exit $rc), auto-merge left off: $reason"
+    disable_auto_merge "$url"
+    failures=$((failures + 1))
     return 0
   fi
   if [ "$DRY_RUN" = "1" ]; then

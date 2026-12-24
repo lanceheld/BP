@@ -13,7 +13,7 @@
 # Deleting a branch through the API closes PRs based on it (the built-in auto-delete
 # retargets them), so the script retargets children first. Because that retarget is done
 # with GITHUB_TOKEN it doesn't re-run auto-merge.yml, so the script applies the same
-# auto-merge rule itself. Keep the protected-files rule in sync with auto-merge.yml.
+# auto-merge rule itself, using the same .github/scripts/pr-touches-protected-files.sh.
 #
 # Logic lives in .github/scripts/delete-merged-branches.sh (run it locally with DRY_RUN=1).
 

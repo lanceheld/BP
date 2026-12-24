@@ -10,13 +10,18 @@
 # If a PR touches any of them, this workflow turns auto-merge OFF and leaves it off,
 # re-checking on every push.
 #
-# Runs on pull_request_target, so the version of this file on main is always the one
-# that runs: a PR can't weaken this guard by editing it. It never checks out or runs
-# PR code; it only reads the PR's file list through the API.
+# Fails closed: auto-merge is turned on only when the whole file list was read and nothing
+# in it is protected. An incomplete list counts as protected. If the check itself errors,
+# auto-merge is turned off and the job fails.
 #
-# The protected-files rule is duplicated in .github/scripts/delete-merged-branches.sh, which
-# enables auto-merge on PRs it retargets (a GITHUB_TOKEN retarget doesn't re-run this workflow).
-# Keep the two in sync.
+# Runs on pull_request_target, so the version of this file on main is always the one
+# that runs: a PR can't weaken this guard by editing it. It checks out the default branch
+# only, to get the rule script, and never checks out or runs PR code; it reads the PR
+# through the API.
+#
+# The protected-files rule lives in .github/scripts/pr-touches-protected-files.sh, which
+# .github/scripts/delete-merged-branches.sh also uses when it enables auto-merge on PRs it
+# retargets (a GITHUB_TOKEN retarget doesn't re-run this workflow).
 #
 # Note: merges done with GITHUB_TOKEN don't trigger other workflows, so the push to main
 # that a merge creates won't start a new "Tests" run on main.
@@ -43,6 +48,12 @@ jobs:
       (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-latest
     steps:
+      - name: Check out the default branch (never the PR head)
+        id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - name: Enable auto-merge unless protected files changed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -51,12 +62,24 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
           set -euo pipefail
-          protected=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' \
-            | grep -E '(^|/)CLAUDE\.md$|^\.claude/agents/|^\.github/' || true)
-          if [ -n "$protected" ]; then
-            echo "This PR changes protected files, so auto-merge stays off (Lance merges by hand):"
-            echo "$protected"
-            gh pr merge --disable-auto "$PR_URL" || true
-          else
+          rc=0
+          .github/scripts/pr-touches-protected-files.sh "$REPO" "$PR_NUMBER" || rc=$?
+          if [ "$rc" -eq 0 ]; then
             gh pr merge --auto --squash "$PR_URL"
+            exit 0
           fi
+          echo "Auto-merge stays off (Lance merges by hand if the PR is protected)."
+          # Fails harmlessly when auto-merge was never on.
+          gh pr merge --disable-auto "$PR_URL" || true
+          if [ "$rc" -ne 1 ]; then
+            echo "::error::Could not check for protected files (exit $rc), so auto-merge was left off."
+            exit 1
+          fi
+      # Without the script the step above never runs, and auto-merge may be on from an
+      # earlier push.
+      - name: Turn auto-merge off if the checkout failed
+        if: failure() && steps.checkout.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --disable-auto "$PR_URL" || true
