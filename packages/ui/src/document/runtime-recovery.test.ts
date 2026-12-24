@@ -208,6 +208,28 @@ describe('recovery at launch', () => {
     pristine(runtime);
   });
 
+  it.each(['timeout', 'worker_error'] as const)(
+    'keeps a copy whose read was given up on (%s), and shows nothing',
+    async (aborted) => {
+      const io = await import('@bp/io');
+      const failure = new io.BpFormatError('read_aborted', undefined, { aborted });
+      const read = vi.spyOn(io, 'readBp').mockRejectedValue(failure);
+      const store = createRecoveryStore();
+      store.leave(await copyOf());
+      const { runtime, tab } = setup(store);
+
+      await runtime.recovery.start();
+      read.mockRestore();
+
+      expect(runtime.dialogs.getState()).toBeNull();
+      expect(runtime.status.getState()).toBeNull();
+      expect(store.copies()).toHaveLength(1);
+      await expect(store.window().recovery.claim()).resolves.not.toBeNull(); // released
+      tab.close();
+      pristine(runtime);
+    },
+  );
+
   it('shows and deletes nothing when the store cannot be read', async () => {
     const store = createRecoveryStore();
     store.leave(await copyOf());

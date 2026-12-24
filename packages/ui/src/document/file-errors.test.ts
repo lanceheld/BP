@@ -13,8 +13,8 @@ const SAVE_GENERIC =
 describe('fileErrorMessage', () => {
   it('knows the codes it is tested with', () => {
     expect(PLATFORM).toHaveLength(8);
-    expect(FORMAT).toHaveLength(11);
-    expect(ALL).toHaveLength(18); // both have too_large
+    expect(FORMAT).toHaveLength(12);
+    expect(ALL).toHaveLength(19); // both have too_large
   });
 
   describe.each(['open', 'save', 'revert'] as const)('%s', (during) => {
@@ -42,6 +42,8 @@ describe('fileErrorMessage', () => {
     ['open', 'newer_version', 'This file was made with a newer version of Blank Page. Update Blank Page to open it.'],
     ['open', 'not_a_bp_file', 'This isn’t a Blank Page file.'],
     ['open', 'too_large', 'This file is too large to open.'],
+    ['open', 'read_aborted', 'Blank Page couldn’t finish opening this file. It may be too large or too complex.'],
+    ['revert', 'read_aborted', 'Blank Page couldn’t finish opening this file. It may be too large or too complex.'],
     [
       'save',
       'too_large',

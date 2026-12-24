@@ -3,7 +3,7 @@
 // and nothing global is touched apart from reading the left panel's stored preference once: `App` adds the window
 // listeners, and starts the recovery check.
 import { CommandRegistry, coreCommands, createEditor, type Editor } from '@bp/commands';
-import { BpFormatError, readBp, writeBp } from '@bp/io';
+import { BpFormatError, writeBp } from '@bp/io';
 import { createDocument } from '@bp/model';
 import { PlatformFsError, type ClaimedRecovery, type FileHandle, type Platform, type PlatformFs } from '@bp/platform';
 import { createViewStore, type ViewStore } from '../canvas/viewStore';
@@ -14,6 +14,7 @@ import { createLeftPanelStore, type LeftPanelStore } from '../shell/leftPanelSto
 import { createDialogController, type DialogController } from './dialogs';
 import { fileErrorMessage, workStateLine } from './file-errors';
 import type { FileCommandId } from './file-shortcuts';
+import { createWorkerReader } from './read-worker/worker-reader';
 import { createRecentFiles, type RecentFiles } from './recent';
 import { createRecoveryScheduler } from './recovery';
 import { createDocumentSession, type DocumentSession, type SessionResult } from './session';
@@ -166,7 +167,7 @@ export function createDocumentRuntime(
       });
     },
   };
-  const codec = { read: readBp, write: writeBp };
+  const codec = { read: createWorkerReader(), write: writeBp };
   const recent = createRecentFiles(platform.recent);
   const session = createDocumentSession({
     editor,
@@ -215,11 +216,11 @@ export function createDocumentRuntime(
       file = await codec.read(bytes);
     } catch (error) {
       logRecovery('Blank Page: the recovery copy could not be read.', error);
-      if (error instanceof BpFormatError && error.code !== 'newer_version') {
+      if (error instanceof BpFormatError && error.code !== 'newer_version' && error.code !== 'read_aborted') {
         await claimed.remove();
         showMessage(RECOVERY.unreadable);
       } else {
-        claimed.release(); // a newer version's copy, or a bug: not damaged, so kept
+        claimed.release(); // a newer version's copy, a read that was given up on, or a bug: not known damaged, so kept
       }
       return;
     }
