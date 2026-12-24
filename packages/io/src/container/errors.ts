@@ -13,7 +13,9 @@ export type BpFormatErrorCode =
   | 'missing_resource'
   | 'unsupported_resource'
   | 'resource_mismatch'
-  | 'invalid_document';
+  | 'invalid_document'
+  /** From the worker reader in `@bp/ui`, never from `readBp`: not a property of the file (#81). */
+  | 'read_aborted';
 
 export interface BpFormatErrorDetail {
   /** Entry name, bounded with `boundEntryName`. */
@@ -27,6 +29,8 @@ export interface BpFormatErrorDetail {
   resourceId?: ResourceId;
   /** `invalid_document` only. */
   loadError?: LoadError;
+  /** `read_aborted` only. A timeout also sets `actual` and `max`, in ms. */
+  aborted?: 'timeout' | 'worker_error';
 }
 
 const DAMAGED = "This file is damaged and can't be opened.";
@@ -44,6 +48,7 @@ export const BP_ERROR_MESSAGES: Readonly<Record<BpFormatErrorCode, string>> = Ob
   unsupported_resource: DAMAGED,
   resource_mismatch: DAMAGED,
   invalid_document: DAMAGED,
+  read_aborted: "Blank Page couldn't finish opening this file. It may be too large or too complex.",
 });
 
 /** The only error `readBp` and `writeBp` reject with. */

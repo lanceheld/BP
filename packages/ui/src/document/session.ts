@@ -70,6 +70,7 @@ export interface DocumentSessionDeps {
   fs: PlatformFs;
   prompts: SessionPrompts;
   /** Default: `io`'s, on this thread. */
+  /** `read` may detach `bytes` (the app's reads in a worker, #81): don't use them after the call. */
   codec?: { read: typeof readBp; write: typeof writeBp };
   /** Default: one empty page. */
   createDocument?: () => BpDocument;

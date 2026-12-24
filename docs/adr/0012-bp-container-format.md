@@ -152,7 +152,8 @@ With this, slice 8a closes **#84** (all four items and its tests) and the first 
 type BpFormatErrorCode =
   | 'not_a_bp_file' | 'corrupt' | 'newer_version' | 'too_large'
   | 'unexpected_entry' | 'duplicate_entry' | 'unsupported_compression'
-  | 'missing_resource' | 'unsupported_resource' | 'resource_mismatch' | 'invalid_document';
+  | 'missing_resource' | 'unsupported_resource' | 'resource_mismatch' | 'invalid_document'
+  | 'read_aborted'; // produced by the worker reader in `@bp/ui` (#81), never by `readBp` itself; not a property of the file
 
 class BpFormatError extends Error {
   readonly name = 'BpFormatError';
@@ -165,6 +166,7 @@ class BpFormatError extends Error {
       versionOf?: 'format' | 'schema'; found?: number; supported?: number;
       resourceId?: ResourceId;
       loadError?: LoadError; // invalid_document only
+      aborted?: 'timeout' | 'worker_error'; // read_aborted only
     } = {},
     options?: ErrorOptions, // cause: the fflate or TextDecoder error
   );
